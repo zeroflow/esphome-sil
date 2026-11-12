@@ -216,10 +216,14 @@ type buttonReply struct {
 	err error
 }
 
+// ApplyResult is what Do returns: the outcome of one Change, computed on the engine goroutine in the
+// same inbox event that applied it.
+type ApplyResult struct{}
+
 // applyOp is one Apply request; the reply channel has capacity 1.
 type applyOp struct {
 	change Change
-	reply  chan struct{}
+	reply  chan ApplyResult
 }
 
 // Engine is the simulator core.
@@ -808,32 +812,39 @@ func (e *Engine) resendEnv() {
 // of a change. Changed values reach the bus at once when it is connected. An engine whose Run has
 // returned answers ErrStopped at once.
 func (e *Engine) Apply(ctx context.Context, c Change) error {
+	_, err := e.Do(ctx, c)
+	return err
+}
+
+// Do is Apply that also returns the result of the change, computed on the engine goroutine inside
+// the same inbox event that applied it.
+func (e *Engine) Do(ctx context.Context, c Change) (ApplyResult, error) {
 	select {
 	case <-e.done:
-		return ErrStopped
+		return ApplyResult{}, ErrStopped
 	default:
 	}
-	op := applyOp{change: c, reply: make(chan struct{}, 1)}
+	op := applyOp{change: c, reply: make(chan ApplyResult, 1)}
 	select {
 	case e.inbox <- event{kind: evApply, apply: op}:
 	case <-e.done:
-		return ErrStopped
+		return ApplyResult{}, ErrStopped
 	case <-ctx.Done():
-		return ctx.Err()
+		return ApplyResult{}, ctx.Err()
 	}
 	select {
-	case <-op.reply:
-		return nil
+	case res := <-op.reply:
+		return res, nil
 	case <-e.done:
 		// A reply that was sent before the engine stopped still counts.
 		select {
-		case <-op.reply:
-			return nil
+		case res := <-op.reply:
+			return res, nil
 		default:
-			return ErrStopped
+			return ApplyResult{}, ErrStopped
 		}
 	case <-ctx.Done():
-		return ctx.Err()
+		return ApplyResult{}, ctx.Err()
 	}
 }
 
@@ -874,7 +885,7 @@ func (e *Engine) handleApply(op applyOp) {
 		}
 	}
 	e.publish() // before the reply, so a status read after Apply returned already shows the change
-	op.reply <- struct{}{}
+	op.reply <- ApplyResult{}
 }
 
 // SnapshotSync returns a snapshot taken on the engine goroutine, between two events: its state

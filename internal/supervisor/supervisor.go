@@ -1188,24 +1188,49 @@ func (s *supervisor) library() FanLibrary {
 }
 
 // Set implements control.Control (D-09): every pair is validated before anything is applied, then
-// the held inputs and fans are recorded and one engine operation applies them together. It never
-// takes opMu, so a restart's gap sleep does not delay it, but it does wait on inMu while a SimRestart
-// seeds and starts the next engine (bounded by that start, a local bus listen, and not cancelled by
-// ctx). A value set while the bus is down reaches the firmware with the next snapshot, and a
-// replaced engine is seeded from the recorded inputs and fans. Every failing Set leaves the record as
-// it was. During a shutdown a failing Set may still have reached the engine; the instance is going
-// down and the record is not used again.
+// the held inputs and fans are recorded and one engine operation applies them together (applyChange).
 func (s *supervisor) Set(ctx context.Context, r control.SetRequest) (control.SetResult, error) {
 	change, applied, err := parseSet(r.Values, len(s.fans), s.library())
 	if err != nil {
 		return control.SetResult{}, err
 	}
+	record := func() {
+		if change.Temperature != nil {
+			s.inputs.Temperature = *change.Temperature
+		}
+		if change.Humidity != nil {
+			s.inputs.Humidity = *change.Humidity
+		}
+		for n, pc := range change.Fans {
+			s.fans[n-1] = pc
+		}
+	}
+	if _, err := s.applyChange(ctx, change, record, true); err != nil {
+		return control.SetResult{}, err
+	}
+	return control.SetResult{Applied: applied}, nil
+}
+
+// errRestartGap is applyChange's answer for a change that does not stand in a SimRestart gap
+// (gapStands false): the engine is being replaced and the caller maps the error.
+var errRestartGap = errors.New("the simulator is restarting")
+
+// applyChange is the one apply path of Set and of the fault operations. It never takes opMu, so a
+// restart's gap sleep does not delay it, but it does wait on inMu while a SimRestart seeds and starts
+// the next engine (bounded by that start, a local bus listen, and not cancelled by ctx). record, when
+// non-nil, writes the change into the supervisor's record under inMu; a value set while the bus is
+// down reaches the firmware with the next snapshot, and a replaced engine is seeded from the recorded
+// inputs and fans. Every failing call leaves the record as it was. During a shutdown a failing call
+// may still have reached the engine; the instance is going down and the record is not used again.
+// gapStands says whether a change in a restart gap stands (Set: the next engine is seeded from the
+// record) or is refused with errRestartGap (a fault: a restart clears every fault, D-21).
+func (s *supervisor) applyChange(ctx context.Context, change engine.Change, record func(), gapStands bool) (engine.ApplyResult, error) {
 	if s.isStopping() {
-		return control.SetResult{}, errStopping()
+		return engine.ApplyResult{}, errStopping()
 	}
 	// A caller that is already gone changes nothing: the request fails before anything is recorded.
 	if err := ctx.Err(); err != nil {
-		return control.SetResult{}, err
+		return engine.ApplyResult{}, err
 	}
 	s.inMu.Lock()
 	defer s.inMu.Unlock()
@@ -1213,51 +1238,49 @@ func (s *supervisor) Set(ctx context.Context, r control.SetRequest) (control.Set
 	// Restore elements in place: the slice header of s.fans is written only in Serve, so the
 	// unlocked len(s.fans) above (and in parseSet) never races a rollback.
 	rollback := func() { s.inputs = prevIn; copy(s.fans, prevFans) }
-	if change.Temperature != nil {
-		s.inputs.Temperature = *change.Temperature
-	}
-	if change.Humidity != nil {
-		s.inputs.Humidity = *change.Humidity
-	}
-	for n, pc := range change.Fans {
-		s.fans[n-1] = pc
+	if record != nil {
+		record()
 	}
 	// Once recorded, the change must reach the engine (or, in a restart gap, the next engine). A
 	// client that disconnects mid-way must not leave the record and the engine disagreeing (the
-	// event may already be queued), so Apply is cancelled only by a shutdown, not by ctx.
+	// event may already be queued), so Do is cancelled only by a shutdown, not by ctx.
 	actx, acancel := s.withDown(context.WithoutCancel(ctx))
 	defer acancel()
-	switch err := s.currentEngine().Apply(actx, change); {
+	res, err := s.currentEngine().Do(actx, change)
+	switch {
 	case err == nil:
 	case errors.Is(err, engine.ErrStopped):
-		// While a SimRestart is replacing the engine the recorded values seed the new one, so the
-		// Set stands. Any other stopped engine is dead and never takes them: say so, whatever
-		// failure the instance holds.
+		// While a SimRestart is replacing the engine the recorded values seed the new one, so a Set
+		// stands. Any other stopped engine is dead and never takes them: say so, whatever failure
+		// the instance holds.
 		s.mu.Lock()
 		gap, stopping := s.engGap, s.stopping
 		s.mu.Unlock()
-		if !gap {
-			// shutdown() closes downReq before it can take opMu, and stopAll sets s.stopping only
-			// later: a requested shutdown already counts as stopping. Either way the call fails, so
-			// the record goes back to what it was.
-			if stopping || isDown(s.downReq) {
-				rollback()
-				return control.SetResult{}, errStopping()
-			}
-			rollback()
-			return control.SetResult{}, apperr.Infra("engine_failed", "the simulator engine is not running; nothing was applied", nil)
+		if gap && gapStands {
+			return engine.ApplyResult{}, nil
 		}
+		// shutdown() closes downReq before it can take opMu, and stopAll sets s.stopping only
+		// later: a requested shutdown already counts as stopping. Either way the call fails, so
+		// the record goes back to what it was.
+		rollback()
+		if stopping || isDown(s.downReq) {
+			return engine.ApplyResult{}, errStopping()
+		}
+		if gap {
+			return engine.ApplyResult{}, errRestartGap
+		}
+		return engine.ApplyResult{}, apperr.Infra("engine_failed", "the simulator engine is not running; nothing was applied", nil)
 	case actx.Err() != nil:
 		// Only a shutdown cancels actx. The engine may still apply the queued change before it
 		// stops, but a shutdown is terminal and seeds no later engine from the record, so the error
-		// return rolls the record back like every other failing Set.
+		// return rolls the record back like every other failing call.
 		rollback()
-		return control.SetResult{}, errStopping()
+		return engine.ApplyResult{}, errStopping()
 	default:
 		rollback()
-		return control.SetResult{}, err
+		return engine.ApplyResult{}, err
 	}
-	return control.SetResult{Applied: applied}, nil
+	return res, nil
 }
 
 // Fans implements control.Control: the fans the instance can plug in, sorted by id. A file that
