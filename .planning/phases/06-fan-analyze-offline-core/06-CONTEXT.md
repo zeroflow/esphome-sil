@@ -63,6 +63,13 @@ Not in this phase: the measuring firmware, the native API client, `sil fan-analy
 - **D-25:** (refines D-22) The "deliberately different" synthetic fan is **fan2: ppr 4, noise 25, coast 8 s, start delay 0.9 s, start duty 0.18, stop duty 0.12**. A never-stops fan is added as a third fixture that asserts the `unobservable` path (D-10).
 - **D-26:** (amends D-01) The FakeBoard advances its **own virtual time** inside its `Board` methods (no goroutine). `clock.Manual` remains the clock of the SC2 engine equivalence test.
 
+### Amendments after plan check (2026-11-12, confirmed by the user)
+- **D-27:** (amends D-07) Without `--base`, fit **omits the `[datasheet]` table**. The fitted file then has no airflow, power or ref_rpm values, and fit's JSON result and the report list them as `unobservable`. The strict loader stays unchanged (research A4).
+- **D-28:** (amends D-14) The start and stop duty are scored by the RMS metrics `start_duty_rms` and `stop_duty_rms`, **plus a direct duty comparison with a limit of 2 ramp steps (0.02)**, so verify states its duty resolution explicitly.
+- **D-29:** (amends D-22/D-23) A curve point within one ramp step of the start or stop duty uses a **relaxed band of 60 rpm or 10 %**. Every other point keeps 30 rpm or 3 %.
+- **D-30:** `DefaultTolerance` is **tuned on seeds 1..20**. The true-fan, mutant and chain acceptance tests use **disjoint seeds, 21 and up**.
+- Ramp-step tails count as D-11 dwell points (research A5). This is accepted as planned.
+
 ### Claude's Discretion
 - The exact NDJSON field names, the header layout and the plan TOML schema, within D-02..D-06.
 - The concrete step, dwell and settle values of the `default` and `holdout` plans, and the starting values of `DefaultTolerance`. They must satisfy D-17 and D-22, and the research proposals in FEATURES §Outputs and ARCHITECTURE §9 are the starting point.

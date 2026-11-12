@@ -468,20 +468,20 @@ for _, fan := range []model.Params{arcticFixture(), fan2Fixture()} {
 | A11 | Strip the uPlot banner comment when inlining so `report.html` has no `http` substring | Report | If the user prefers byte-identical inlining, the test needs an exact-string allow-list instead |
 | A12 | Kong names the field `FanAnalyze` as the verb `fan-analyze` | Standard Stack | A `name:"fan-analyze"` tag fixes it if not |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Start delay band (D-22)**
+1. **Start delay band (D-22)** — RESOLVED: D-23 (0.2 s band), D-29 (threshold-adjacent curve band)
    - What we know: 0.1 s is met by fan2 (max 0.078 s) and borderline on Arctic (0.10 to 0.17 s depending on plan); a longer ramp dwell helped.
    - What's unclear: whether the user wants the band relaxed or the plan lengthened (more from-rest starts).
    - Recommendation: band of 0.2 s (2 sample periods); ask in plan-check.
-2. **Which "different fan" to ship as a fixture (D-22)**
+2. **Which "different fan" to ship as a fixture (D-22)** — RESOLVED: D-25 (fan2; Noctua as never-stops fixture)
    - Recommendation: fan2 (A2) as a `testdata` TOML under `testdata/fans-v2/` style, plus a hold-type fan (never stops) as a third fixture whose unobservable marking is asserted.
-3. **`[measured]` content at fit time**
+3. **`[measured]` content at fit time** — RESOLVED: plan 06-04 OQ3 (`[measured]` with tolerance = "unverified"), D-27
    - What we know: the table is optional; `tolerance` needs a provenance entry; there is no wall-clock date source.
    - Recommendation: write `[measured]` with `date` from the recording header (`synthetic` for simulate), `board`, `esphome`, `recording_sha256`, and `tolerance = "unverified"` with provenance `assumed`; Phase 7/8 decide how a real date is supplied.
-4. **Repeat block passes**
+4. **Repeat block passes** — RESOLVED: plan 06-01 OQ4 (three-pass repeat block)
    - Recommendation: three passes (6 pairs) in the `holdout` plan to make `k × r` meaningful; costs 30 s.
-5. **Real-fan model misfit**
+5. **Real-fan model misfit** — RESOLVED: D-19 residual strips; real-fan misfit is a Phase 7/8 concern
    - What we know: the model has one tau per direction and an exponential coast; real fans may not (STATE Phase 8 concern).
    - Recommendation: report residual strips (D-19) are the instrument; no action in Phase 6.
 
