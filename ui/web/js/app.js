@@ -5,7 +5,7 @@ import { initButtons, onHeld, onReleased } from "./buttons.js";
 import { onCatalog } from "./faults.js";
 import { initEnv, onFans } from "./inputs.js";
 import { showError } from "./message.js";
-import { loadHistory, pushSample, resetScopes, setFanMax } from "./plot.js";
+import { loadHistory, pushFault, pushSample, resetScopes, setFanMax, setFaultCatalog, setMarksLoading } from "./plot.js";
 import { apply, getState } from "./store.js";
 import { render } from "./view.js";
 
@@ -16,8 +16,8 @@ const RETRY_MAX_MS = 5000;
 const KINDS = "duty,rpm,tach,state,fan,load,fault,button,env,leds,firmware,sim,sample";
 // The history to fetch on every (re)connect: the 60 s window plus a 2 s margin.
 const HISTORY_WINDOW_S = 62;
-// The most sample frames held back while the history request is out (5 minutes at 10 Hz, the
-// server's ring); a request that long has failed.
+// The most sample and fault frames held back while the history request is out (5 minutes at 10 Hz,
+// the server's ring); a request that long has failed.
 const HELD_MAX = 3000;
 // The time the history request gets (real time); when it elapses the join fails and the plot goes on
 // with live samples only (failJoin), so a request that hangs while the WebSocket stays up cannot hold
@@ -31,9 +31,9 @@ let linkState = "connecting";
 // fanList is the last GET /api/v1/fans list, or null before it was fetched and after a failed fetch.
 let fanList = null;
 
-// join is the history join of the current connection: sample frames are held in `held` until
-// GET /api/v1/history has answered, then the history is plotted, then the held samples above its
-// seq, then (done) every sample goes straight to the plot.
+// join is the history join of the current connection: sample and fault frames are held in `held` until
+// GET /api/v1/history has answered, then the history is plotted, then the held frames above its
+// seq, then (done) every sample and fault frame goes straight to the plot.
 let join = null;
 
 // refresh paints the current state and link state; every applied frame and every link change ends here.
@@ -65,9 +65,12 @@ async function loadFans() {
 // message line.
 async function loadFaults() {
   try {
-    onCatalog(await call("faults"));
+    const res = await call("faults");
+    onCatalog(res);
+    setFaultCatalog(res && Array.isArray(res.kinds) ? res.kinds : null);
   } catch (err) {
     onCatalog(null);
+    setFaultCatalog(null);
     if (err instanceof ApiError) {
       showError(err.message);
     }
@@ -93,13 +96,23 @@ function syncFanMax() {
 function startJoin(ws) {
   const j = { ws, held: [], done: false };
   join = j;
+  setMarksLoading(true);
   call("history", { query: { window_s: HISTORY_WINDOW_S }, timeoutMs: HISTORY_TIMEOUT_MS }).then(
     (res) => finishJoin(j, res),
     (err) => failJoin(j, err),
   );
 }
 
-// finishJoin replaces the plot with the history, then plays the held samples the history does not
+// replay plots one held frame: a sample on the rings, a fault event on the marks.
+function replay(frame) {
+  if (frame.k === "fault") {
+    pushFault(frame);
+  } else {
+    pushSample(frame);
+  }
+}
+
+// finishJoin replaces the plot with the history, then plays the held frames the history does not
 // hold (seq above its own).
 function finishJoin(j, res) {
   if (join !== j) {
@@ -108,7 +121,7 @@ function finishJoin(j, res) {
   loadHistory(res);
   for (const frame of j.held) {
     if (frame.seq > res.seq) {
-      pushSample(frame);
+      replay(frame);
     }
   }
   j.held = [];
@@ -125,14 +138,14 @@ function failJoin(j, err) {
   }
   resetScopes();
   for (const frame of j.held) {
-    pushSample(frame);
+    replay(frame);
   }
   j.held = [];
   j.done = true;
 }
 
-// onSample routes one sample frame of the connection ws: held during the join, plotted after.
-function onSample(ws, frame) {
+// routePlot routes one sample or fault frame of the connection ws: held during the join, plotted after.
+function routePlot(ws, frame) {
   if (join === null || join.ws !== ws) {
     return;
   }
@@ -143,7 +156,18 @@ function onSample(ws, frame) {
     }
     return;
   }
-  pushSample(frame);
+  replay(frame);
+}
+
+// onSample routes one sample frame of the connection ws.
+function onSample(ws, frame) {
+  routePlot(ws, frame);
+}
+
+// onFault routes one fault event of the connection ws to the scope marks the same way (held in the
+// join's list with the samples, so their order by seq is kept).
+function onFault(ws, frame) {
+  routePlot(ws, frame);
 }
 
 function setLink(next) {
@@ -195,6 +219,9 @@ function onFrame(ws, data) {
   }
   if (frame && frame.k === "sample") {
     onSample(ws, frame);
+  }
+  if (frame && frame.k === "fault") {
+    onFault(ws, frame);
   }
   if (frame && frame.k === "fan") {
     syncFanMax();

@@ -290,8 +290,9 @@ func (b *bench) ReleaseSnapshot() {
 	}
 }
 
-// History implements control.Control: the sample events of the broker within the window, as the
-// instance serves them. The broker's answer is computed when the request arrives and sent when
+// History implements control.Control: the sample events of the broker within the window and its exact
+// fault history (HistoryWithFaults: the fault events of the window and the faults active at its start),
+// as the instance serves them. The broker's answer is computed when the request arrives and sent when
 // ReleaseHistory lets it go (at once when it is not held), so a held answer is stale by the samples
 // that arrive meanwhile, like a slow response on a real instance. When SetHistory gave a function,
 // the answer is that function's result, computed when the answer is sent.
@@ -302,8 +303,8 @@ func (b *bench) History(ctx context.Context, r control.HistoryRequest) (control.
 	b.mu.Lock()
 	hold, fn := b.histHold, b.histFn
 	b.mu.Unlock()
-	seq, samples := b.broker.History(time.Duration(r.WindowS * float64(time.Second)))
-	res := control.HistoryResult{Seq: seq, WindowS: r.WindowS, Samples: samples}
+	seq, samples, faults, atStart, from := b.broker.HistoryWithFaults(time.Duration(r.WindowS * float64(time.Second)))
+	res := control.HistoryResult{Seq: seq, WindowS: r.WindowS, Samples: samples, Faults: faults, FaultsAtStart: atStart, FaultsFrom: from}
 	if n := len(samples); n > 0 {
 		res.T = samples[n-1].T
 	}
