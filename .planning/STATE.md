@@ -2,44 +2,44 @@
 gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
-current_phase: 05
-current_phase_name: Fault Injection
-status: verifying
-stopped_at: Completed 05-07-PLAN.md
-last_updated: "2026-11-12T16:16:04.797Z"
+current_phase: 6
+current_phase_name: fan-analyze Offline Core
+status: planning
+stopped_at: Phase 05 complete, ready to plan Phase 6
+last_updated: "2026-11-12T19:23:25.822Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase 05 execution started
-state_head: 8dc9eed17611a317727580cfa15852e9bed0e189
+last_activity_desc: Phase 05 complete, transitioned to Phase 6
+state_head: 2d2443e4fa5ebe15247b4b1827b18eb2a3cc85c8
 progress:
   total_phases: 5
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 21
   completed_plans: 21
-  percent: 20
+  percent: 40
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-11)
+See: .planning/PROJECT.md (updated 2026-11-12)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 05 — Fault Injection
+**Current focus:** Phase 6 — fan-analyze Offline Core
 
 ## Current Position
 
-Phase: 05 (Fault Injection) — EXECUTING
-Plan: 11 of 11
-Status: Phase complete — ready for verification
-Last activity: 2026-11-12 — Phase 05 execution started
+Phase: 6 — fan-analyze Offline Core
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-12 — Phase 05 complete, transitioned to Phase 6
 
-Progress: [██░░░░░░░░] 20%
+Progress: [████░░░░░░] 40%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 46
+- Total plans completed: 57
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -52,6 +52,7 @@ Progress: [██░░░░░░░░] 20%
 | 3 | 12 | - | - |
 | 03.1 | 3 | - | - |
 | 4 | 10 | - | - |
+| 05 | 11 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -256,6 +257,7 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-06: APPLY PARAMS sends each input as typed text (A-MENU-TEXT); the menu closes only on a successful reply or a server report that the kind is inactive
 - [Phase 05]: 05-07: restart-gap edge reads the gap sample as the last null rpm point of the page ring and the engine_stopped clear time from sil history; asserts t1 equals that clear and lies before the gap sample
 - [Phase 05]: 05-07: e2e page tests that press the USR caps by mouse use a 1308 px viewport since the fault bank made port panels taller
+- [Phase 05]: UAT 2/2 passed 2026-11-12 (scope fault marks, fault parameter menu); verification passed; SECURITY 30/30 closed; COVERAGE.md declares no external API
 
 ### Pending Todos
 
@@ -263,6 +265,7 @@ None yet.
 
 ### Blockers/Concerns
 
+- [Phase 5] Code review 05-REVIEW.md: 7 findings still `open` in 05-REVIEW-DISPOSITION.md (WR-01 fault flags 60–62 s old pinned to the plot's left edge; WR-02 `fault.clear` accepts `null`/`{}`/trailing junk as clear-all; IN-01..05). Not blocking; fix or disposition before milestone close
 - [Phase 1] RESOLVED: Go toolchain installed; static encrypted build with hermetic toolcache (01-08); Noise ready check (01-09)
 - [Phase 2] RESOLVED in 02-02: `partition` + `pulse` (and `addressable_rainbow`) on the sim addressable light verified at runtime; boot pulse 12 frames/s, rainbow 11 to 15 frames/s, idle 0 frames in 5 s
 - [Phase 2] Live HA behaviour with the stable-MAC scheme is unverified (aioesphomeapi identity proxy passes; no live HA run) — see Needs Human
@@ -295,7 +298,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 ## Session Continuity
 
 Last session: 2026-11-12T16:16:04.749Z
-Stopped at: Completed 05-07-PLAN.md
+Stopped at: Phase 5 complete (UAT 2/2, verification passed, security secured), ready to plan Phase 6
 Resume file: None
 
 ## Needs Human

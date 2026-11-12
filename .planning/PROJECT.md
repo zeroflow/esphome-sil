@@ -34,10 +34,10 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 - ✓ Local web UI served by the simulator, live over WebSocket, no build step, no runtime CDN: per-port duty/RPM with uPlot scopes, virtual LEDs, USR holds, environment controls, run info — v0.1.0
 - ✓ Injectable clock, `dt`-based model integration and sim timestamps on the sim-bus (wall-clock lint enforced), so the time factor can be added without a rewrite — v0.1.0
 - ✓ Fan model v2: separate up/down duty→RPM curves, start/stop thresholds with start delay and coast-down, fans that do not stop at duty 0, pulse tach with ppr, 1 s gate quantisation and seeded noise, airflow and power from datasheet values by fan laws; driven by `fan.toml` schema 2 with per-value provenance, v0.1.0 fan files behave exactly as before (MODEL-05..12) — Phase 4 (constants still `assumed`/`datasheet`; measurement is the Phase 8 item below)
+- ✓ Fan faults (stuck, frozen, late/no start, dead tach, wrong ppr, intermittent tach, unplug/replug, degraded) injected and cleared at runtime from `sil fault set/clear/list`, the JSON API and the web page's per-port fault key bank; visible in status, watch, history and as marks on the scopes (FAULT-01..11) — Phase 5
 
 ### Active
 
-- [ ] Fan faults (stuck, late/no start, tach faults, unplug/replug, degraded) can be injected and cleared at runtime from CLI/JSON and the web UI
 - [ ] `sil fan-analyze` measures a real fan on a Rev 3.3 board and produces a fitted `fan.toml` and `report.html`
 - [ ] Arctic P12 and Noctua NF-A12x25 library entries are measured, not assumed, and the sim matches the measurement within a stated tolerance
 
@@ -103,6 +103,9 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 | `fan.toml` schema 2 with required per-value provenance (`assumed` / `datasheet` / `measured`), no defaults; v0.1.0 files load unchanged as schema 1 and exact-RPM suites stay pinned to hash-pinned v0.1.0 fixtures | Makes every model constant auditable before Phase 6/8 fit and measure; differential tests prove v0.1.0 behaviour did not move | ✓ Good (Phase 4) |
 | Tach simulated as pulses (ppr, 1 s gate, seeded noise on the tach only; status `rpm` stays noise-free) | Supersedes "tach as RPM value" for v0.2.0: the firmware's `pulse_counter` window quantisation is what control logic sees; seed is reproducible (default 0x5EED, `--seed`, capped 2^53-1) | ✓ Good (Phase 4) |
 | Unknown airflow/power/tach is explicit `null` (page shows `—`), never 0 | Transparency: a fan without datasheet values must not look like a fan moving no air | ✓ Good (Phase 4) |
+| Faults live only in the engine's plants, one per conflict group (MECH / TACH / PLUG); the supervisor records none, so `sil sim restart` and `sil down` clear them and a set in a restart gap is refused (D-01, D-20, D-21) | One source of truth, no record/engine desync; lifecycle clears and replacements are `fault` events with a reason | ✓ Good (Phase 5) |
+| Fault params are factors and offsets on the fan's own values, sent as text and validated server-side (finite, range, whole-number) | One parameter set works for every library fan; the page stays a pure client with no validation logic of its own | ✓ Good (Phase 5) |
+| Fault history kept exact for 300 s of sim time with a `fault_history_full` valve (32768 events) that refuses new sets instead of dropping history; clears always pass | Scope marks survive a reload exactly; memory stays bounded under a set flood | ✓ Good (Phase 5) |
 
 ## Evolution
 
@@ -122,4 +125,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-11 after Phase 4*
+*Last updated: 2026-11-12 after Phase 5*
