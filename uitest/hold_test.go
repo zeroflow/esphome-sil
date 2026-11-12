@@ -37,9 +37,13 @@ func waitPressed(t *testing.T, p *cdptest.Page, id, want string, d time.Duration
 	}
 }
 
-// capCentre returns the viewport centre of a cap.
+// capCentre returns the viewport centre of a cap. The cap is scrolled into view first: at 1280 x 720 the
+// page scrolls (the fault bank needs the height), and the strip with the caps sits below the fold.
 func capCentre(t *testing.T, p *cdptest.Page, id string) (float64, float64) {
 	t.Helper()
+	if err := p.Eval(within(t, 10*time.Second), `document.querySelector('`+capSel(id)+`').scrollIntoView({block: 'center', behavior: 'instant'})`, nil); err != nil {
+		t.Fatalf("scrolling %s into view: %v", id, err)
+	}
 	x, y, err := p.Center(within(t, 10*time.Second), capSel(id))
 	if err != nil {
 		t.Fatalf("centre of %s: %v", id, err)

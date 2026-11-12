@@ -1,8 +1,9 @@
 /* The instrument front panel: dark only, one stylesheet, no external reference, no web font.
    Colours computed from the API (the LED lenses) arrive as CSSOM custom properties set by
    view.js, never as style attributes, so the page stays within style-src 'self'.
-   Sizes: 12, 14, 20 and 28 px only. Weights: 400 and 600 only. Corners 2 px. The only shadow,
-   glow and gradient on the page belong to the LED lenses. */
+   Sizes: 12, 14, 20 and 28 px only. Weights: 400 and 600 only. Corners 2 px. The only light effects
+   on the page are the glow of the LED lenses and, second, the glow of the lit fault keys; the only
+   gradient is the lens highlight. */
 
 :root {
   color-scheme: dark;
@@ -38,10 +39,12 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* One desktop screen: header, grid and strip share the viewport height. */
+/* One desktop screen: header, grid and strip share the viewport height when it is tall enough for the
+   panels; in a shorter window the body grows with the panels and the page scrolls (UI-SPEC "Vertical
+   budget"). */
 body {
   box-sizing: border-box;
-  height: 100vh;
+  min-height: 100vh;
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -374,7 +377,7 @@ input.error {
   line-height: 1.2;
 }
 
-/* The second readout row of a panel: TACH RPM, AIRFLOW and POWER at 16 px. It is 28 px high (not the
+/* The second readout row of a panel: TACH RPM, AIRFLOW and POWER at 14 px. It is 28 px high (not the
    44 px of the control row) so a panel (main row + loads row + a 128 px scope) fits two to a column
    at 1280 x 720. */
 .row.loads {
@@ -385,7 +388,7 @@ input.error {
 .readout .value.tach,
 .readout .value.flow,
 .readout .value.watt {
-  font-size: 16px;
+  font-size: 14px;
   line-height: 1.2;
 }
 
@@ -458,6 +461,43 @@ button.fkey {
   border-bottom: 2px solid var(--fault);
   color: var(--fault);
   box-shadow: 0 0 8px 1px rgba(180, 140, 255, 0.6);
+}
+
+/* Pending: the press is in flight. Not lit, not dimmed like a disabled key; no animation. */
+.fkey[aria-busy="true"] {
+  border: 1px dashed var(--text-dim);
+  opacity: 0.7;
+}
+
+/* Refused: the red outline of the select and input pattern, for five seconds. */
+.fkey.error {
+  outline: 2px solid var(--error);
+  outline-offset: 0;
+}
+
+/* The bank's words when it has no keys (faults.js): the catalog could not be loaded, or it is empty. */
+.fempty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex: 1 1 100%;
+  min-height: 64px;
+  text-align: center;
+}
+
+.fempty-head {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.fempty-body {
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 /* The scope screen: a screen-black well, filled by the plot. */
@@ -536,8 +576,8 @@ button.fkey {
   line-height: 1.2;
 }
 
-/* Bottom strip: 128 px, groups 16 px apart. In a window shorter than the panels need, the strip stays
-   on top of the grid, so its buttons and fields remain reachable. */
+/* Bottom strip: 128 px, groups 16 px apart. It stays above the grid in the stacking order, so its
+   buttons and fields remain reachable. */
 #strip {
   position: relative;
   z-index: 1;

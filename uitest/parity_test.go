@@ -26,9 +26,10 @@ import (
 
 // pageOps names the operations of control.Operations the page uses, by row name. The page watches
 // through its WebSocket, lists the fan library and sets values; plans that make the page do more
-// (press) append the rows they use and extend the session of TestParityRequests. The history is
+// (press) append the rows they use and extend the session of TestParityRequests. The fault key bank
+// adds the catalog (`faults`, fetched with the fan list) and the press of an unlit key (`fault.set`). The history is
 // requested on every (re)connect, so the session sees it without a step of its own.
-var pageOps = []string{"watch.ws", "fans", "set", "history", "button.down", "button.up"}
+var pageOps = []string{"watch.ws", "fans", "set", "history", "button.down", "button.up", "faults", "fault.set"}
 
 // TestParityRequests (UI-06 check a): every request the page makes, HTTP and WebSocket alike, is
 // same-origin and is either a file of the embedded page or a row of control.Operations that the
@@ -46,6 +47,11 @@ func TestParityRequests(t *testing.T) {
 	}
 	chooseFan(t, p, 1, noctua)
 	b.waitCalls(t, "Set", 1, 5*time.Second)
+	// A press of an unlit fault key: one fault.set.
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	clickFaultKey(t, p, 1, "stuck")
+	b.waitCalls(t, "SetFault", 1, 5*time.Second)
+	waitKeyPressed(t, p, 1, "stuck", "true")
 	// A hold on USR2: one down and one up.
 	ux, uy := capCentre(t, p, "usr2")
 	mouse(t, p, "mousePressed", ux, uy)
@@ -118,6 +124,7 @@ var uiOnlyText = []uiOnly{
 	{"#message", "API error text shown verbatim (D-17)"},
 	{".scope .empty-head", "fixed UI-SPEC empty-state copy, not an API value"},
 	{".scope .empty-body", "fixed UI-SPEC empty-state copy, not an API value"},
+	{".bankwrap, .bankwrap *", "fault key bank: catalog labels from GET /api/v1/faults and fixed UI-SPEC empty-state copy"},
 }
 
 // fmtOracle is the UI-SPEC number format of kind, written independently of view.js, for the JSON
@@ -272,9 +279,43 @@ type sessionStep struct {
 	mutate func(*control.Status)
 }
 
+// faultEvent is the fault event of one change of port's kind (the mech group for degraded, tach for
+// intermittent; the page reads neither).
+func faultEvent(port int, kind, action string, params map[string]float64) events.Event {
+	group := "mech"
+	if kind == "intermittent" {
+		group = "tach"
+	}
+	return events.Event{K: "fault", Port: port, ID: kind, Group: group, Action: action, V: params}
+}
+
+// faultMutate changes the bench status the way the server's state follows a fault event: set appends,
+// update replaces the params in place, clear removes.
+func faultMutate(port int, kind, action string, params map[string]float64) func(*control.Status) {
+	return func(st *control.Status) {
+		fs := st.Ports[port-1].Faults
+		at := -1
+		for i, f := range fs {
+			if f.Kind == kind {
+				at = i
+			}
+		}
+		switch {
+		case action == "clear" && at >= 0:
+			fs = append(fs[:at], fs[at+1:]...)
+		case action == "update" && at >= 0:
+			fs[at].Params = params
+		case action == "set" && at < 0:
+			fs = append(fs, control.Fault{Kind: kind, Params: params})
+		}
+		st.Ports[port-1].Faults = fs
+	}
+}
+
 // sessionSteps are the bench events of the parity session: duty, rpm, tach (a value, then null), load
 // (values, then nulls), state, fan, button, env,
-// leds, firmware and the sim behind / in_sync pair. Each carries an explicit sim time (13.0 s, 13.1 s, ...) and sets the bench's
+// leds, firmware, the sim behind / in_sync pair and the fault set, update and clear events of port 2
+// (degraded and intermittent; intermittent stays active). Each carries an explicit sim time (13.0 s, 13.1 s, ...) and sets the bench's
 // sim.time_s to the same value, because the page takes sim.time_s from the t of every frame.
 func sessionSteps() []sessionStep {
 	steps := []sessionStep{
@@ -287,6 +328,10 @@ func sessionSteps() []sessionStep {
 			func(st *control.Status) { st.Ports[1].AirflowM3h, st.Ports[1].PowerW = f64(61.2), f64(0.32) }},
 		{"load null", events.Event{K: "load", Port: 2, V: events.Load{}},
 			func(st *control.Status) { st.Ports[1].AirflowM3h, st.Ports[1].PowerW = nil, nil }},
+		{"fault set", faultEvent(2, "degraded", "set", map[string]float64{"max_rpm": 0.7, "tau": 2}), faultMutate(2, "degraded", "set", map[string]float64{"max_rpm": 0.7, "tau": 2})},
+		{"fault set tach", faultEvent(2, "intermittent", "set", map[string]float64{"loss": 0.3}), faultMutate(2, "intermittent", "set", map[string]float64{"loss": 0.3})},
+		{"fault update", faultEvent(2, "degraded", "update", map[string]float64{"max_rpm": 0.5, "tau": 2}), faultMutate(2, "degraded", "update", map[string]float64{"max_rpm": 0.5, "tau": 2})},
+		{"fault clear", faultEvent(2, "degraded", "clear", map[string]float64{"max_rpm": 0.5, "tau": 2}), faultMutate(2, "degraded", "clear", nil)},
 		{"fan", events.Event{K: "fan", Port: 3, V: "noctua-nf-a12x25-pwm"}, func(st *control.Status) { st.Ports[2].Fan = "noctua-nf-a12x25-pwm" }},
 		{"button", events.Event{K: "button", ID: "usr1", V: true}, func(st *control.Status) { st.Buttons["usr1"] = true }},
 		{"env", events.Event{K: "env", ID: "temperature", V: 24.5}, func(st *control.Status) { st.Env.Temperature = 24.5 }},
@@ -421,8 +466,8 @@ func TestParityDisplayedValues(t *testing.T) {
 		}
 		sels[i] = u.selector
 	}
-	if len(sels) != 4 || sels[0] != "#link" || sels[1] != "#message" || sels[2] != ".scope .empty-head" || sels[3] != ".scope .empty-body" {
-		t.Fatalf("uiOnlyText selectors = %v, want exactly #link, #message and the two scope empty-state texts in this plan", sels)
+	if len(sels) != 5 || sels[0] != "#link" || sels[1] != "#message" || sels[2] != ".scope .empty-head" || sels[3] != ".scope .empty-body" || sels[4] != ".bankwrap, .bankwrap *" {
+		t.Fatalf("uiOnlyText selectors = %v, want exactly #link, #message, the two scope empty-state texts and the fault bank", sels)
 	}
 	raw, _ := json.Marshal(sels)
 	if err := p.Eval(within(t, 10*time.Second), fmt.Sprintf(observerJS, raw), nil); err != nil {
@@ -493,6 +538,10 @@ func TestParityPageState(t *testing.T) {
 	status := getStatus(t, base)
 	if d := diffPaths("", state, status); len(d) != 0 {
 		t.Errorf("page state and GET status differ at %v\npage:   %v\nstatus: %v", d, state, status)
+	}
+	ports, _ := state["ports"].([]any)
+	if faults, _ := ports[1].(map[string]any)["faults"].([]any); len(faults) != 1 || faults[0].(map[string]any)["kind"] != "intermittent" {
+		t.Errorf("the page store has port 2 faults %v, want [intermittent]: fault events were not folded in", faults)
 	}
 	if env, _ := state["env"].(map[string]any); env["temperature"] != 24.5 {
 		t.Errorf("the page store has env %v, want the session's temperature 24.5: events were not folded in", env)

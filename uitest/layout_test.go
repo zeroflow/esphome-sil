@@ -94,19 +94,64 @@ func headerBoxes(t *testing.T, p *cdptest.Page) []box {
 	return out
 }
 
-// TestLayoutDesktop: at 1280 x 720 the page is one screen: a 64 px header, a 2 x 2 grid of panels
-// and a 128 px strip, in the instrument palette with the UI-SPEC type scale (D-01..D-05).
+// TestLayoutDesktop: at the maintainer's desktop viewports, 1278 x 1308 (half of a 1440p screen) and
+// 2560 x 1305 (a full one), the page is one screen with no scroll: a 64 px header, a 2 x 2 grid of
+// panels with the fault bank on one row and every scope at least 128 px, and a 128 px strip, in the
+// instrument palette with the UI-SPEC type scale (D-01..D-05, UI-SPEC "Vertical budget"). At 1280 x 720
+// the bank no longer leaves room for that: the page scrolls and every scope is still at least 128 px.
 func TestLayoutDesktop(t *testing.T) {
+	for _, v := range [][2]int{{1278, 1308}, {2560, 1305}} {
+		t.Run(fmt.Sprintf("%dx%d", v[0], v[1]), func(t *testing.T) { layoutDesktop(t, v[0], v[1]) })
+	}
+	t.Run("1280x720 scrolls", func(t *testing.T) {
+		b := newBench(t)
+		base := newSite(t, b)
+		p := openSized(t, base, 1280, 720, false)
+		waitText(t, p, "#link", "LIVE", 15*time.Second)
+		waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+		var g struct {
+			ScrollH, InnerH float64
+			Scopes          []box
+		}
+		const js = `(() => { ` + rectJS + ` return {ScrollH: document.documentElement.scrollHeight, InnerH: window.innerHeight,
+		  Scopes: [...document.querySelectorAll('#ports .scope')].map(rect)}; })()`
+		if err := p.Eval(within(t, 10*time.Second), js, &g); err != nil {
+			t.Fatal(err)
+		}
+		if g.ScrollH <= g.InnerH {
+			t.Errorf("the page does not scroll at 1280 x 720 (scroll height %v, viewport %v), want it to scroll with the fault bank", g.ScrollH, g.InnerH)
+		}
+		if len(g.Scopes) != 4 {
+			t.Fatalf("%d scopes, want 4", len(g.Scopes))
+		}
+		for i, s := range g.Scopes {
+			if s.H < 128 {
+				t.Errorf("scope %d is %v px high at 1280 x 720, want at least 128", i+1, s.H)
+			}
+		}
+	})
+}
+
+// layoutDesktop is TestLayoutDesktop at one no-scroll viewport.
+func layoutDesktop(t *testing.T, w, h int) {
 	b := newBench(t)
 	b.HoldSnapshot()
 	base := newSite(t, b)
-	p := openSized(t, base, 1280, 720, false)
+	p := openSized(t, base, w, h, false)
 	b.waitCalls(t, "Watch", 1, 10*time.Second)
 	waitText(t, p, "#link", "CONNECTING", 5*time.Second)
 	connecting := headerBoxes(t, p)
 	b.ReleaseSnapshot()
 	waitText(t, p, "#link", "LIVE", 15*time.Second)
 	waitText(t, p, `[data-src="ports.3.rpm"]`, "1400", 5*time.Second)
+	// Two faults lit on port 2 (a mechanical and a tach one), so the lit key is part of every sweep below.
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	for _, kind := range []string{"degraded", "intermittent"} {
+		if _, err := b.SetFault(within(t, 5*time.Second), control.FaultSetRequest{Port: 2, Kind: kind}); err != nil {
+			t.Fatal(err)
+		}
+		waitKeyPressed(t, p, 2, kind, "true")
+	}
 
 	var g struct {
 		ScrollH, InnerH float64
@@ -150,7 +195,7 @@ func TestLayoutDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	if g.ScrollH > g.InnerH || g.ScrollW > g.InnerW {
-		t.Errorf("the page scrolls at 1280 x 720: scroll %v x %v, viewport %v x %v", g.ScrollW, g.ScrollH, g.InnerW, g.InnerH)
+		t.Errorf("the page scrolls at %d x %d: scroll %v x %v, viewport %v x %v", w, h, g.ScrollW, g.ScrollH, g.InnerW, g.InnerH)
 	}
 	if !near(g.Header.H, 64, 1) {
 		t.Errorf("header height = %v, want 64", g.Header.H)
@@ -244,6 +289,44 @@ func TestLayoutDesktop(t *testing.T) {
 			}
 		}
 	}
+	// The fault bank sits between the first row and the loads row, on one row (all three groups share a
+	// top), with every key 52 x 44 and the bank 538 px wide: MECH 286 + TACH 174 + PLUG 62 + two 8 px gaps.
+	var bk []struct {
+		First, Wrap, Loads box
+		Tops               []float64
+		Left, Right        float64
+	}
+	const bankJS = `(() => { ` + rectJS + `
+	  return [...document.querySelectorAll('#ports .port')].map((q) => { const gs = [...q.querySelectorAll('.fgroup')].map(rect);
+	    return {First: rect(q.querySelector('.row')), Wrap: rect(q.querySelector('.bankwrap')), Loads: rect(q.querySelector('.row.loads')),
+	      Tops: gs.map((r) => r.t), Left: gs[0].l, Right: gs[gs.length - 1].r}; });
+	})()`
+	if err := p.Eval(within(t, 10*time.Second), bankJS, &bk); err != nil {
+		t.Fatal(err)
+	}
+	for i, q := range bk {
+		if q.Wrap.T < q.First.B-0.5 || q.Loads.T < q.Wrap.B-0.5 || !near(q.Wrap.H, 64, 1) {
+			t.Errorf("panel %d: the bank %+v is not 64 px high between the fan row %+v and the loads row %+v", i+1, q.Wrap, q.First, q.Loads)
+		}
+		for _, top := range q.Tops {
+			if !near(top, q.Tops[0], 1) {
+				t.Errorf("panel %d: the bank groups are not on one row: tops %v", i+1, q.Tops)
+				break
+			}
+		}
+		if width := q.Right - q.Left; len(q.Tops) != 3 || !near(width, 538, 1) {
+			t.Errorf("panel %d: %d bank groups span %v px, want 3 spanning 538", i+1, len(q.Tops), width)
+		}
+	}
+	for i, bank := range faultBanks(t, p) {
+		for _, grp := range bank.Groups {
+			for _, k := range grp.Keys {
+				if !near(k.W, 52, 0.5) || !near(k.H, 44, 0.5) {
+					t.Errorf("panel %d key %s is %v x %v, want 52 x 44", i+1, k.Kind, k.W, k.H)
+				}
+			}
+		}
+	}
 	// The second readout row (TACH RPM, AIRFLOW, POWER) sits below the main row, inside its panel, and
 	// leaves the scope its 128 px.
 	for i, l := range g.Loads {
@@ -258,7 +341,7 @@ func TestLayoutDesktop(t *testing.T) {
 			t.Errorf("panel %d: loads row %+v is not below the first row %+v and inside the panel %+v", i+1, l.Row, l.First, l.Panel)
 		}
 		if l.Scope.H < 128 {
-			t.Errorf("panel %d: scope is %v px high at 1280 x 720, want at least 128", i+1, l.Scope.H)
+			t.Errorf("panel %d: scope is %v px high at %d x %d, want at least 128", i+1, l.Scope.H, w, h)
 		}
 	}
 	if !strings.HasPrefix(g.Family, "system-ui") {
@@ -268,7 +351,8 @@ func TestLayoutDesktop(t *testing.T) {
 		t.Errorf("color-scheme = %q, want dark", got)
 	}
 
-	// D-01 sweep: four sizes, two weights, 2 px corners, and no shadow, glow or gradient except on the lenses.
+	// D-01 sweep: four sizes, two weights, 2 px corners, and no shadow, glow or gradient except on the lenses
+	// and the glow of a lit fault key (the second light effect, UI-SPEC amendment 1).
 	var sweep struct {
 		Sizes, Weights, Bad []string
 	}
@@ -279,7 +363,7 @@ func TestLayoutDesktop(t *testing.T) {
 	    if ([...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() !== '')) { sizes.add(cs.fontSize); weights.add(cs.fontWeight); }
 	    if (el.classList.contains('lens')) { continue; }
 	    const name = el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ').join('.') : '');
-	    if (cs.boxShadow !== 'none') { bad.push(name + ' box-shadow ' + cs.boxShadow); }
+	    if (cs.boxShadow !== 'none' && !el.matches('.fkey[aria-pressed="true"]')) { bad.push(name + ' box-shadow ' + cs.boxShadow); }
 	    if (cs.textShadow !== 'none') { bad.push(name + ' text-shadow ' + cs.textShadow); }
 	    if (cs.backgroundImage !== 'none') { bad.push(name + ' background-image ' + cs.backgroundImage); }
 	    if (cs.filter !== 'none') { bad.push(name + ' filter ' + cs.filter); }
@@ -293,8 +377,8 @@ func TestLayoutDesktop(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range sweep.Sizes {
-		if s != "12px" && s != "14px" && s != "16px" && s != "20px" && s != "28px" {
-			t.Errorf("font size %s is not one of 12, 14, 16, 20, 28 px (all: %v)", s, sweep.Sizes)
+		if s != "12px" && s != "14px" && s != "20px" && s != "28px" {
+			t.Errorf("font size %s is not one of 12, 14, 20, 28 px (all: %v)", s, sweep.Sizes)
 		}
 	}
 	for _, w := range sweep.Weights {
@@ -392,7 +476,7 @@ func TestLayoutDesktop(t *testing.T) {
 	}
 	b.ReleaseSnapshot()
 	waitText(t, p, "#link", "LIVE", 15*time.Second)
-	shoot(t, p, "layout-1280x720")
+	shoot(t, p, fmt.Sprintf("layout-%dx%d", w, h))
 	if errs := p.ConsoleErrors(); len(errs) != 0 {
 		t.Errorf("console errors: %v", errs)
 	}
@@ -443,7 +527,7 @@ func TestLayoutNarrow(t *testing.T) {
 }
 
 // TestLayoutPhone: at 390 x 844 (mobile) the page is one column without sideways overflow, every
-// real control (fan selects, USR caps, the two inputs, APPLY VALUES) is at least 44 x 44, every
+// real control (fan selects, fault keys, USR caps, the two inputs, APPLY VALUES) is at least 44 x 44, every
 // scope is at least 128 px high, and a panel's top row splits into chip + fan above the readouts.
 func TestLayoutPhone(t *testing.T) {
 	b := newBench(t)
@@ -451,6 +535,8 @@ func TestLayoutPhone(t *testing.T) {
 	p := openSized(t, base, 390, 844, true)
 	waitText(t, p, "#link", "LIVE", 15*time.Second)
 	waitText(t, p, `[data-src="ports.3.rpm"]`, "1400", 5*time.Second)
+	nKinds := len(control.NewFaultCatalog())
+	waitFaultBanks(t, p, nKinds)
 
 	var g struct {
 		ScrollW, InnerW float64
@@ -504,9 +590,27 @@ func TestLayoutPhone(t *testing.T) {
 	if g.ScrollW > g.InnerW {
 		t.Errorf("sideways overflow at 390 px: scroll width %v > %v", g.ScrollW, g.InnerW)
 	}
-	// 4 fan selects + USR1-3 + TEMPERATURE + HUMIDITY + APPLY VALUES.
-	if len(g.Controls) != 10 {
-		t.Errorf("%d controls on the page, want 10 (4 selects, 3 USR caps, 2 inputs, APPLY VALUES): %+v", len(g.Controls), g.Controls)
+	// 4 fan selects + one key per fault kind per port + USR1-3 + TEMPERATURE + HUMIDITY + APPLY VALUES.
+	if want := 10 + 4*nKinds; len(g.Controls) != want {
+		t.Errorf("%d controls on the page, want %d (4 selects, %d fault keys, 3 USR caps, 2 inputs, APPLY VALUES): %+v", len(g.Controls), want, 4*nKinds, g.Controls)
+	}
+	// The bank wraps at 390 px: MECH fills the first line (286 of 356 px), TACH and PLUG share the second
+	// (174 + 8 + 62 = 244), and every key is at least 44 x 44.
+	for i, bank := range faultBanks(t, p) {
+		if len(bank.Groups) != 3 {
+			t.Errorf("bank %d has %d groups, want 3", i, len(bank.Groups))
+			continue
+		}
+		if m, ta, pl := bank.Groups[0].Top, bank.Groups[1].Top, bank.Groups[2].Top; ta < m+60 || !near(ta, pl, 1) {
+			t.Errorf("bank %d at 390 px: group tops %v %v %v, want TACH and PLUG on a second line below MECH", i, m, ta, pl)
+		}
+		for _, grp := range bank.Groups {
+			for _, k := range grp.Keys {
+				if k.W < 44 || k.H < 44 {
+					t.Errorf("bank %d key %s is %v x %v, want at least 44 x 44", i, k.Kind, k.W, k.H)
+				}
+			}
+		}
 	}
 	for _, c := range g.Controls {
 		if c.H < 44 || c.W < 44 {
@@ -533,6 +637,54 @@ func TestLayoutPhone(t *testing.T) {
 	shoot(t, p, "layout-390x844")
 	if errs := p.ConsoleErrors(); len(errs) != 0 {
 		t.Errorf("console errors: %v", errs)
+	}
+}
+
+// TestLayoutWrap: at 1100 x 900 the panel's inner width is 520 px, less than the 538 px of the bank, so
+// the groups wrap (PLUG goes to a second line), the panels grow and the page scrolls, with every bank
+// inside its panel and every scope at least 128 px. (The header is wider than 1100 px, an older matter
+// that this test does not judge.)
+func TestLayoutWrap(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := openSized(t, base, 1100, 900, false)
+	waitText(t, p, "#link", "LIVE", 15*time.Second)
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	var g struct {
+		ScrollH, InnerH float64
+		Scopes, Panels  []box
+		Banks           []box
+	}
+	const js = `(() => { ` + rectJS + ` return {ScrollH: document.documentElement.scrollHeight, InnerH: window.innerHeight,
+	  Scopes: [...document.querySelectorAll('#ports .scope')].map(rect), Panels: [...document.querySelectorAll('#ports .port')].map(rect),
+	  Banks: [...document.querySelectorAll('#ports .fgroup:last-child')].map(rect)}; })()`
+	if err := p.Eval(within(t, 10*time.Second), js, &g); err != nil {
+		t.Fatal(err)
+	}
+	if g.ScrollH <= g.InnerH {
+		t.Errorf("the page does not scroll at 1100 x 900 (scroll height %v, viewport %v)", g.ScrollH, g.InnerH)
+	}
+	for i, s := range g.Scopes {
+		if s.H < 128 {
+			t.Errorf("scope %d is %v px high at 1100 x 900, want at least 128", i+1, s.H)
+		}
+	}
+	if len(g.Banks) != len(g.Panels) || len(g.Panels) != 4 {
+		t.Fatalf("%d last groups and %d panels, want 4 of each", len(g.Banks), len(g.Panels))
+	}
+	for i, grp := range g.Banks {
+		if grp.R > g.Panels[i].R || grp.B > g.Panels[i].B {
+			t.Errorf("panel %d: the last bank group %+v sticks out of the panel %+v", i+1, grp, g.Panels[i])
+		}
+	}
+	for i, bank := range faultBanks(t, p) {
+		if len(bank.Groups) != 3 {
+			t.Errorf("bank %d has %d groups, want 3", i, len(bank.Groups))
+			continue
+		}
+		if !near(bank.Groups[0].Top, bank.Groups[1].Top, 1) || bank.Groups[2].Top < bank.Groups[0].Top+60 {
+			t.Errorf("bank %d at 1100 px: group tops %v %v %v, want MECH and TACH on one line and PLUG wrapped below", i, bank.Groups[0].Top, bank.Groups[1].Top, bank.Groups[2].Top)
+		}
 	}
 }
 
