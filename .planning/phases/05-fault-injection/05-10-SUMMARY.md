@@ -160,7 +160,7 @@ The tracer gate ran in default mode (automated-only verify): the tracer verify p
 
 ## Issues Encountered
 
-- Five of the plan's tests (`TestFaultKeyPending`, `TestFaultKeyPressRacesEvent`, `TestFaultKeysDisabledWhileStale`, `TestFaultBankZeroOneMany`, `TestFaultKeyLongLabel`, `TestFaultGroupWraps` apart from the empty-state ones) passed against the 05-05 code on first run: 05-05 had already built the pending, stale, long-label and wrap behaviour in `faults.js` and `app.css`. They now pin it. RED was shown for `TestFaultBankCatalogStates` and `TestFaultKeyRefusalSurvivesRebuild`.
+- Six of the plan's tests (`TestFaultKeyPending`, `TestFaultKeyPressRacesEvent`, `TestFaultKeysDisabledWhileStale`, `TestFaultBankZeroOneMany`, `TestFaultKeyLongLabel`, `TestFaultGroupWraps`) passed against the 05-05 code on first run: 05-05 had already built the pending, stale, long-label and wrap behaviour in `faults.js` and `app.css`. They now pin it. RED was shown for `TestFaultBankCatalogStates` and `TestFaultKeyRefusalSurvivesRebuild`.
 
 ## Known Stubs
 
