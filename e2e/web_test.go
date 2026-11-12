@@ -1172,7 +1172,7 @@ func TestWebHold(t *testing.T) {
 
 	lctx, lcancel := clock.WithTimeout(context.Background(), sysClock, 60*time.Second)
 	defer lcancel()
-	b, err := cdptest.Launch(lctx, sysClock, cdptest.LaunchOptions{Offline: true, Width: 1280, Height: 720})
+	b, err := cdptest.Launch(lctx, sysClock, cdptest.LaunchOptions{Offline: true, Width: 1280, Height: 1308})
 	if errors.Is(err, cdptest.ErrNoChrome) {
 		t.Fatal("Chrome not found; install google-chrome or set SIL_CHROME")
 	}
@@ -1382,7 +1382,7 @@ func TestWebAcceptance(t *testing.T) {
 
 	lctx, lcancel := clock.WithTimeout(context.Background(), sysClock, 10*time.Minute)
 	defer lcancel()
-	b, err := cdptest.Launch(lctx, sysClock, cdptest.LaunchOptions{Offline: true, Width: 1280, Height: 720})
+	b, err := cdptest.Launch(lctx, sysClock, cdptest.LaunchOptions{Offline: true, Width: 1280, Height: 1308})
 	if errors.Is(err, cdptest.ErrNoChrome) {
 		t.Fatal("Chrome not found; install google-chrome or set SIL_CHROME")
 	}
