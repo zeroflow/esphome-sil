@@ -286,6 +286,18 @@ export function marksFor(port) {
   };
 }
 
+// markSizes is the number of intervals and flags the scopes hold over all ports, as stored (nothing is pruned
+// by reading it), for the soak test.
+export function markSizes() {
+  let intervals = 0;
+  let flags = 0;
+  for (const m of marks.values()) {
+    intervals += m.intervals.length;
+    flags += m.flags.length;
+  }
+  return { intervals, flags };
+}
+
 // faultMarkBoxes is a copy of the boxes the last draw of a port's scope used, in CSS px on the canvas:
 // lanes {group, kind, x0, x1, y, h} and flags {x, label, labelDrawn, action, kind}, flags in seq order.
 export function faultMarkBoxes(port) {

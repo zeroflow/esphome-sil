@@ -520,7 +520,7 @@ button.fkey {
 
 .scope .legend {
   position: absolute;
-  top: 8px;
+  top: 24px;
   left: 56px;
   display: flex;
   gap: 16px;
@@ -536,9 +536,13 @@ button.fkey {
   gap: 4px;
 }
 
+.scope .legend .key.fault {
+  color: var(--fault);
+}
+
 .scope .timebase {
   position: absolute;
-  bottom: 8px;
+  bottom: 32px;
   left: 56px;
   color: var(--text-dim);
   font-size: 12px;

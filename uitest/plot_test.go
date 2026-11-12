@@ -210,12 +210,23 @@ func TestScopeStyle(t *testing.T) {
 		if l.LegendShown || l.Cursor {
 			t.Errorf("port %d: uPlot's own legend (%v) or cursor (%v) is on", n, l.LegendShown, l.Cursor)
 		}
-		if l.Legend != "RPM DUTY TACH" || l.Timebase != "6 s/div" {
-			t.Errorf("port %d: legend %q and timebase %q, want `RPM DUTY TACH` and `6 s/div`", n, l.Legend, l.Timebase)
+		if l.Legend != "RPM DUTY TACH FAULT" || l.Timebase != "6 s/div" {
+			t.Errorf("port %d: legend %q and timebase %q, want `RPM DUTY TACH FAULT` and `6 s/div`", n, l.Legend, l.Timebase)
 		}
 		if l.Border != "1px" || l.BorderColour != "rgb(58, 64, 71)" || !l.Overlay {
 			t.Errorf("port %d: well border %s %s, want 1px rgb(58, 64, 71)", n, l.Border, l.BorderColour)
 		}
+	}
+
+	// The FAULT legend entry: a 24 x 8 swatch and the word in --fault.
+	var fl struct {
+		W, H                  float64
+		Colour, Fill, Opacity string
+	}
+	evalPlot(t, p, `(() => { const k = document.querySelector('.scope .legend .key.fault'); const sw = k.querySelector('svg.swatch'); const r = sw.getBoundingClientRect();
+	  const rect = sw.querySelector('rect'); return {W: r.width, H: r.height, Colour: getComputedStyle(k).color, Fill: getComputedStyle(rect).fill, Opacity: rect.getAttribute('opacity')}; })()`, &fl)
+	if fl.W != 24 || fl.H != 8 || fl.Colour != "rgb(180, 140, 255)" || fl.Opacity != "0.6" || fl.Fill != "rgb(180, 140, 255)" {
+		t.Errorf("FAULT legend swatch = %+v, want 24 x 8 in rgb(180, 140, 255) at 0.6", fl)
 	}
 
 	// The graticule is drawn: the centre vertical line (#2e343b) is on the canvas of port 1.
