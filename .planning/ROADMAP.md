@@ -101,14 +101,14 @@ Plans:
   4. Faults follow the fixed lifecycle: kept across `sil fw restart`, cleared by `sil sim restart` and `sil down`, and cleared with a `fault` event when that port's fan is swapped.
   5. On the web page the developer sets and clears faults per port through the same API the CLI uses, and each port's uPlot scope marks the intervals in which a fault was active on that port.
 
-**Plans**: 1/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
+**Plans**: 2/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
 
 Plans:
 **Wave 1**
 - [x] 05-01-PLAN.md — Tracer: `sil fault set 1 stuck` end to end to the real firmware (FaultKinds table, Plant overlay, engine fault op and `fault` events, status faults, the `fault.set` LAN row, `applyChange` extracted from Set as its own no-behaviour-change commit; faults engine-only, set refused in a restart gap; 13 files accepted by the maintainer as the first tracer)
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 05-02-PLAN.md — Model behaviour of frozen, no_start, late_start, degraded, unplugged (D-11 airflow/power) and tach_dead, wrong_ppr, intermittent (own hash domains; seeded per-gate jitter on ideal-tach fans), checked through Engine.Do to the firmware's frames
+- [x] 05-02-PLAN.md — Model behaviour of frozen, no_start, late_start, degraded, unplugged (D-11 airflow/power) and tach_dead, wrong_ppr, intermittent (own hash domains; seeded per-gate jitter on ideal-tach fans), checked through Engine.Do to the firmware's frames
 - [ ] 05-04-PLAN.md — Lifecycle: fan swap, sim restart, down and engine death clear faults with reasoned events; fw restart keeps them
 - [ ] 05-08-PLAN.md — `sil fault clear` (kind/port/all, no-op in a restart gap) and `sil fault list` (catalog plus active faults) with their LAN rows, on the 05-01 path
 
@@ -190,7 +190,7 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
-| 5. Fault Injection | v0.2.0 | 1/11 | In Progress|  |
+| 5. Fault Injection | v0.2.0 | 2/11 | In Progress|  |
 | 6. fan-analyze Offline Core | v0.2.0 | 0/TBD | Not started | - |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

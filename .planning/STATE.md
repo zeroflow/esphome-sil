@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 05
 current_phase_name: Fault Injection
 status: executing
-stopped_at: Completed 05-01-PLAN.md
-last_updated: "2026-11-12T14:27:47.165Z"
+stopped_at: Completed 05-02-PLAN.md
+last_updated: "2026-11-12T14:38:54.343Z"
 last_activity: 2026-11-12
 last_activity_desc: Phase 05 execution started
-state_head: dd87f91eaa1f84702085fea78e9649fe34c176eb
+state_head: 3b2219047e925844b7a52d93ae92d955a088f60e
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 21
-  completed_plans: 11
+  completed_plans: 12
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 05 (Fault Injection) — EXECUTING
-Plan: 2 of 11
+Plan: 3 of 11
 Status: Ready to execute
 Last activity: 2026-11-12 — Phase 05 execution started
 
@@ -109,6 +109,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 04 P09 | 25min | 2 tasks | 1 files |
 | Phase 04 P10 | 45min | 3 tasks | 5 files |
 | Phase 05 P01 | 15 min | 1 tasks | 15 files |
+| Phase 05 P02 | 9 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -227,6 +228,9 @@ Recent decisions affecting current work:
 - [Phase 04]: UAT 4/4 passed 2026-11-11; all six review findings (WR-01..03, IN-01..03) fixed in 6ebeb3f..62091f8 (WR-01 now also enforces the never-stops floor on curve.down); re-verification passed; SECURITY 22/22 closed
 - [Phase 05]: 05-01: applyChange extracted from Set in its own commit; fault ops record nothing in the supervisor and a fault set in a restart gap is refused with engine_failed {restarting: true} (D-20, D-21)
 - [Phase 05]: 05-01: fault event carries kind in id plus new group and action fields; a replacement goes out as clear with reason replaced; an identical re-set is a silent no-op with changed []
+- [Phase 05]: 05-02: a replug under frozen restarts from Initial(params) and frozen holds that rest state at 0 rpm until it is cleared (D-07 amendment)
+- [Phase 05]: 05-02: ideal-tach intermittent is a seeded per-gate kept fraction (1-loss)+min(loss,1-loss)(2u-1), clamped to [0,1], from gateJitterU in its own hash domain; pulse tach drops per pulse ordinal via dropU; z untouched
+- [Phase 05]: 05-02: effectiveParams returns the loaded params value itself when no param-editing fault is active; no_start is StartDuty 2, late_start clamps at 1, degraded keeps the healthy coast tau
 
 ### Pending Todos
 
@@ -265,8 +269,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T14:27:47.119Z
-Stopped at: Completed 05-01-PLAN.md
+Last session: 2026-11-12T14:38:54.297Z
+Stopped at: Completed 05-02-PLAN.md
 Resume file: None
 
 ## Needs Human
