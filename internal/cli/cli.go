@@ -130,9 +130,19 @@ type SetCmd struct {
 	Instance string   `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
 
-// FaultCmd is `sil fault`: the fault verbs. Only set exists in plan 05-01; clear and list come with 05-08.
+// FaultCmd is `sil fault`: the fault verbs.
 type FaultCmd struct {
-	Set FaultSetCmd `cmd:"" help:"Set a fault on one port: sil fault set PORT KIND [key=value ...]. An omitted parameter takes its default."`
+	Set   FaultSetCmd   `cmd:"" help:"Set a fault on one port: sil fault set PORT KIND [key=value ...]. An omitted parameter takes its default."`
+	Clear FaultClearCmd `cmd:"" help:"Clear faults: one kind of a port, a whole port, or (no port) every port; clearing what is not active succeeds and changes nothing."`
+}
+
+// FaultClearCmd is `sil fault clear [PORT [KIND]]`. Like set, the instance is selected with
+// --instance/-i. A non-numeric port is refused by kong, which Execute maps to invalid_argument; port 0
+// reaches the server, which refuses it naming the known ports.
+type FaultClearCmd struct {
+	Port     *int   `arg:"" optional:"" help:"Port number; leave it out to clear every port."`
+	Kind     string `arg:"" optional:"" help:"Fault kind; leave it out to clear the whole port."`
+	Instance string `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
 
 // FaultSetCmd is `sil fault set`. Like set, the instance is selected with --instance/-i.
@@ -513,6 +523,21 @@ func (c *FaultSetCmd) Run(env *runEnv) error {
 		req.Params = params
 	}
 	res, err := client.SetFault(env.context, req)
+	if err != nil {
+		return err
+	}
+	env.result = res
+	return nil
+}
+
+// Run implements `sil fault clear`: the port and kind are left out of the request when the command
+// leaves them out, which the server reads as the whole port or every port (D-04).
+func (c *FaultClearCmd) Run(env *runEnv) error {
+	_, client, err := connect(c.Instance)
+	if err != nil {
+		return err
+	}
+	res, err := client.ClearFault(env.context, control.FaultClearRequest{Port: c.Port, Kind: c.Kind})
 	if err != nil {
 		return err
 	}

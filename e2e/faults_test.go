@@ -122,6 +122,63 @@ func TestFaultStuckTracer(t *testing.T) {
 	if code != 1 || jget(out, "error", "code") != "invalid_argument" {
 		t.Errorf("sil fault set 9 stuck: exit %d, %v, want exit 1 with invalid_argument", code, out)
 	}
+
+	// Clear: the same path back. The reply, the event, the shaft restarting through the fan's normal
+	// start logic (D-12) and the firmware's Fan 1 Speed coming back.
+	out, code, stderr = env.Sil(t, "fault", "clear", "1", "stuck", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fault clear 1 stuck: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	wantClear := map[string]any{"ports": []any{map[string]any{
+		"port":    float64(1),
+		"faults":  []any{},
+		"changed": []any{map[string]any{"kind": "stuck", "action": "clear"}},
+	}}}
+	if !reflect.DeepEqual(out, wantClear) {
+		t.Fatalf("sil fault clear 1 stuck printed %v, want %v", out, wantClear)
+	}
+	ev, _ = w.until(t, 5*time.Second, "the fault clear event", func(m map[string]any) bool { return m["k"] == "fault" })
+	if ev["port"] != float64(1) || ev["id"] != "stuck" || ev["group"] != "mech" || ev["action"] != "clear" {
+		t.Errorf("fault event %v, want port 1 id stuck group mech action clear", ev)
+	}
+	if _, has := ev["reason"]; has {
+		t.Errorf("fault event %v carries a reason for a clear the client asked for", ev)
+	}
+	st = env.WaitStatus(t, name, 20*time.Second, func(st map[string]any) bool {
+		return math.Abs(tracerPortValue(st, 0, "rpm")-1300) <= 2
+	})
+	if faults, ok := jget(st, "ports", 0, "faults").([]any); !ok || len(faults) != 0 {
+		t.Errorf("port 1 faults = %v after the clear, want []", jget(st, "ports", 0, "faults"))
+	}
+	t.Logf("after clear: port 1 rpm %v, state %v", jget(st, "ports", 0, "rpm"), jget(st, "ports", 0, "state"))
+	last = 0
+	back := pollUntil(t, 20*time.Second, func() bool {
+		v, ok := firmwareFanSpeed(t, env, apiPort, key, "Fan 1 Speed")
+		last = v
+		return ok && v > 1200
+	})
+	if !back {
+		t.Fatalf("the firmware's Fan 1 Speed is %v, want above 1200 after the clear", last)
+	}
+	t.Logf("observed sequence: fault clear 1 stuck -> fault clear event -> status rpm 1300 -> firmware Fan 1 Speed %v", last)
+
+	// A second clear is a quiet success: changed [] and no further fault line on the stream.
+	out, code, stderr = env.Sil(t, "fault", "clear", "1", "stuck", "-i", name)
+	if code != 0 {
+		t.Fatalf("second sil fault clear 1 stuck: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	wantNoop := map[string]any{"ports": []any{map[string]any{"port": float64(1), "faults": []any{}, "changed": []any{}}}}
+	if !reflect.DeepEqual(out, wantNoop) {
+		t.Errorf("second sil fault clear 1 stuck printed %v, want %v", out, wantNoop)
+	}
+	quiet := sysClock.Now() + 2*time.Second
+	for left := quiet - sysClock.Now(); left > 0; left = quiet - sysClock.Now() {
+		m, ok := w.nextOrTimeout(t, left)
+		if ok && m["k"] == "fault" {
+			t.Fatalf("a no-op clear produced the fault line %v", m)
+		}
+	}
+	t.Logf("observed: repeated clear exits 0 with changed [] and no fault event within 2 s")
 }
 
 // pollUntil calls pred every 200 ms of real time until it holds or d has passed.

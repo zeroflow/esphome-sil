@@ -187,6 +187,14 @@ type FaultSetRequest struct {
 	Params map[string]json.RawMessage `json:"params,omitempty"`
 }
 
+// FaultClearRequest is the body of POST /api/v1/faults/clear. Port nil means every port (D-04, the
+// only multi-port operation); Kind empty means every fault of the port. A Kind without a Port is
+// refused by the supervisor. An empty body on the wire is the clear-all request.
+type FaultClearRequest struct {
+	Port *int   `json:"port,omitempty"`
+	Kind string `json:"kind,omitempty"`
+}
+
 // NewFaults converts a model fault set to its wire form: never nil, every Params map a copy.
 func NewFaults(fs model.Faults) []Fault {
 	out := make([]Fault, 0, len(fs))
@@ -555,6 +563,9 @@ type Control interface {
 	// SetFault validates one fault of one port, then sets it (D-15) and returns the port's fault
 	// list and the changes the call made.
 	SetFault(ctx context.Context, r FaultSetRequest) (FaultResult, error)
+	// ClearFault clears one kind of a port, a whole port or (no port) every port (D-04). Clearing what
+	// is not active succeeds and changes nothing; the reply has one entry per port it covered.
+	ClearFault(ctx context.Context, r FaultClearRequest) (FaultResult, error)
 	// Fans lists the fans of the instance's fan library, sorted by id.
 	Fans(ctx context.Context) (FansResult, error)
 	// History returns the last r.WindowS seconds of plot samples (D-12).
@@ -837,6 +848,19 @@ func (c *Client) SetFault(ctx context.Context, r FaultSetRequest) (FaultResult, 
 	}
 	var res FaultResult
 	if err := c.do(ctx, http.MethodPost, "/api/v1/faults/set", body, &res); err != nil {
+		return FaultResult{}, err
+	}
+	return res, nil
+}
+
+// ClearFault implements Control.
+func (c *Client) ClearFault(ctx context.Context, r FaultClearRequest) (FaultResult, error) {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return FaultResult{}, apperr.Infra("internal", err.Error(), nil)
+	}
+	var res FaultResult
+	if err := c.do(ctx, http.MethodPost, "/api/v1/faults/clear", body, &res); err != nil {
 		return FaultResult{}, err
 	}
 	return res, nil

@@ -50,6 +50,7 @@ var Operations = []Operation{
 	{Name: "button.up", Method: "POST", Path: "/api/v1/buttons/{id}/up", Transport: "json", CLI: "press usr1 --up", LAN: true, handler: opButtonUp},
 	{Name: "set", Method: "POST", Path: "/api/v1/set", Transport: "json", CLI: "set temperature=22", LAN: true, handler: opSet},
 	{Name: "fault.set", Method: "POST", Path: "/api/v1/faults/set", Transport: "json", CLI: "fault set 1 stuck", LAN: true, handler: opFaultSet},
+	{Name: "fault.clear", Method: "POST", Path: "/api/v1/faults/clear", Transport: "json", CLI: "fault clear 1 stuck", LAN: true, handler: opFaultClear},
 	{Name: "fans", Method: "GET", Path: "/api/v1/fans", Transport: "json", CLI: "fans", LAN: true, handler: opFans},
 	{Name: "history", Method: "GET", Path: "/api/v1/history", Transport: "json", CLI: "history", LAN: true, handler: opHistory},
 	{Name: "watch", Method: "GET", Path: "/api/v1/watch", Transport: "ndjson", CLI: "watch", LAN: true, handler: opWatch},
@@ -291,6 +292,29 @@ func opFaultSet(c Control) http.HandlerFunc {
 			return
 		}
 		res, err := c.SetFault(r.Context(), req)
+		reply(w, res, err)
+	}
+}
+
+// opFaultClear reads the optional {"port": N, "kind": K} body like opSimRestart reads its own: 64 KiB
+// at most, unknown fields refused, an empty body allowed (it clears every port, D-04).
+func opFaultClear(c Control) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req FaultClearRequest
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		if err != nil {
+			reply(w, nil, apperr.Failed("invalid_argument", "cannot read the request body: "+err.Error(), nil))
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			dec := json.NewDecoder(bytes.NewReader(body))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&req); err != nil {
+				reply(w, nil, apperr.Failed("invalid_argument", "bad request body, want {\"port\": N, \"kind\": K} or an empty body: "+err.Error(), nil))
+				return
+			}
+		}
+		res, err := c.ClearFault(r.Context(), req)
 		reply(w, res, err)
 	}
 }

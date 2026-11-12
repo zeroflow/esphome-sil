@@ -52,6 +52,16 @@ func (c *recControl) Set(context.Context, control.SetRequest) (control.SetResult
 	return control.SetResult{}, nil
 }
 
+func (c *recControl) SetFault(context.Context, control.FaultSetRequest) (control.FaultResult, error) {
+	c.changes.Add(1)
+	return control.FaultResult{}, nil
+}
+
+func (c *recControl) ClearFault(context.Context, control.FaultClearRequest) (control.FaultResult, error) {
+	c.changes.Add(1)
+	return control.FaultResult{}, nil
+}
+
 func (c *recControl) Fans(context.Context) (control.FansResult, error) {
 	return control.FansResult{}, nil
 }

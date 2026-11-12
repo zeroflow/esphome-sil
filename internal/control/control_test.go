@@ -503,6 +503,10 @@ func (f *tableFake) SetFault(context.Context, FaultSetRequest) (FaultResult, err
 	f.calls++
 	return FaultResult{}, nil
 }
+func (f *tableFake) ClearFault(context.Context, FaultClearRequest) (FaultResult, error) {
+	f.calls++
+	return FaultResult{}, nil
+}
 func (f *tableFake) Fans(context.Context) (FansResult, error) { f.calls++; return FansResult{}, nil }
 func (f *tableFake) History(context.Context, HistoryRequest) (HistoryResult, error) {
 	f.calls++
@@ -531,6 +535,8 @@ func tableRequest(op Operation) *http.Request {
 		body = `{"values":{"temperature":22}}`
 	case "fault.set":
 		body = `{"port":1,"kind":"stuck"}`
+	case "fault.clear":
+		body = "" // an empty body is the clear-all request
 	}
 	path := strings.ReplaceAll(op.Path, "{id}", "usr1")
 	return httptest.NewRequest(op.Method, path, strings.NewReader(body))
@@ -557,7 +563,7 @@ func TestOperationsTable(t *testing.T) {
 			t.Errorf("row %s: handler nil = %v, want nil exactly for watch.ws", op.Name, op.handler == nil)
 		}
 	}
-	for _, want := range []string{"status", "down", "sim.restart", "fw.restart", "press", "button.down", "button.up", "set", "fault.set", "fans", "history", "watch", "logs", "watch.ws"} {
+	for _, want := range []string{"status", "down", "sim.restart", "fw.restart", "press", "button.down", "button.up", "set", "fault.set", "fault.clear", "fans", "history", "watch", "logs", "watch.ws"} {
 		if _, ok := OperationByName(want); !ok {
 			t.Errorf("row %s is missing", want)
 		}
@@ -627,7 +633,7 @@ func TestOperationsTable(t *testing.T) {
 				lan = append(lan, op.Name)
 			}
 		}
-		if got := strings.Join(lan, ","); got != "status,press,button.down,button.up,set,fault.set,fans,history,watch,watch.ws" {
+		if got := strings.Join(lan, ","); got != "status,press,button.down,button.up,set,fault.set,fault.clear,fans,history,watch,watch.ws" {
 			t.Errorf("LAN rows = %s", got)
 		}
 	})

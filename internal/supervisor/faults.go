@@ -34,6 +34,29 @@ func (s *supervisor) SetFault(ctx context.Context, r control.FaultSetRequest) (c
 	return faultResult(res), nil
 }
 
+// ClearFault implements control.Control (D-04, D-15): one kind of a port, a whole port or every port,
+// applied through the same applyChange as Set and SetFault. There is nothing to record (D-20). In a
+// SimRestart gap the restart clears every fault anyway, so the clear succeeds with an empty fault list
+// and no change for each port it covered (D-21); a shutdown wins and answers stopping.
+func (s *supervisor) ClearFault(ctx context.Context, r control.FaultClearRequest) (control.FaultResult, error) {
+	ops, covered, err := parseFaultClear(r, len(s.fans))
+	if err != nil {
+		return control.FaultResult{}, err
+	}
+	res, err := s.applyChange(ctx, engine.Change{Faults: ops}, nil, false)
+	if errors.Is(err, errRestartGap) {
+		out := control.FaultResult{Ports: make([]control.PortFaults, 0, len(covered))}
+		for _, n := range covered {
+			out.Ports = append(out.Ports, control.PortFaults{Port: n, Faults: []control.Fault{}, Changed: []control.FaultChange{}})
+		}
+		return out, nil
+	}
+	if err != nil {
+		return control.FaultResult{}, err
+	}
+	return faultResult(res), nil
+}
+
 // faultKindNames lists the kinds of model.FaultKinds in table order.
 func faultKindNames() []string {
 	names := make([]string, 0, len(model.FaultKinds))
@@ -47,9 +70,8 @@ func faultKindNames() []string {
 // error (params are checked in sorted key order). It has no side effects; every parameter the request
 // omits takes its default (D-08). The Params map of the result is new on every call.
 func parseFaultSet(r control.FaultSetRequest, ports int) (engine.FaultOp, error) {
-	if r.Port < 1 || r.Port > ports {
-		return engine.FaultOp{}, apperr.Failed("invalid_argument", fmt.Sprintf("unknown port %d; known: 1..%d", r.Port, ports),
-			map[string]any{"port": r.Port, "known": fmt.Sprintf("1..%d", ports)})
+	if err := badFaultPort(r.Port, ports); err != nil {
+		return engine.FaultOp{}, err
 	}
 	known := faultKindNames()
 	if r.Kind == "" {
@@ -94,6 +116,46 @@ func parseFaultSet(r control.FaultSetRequest, ports int) (engine.FaultOp, error)
 		params[k] = v
 	}
 	return engine.FaultOp{Port: r.Port, Kind: kind.Kind, Params: params}, nil
+}
+
+// badFaultPort refuses a port outside 1..ports with invalid_argument naming the known ports.
+func badFaultPort(port, ports int) error {
+	if port >= 1 && port <= ports {
+		return nil
+	}
+	return apperr.Failed("invalid_argument", fmt.Sprintf("unknown port %d; known: 1..%d", port, ports),
+		map[string]any{"port": port, "known": fmt.Sprintf("1..%d", ports)})
+}
+
+// parseFaultClear validates a clear request and builds the engine operations plus the ports the reply
+// covers, in port order (D-04): a kind needs a port; a port and a kind clear that kind; a port alone
+// clears the whole port; neither clears every port, one op per port, the only multi-port operation
+// (D-15). It has no side effects and runs outside inMu.
+func parseFaultClear(r control.FaultClearRequest, ports int) ([]engine.FaultOp, []int, error) {
+	if r.Port == nil {
+		if r.Kind != "" {
+			return nil, nil, apperr.Failed("invalid_argument", "a fault kind needs a port", map[string]any{"kind": r.Kind})
+		}
+		ops := make([]engine.FaultOp, 0, ports)
+		covered := make([]int, 0, ports)
+		for n := 1; n <= ports; n++ {
+			ops = append(ops, engine.FaultOp{Port: n, Clear: true})
+			covered = append(covered, n)
+		}
+		return ops, covered, nil
+	}
+	port := *r.Port
+	if err := badFaultPort(port, ports); err != nil {
+		return nil, nil, err
+	}
+	if r.Kind != "" {
+		if _, ok := model.FaultKindOf(r.Kind); !ok {
+			known := faultKindNames()
+			return nil, nil, apperr.Failed("unknown_fault", fmt.Sprintf("unknown fault kind %q; known: %s", r.Kind, strings.Join(known, ", ")),
+				map[string]any{"kind": r.Kind, "known": known})
+		}
+	}
+	return []engine.FaultOp{{Port: port, Kind: r.Kind, Clear: true}}, []int{port}, nil
 }
 
 func listOrNone(names []string) string {

@@ -155,3 +155,155 @@ func TestSetFaultOnAStoppedEngineIsEngineFailed(t *testing.T) {
 		t.Fatalf("fault set on a dead engine = %v, want a plain engine_failed", err)
 	}
 }
+
+func TestParseFaultClear(t *testing.T) {
+	bad := []struct {
+		name string
+		req  control.FaultClearRequest
+		code string
+		key  string
+	}{
+		{"kind without a port", control.FaultClearRequest{Kind: "stuck"}, "invalid_argument", "kind"},
+		{"port zero", control.FaultClearRequest{Port: intp(0)}, "invalid_argument", "known"},
+		{"port too high", control.FaultClearRequest{Port: intp(9), Kind: "stuck"}, "invalid_argument", "known"},
+		{"negative port", control.FaultClearRequest{Port: intp(-1)}, "invalid_argument", "known"},
+		{"unknown kind", control.FaultClearRequest{Port: intp(1), Kind: "nope"}, "unknown_fault", "known"},
+	}
+	for _, c := range bad {
+		_, _, err := parseFaultClear(c.req, 4)
+		var ae *apperr.Error
+		if !errors.As(err, &ae) || ae.Code != c.code || ae.Exit != apperr.ExitFailed {
+			t.Errorf("%s: err %v, want code %s with exit class 1", c.name, err, c.code)
+			continue
+		}
+		if _, ok := ae.Detail[c.key]; !ok {
+			t.Errorf("%s: detail %v has no %q", c.name, ae.Detail, c.key)
+		}
+	}
+	if _, _, err := parseFaultClear(control.FaultClearRequest{Port: intp(9)}, 4); err == nil || !strings.Contains(err.Error(), "1..4") {
+		t.Errorf("bad port error %v does not name the known ports", err)
+	}
+
+	ops, covered, err := parseFaultClear(control.FaultClearRequest{Port: intp(2), Kind: "stuck"}, 4)
+	if err != nil || !reflect.DeepEqual(ops, []engine.FaultOp{{Port: 2, Kind: "stuck", Clear: true}}) || !reflect.DeepEqual(covered, []int{2}) {
+		t.Errorf("port and kind: %+v %v %v", ops, covered, err)
+	}
+	ops, covered, err = parseFaultClear(control.FaultClearRequest{Port: intp(3)}, 4)
+	if err != nil || !reflect.DeepEqual(ops, []engine.FaultOp{{Port: 3, Clear: true}}) || !reflect.DeepEqual(covered, []int{3}) {
+		t.Errorf("whole port: %+v %v %v", ops, covered, err)
+	}
+	ops, covered, err = parseFaultClear(control.FaultClearRequest{}, 4)
+	want := []engine.FaultOp{{Port: 1, Clear: true}, {Port: 2, Clear: true}, {Port: 3, Clear: true}, {Port: 4, Clear: true}}
+	if err != nil || !reflect.DeepEqual(ops, want) || !reflect.DeepEqual(covered, []int{1, 2, 3, 4}) {
+		t.Errorf("every port: %+v %v %v", ops, covered, err)
+	}
+}
+
+func changedKinds(pf control.PortFaults) []control.FaultChange { return pf.Changed }
+
+// Clear by kind, by port and for every port answers one entry per covered port in port order, a clear
+// of what is not active is a quiet success, and none of it touches the supervisor's record (D-04, D-20).
+func TestClearFaultKindPortAndAll(t *testing.T) {
+	s := fanSupervisor(t)
+	ctx := context.Background()
+	prevFans, prevIn := append([]engine.PortConfig(nil), s.fans...), s.inputs
+	for _, n := range []int{1, 2} {
+		if _, err := s.SetFault(ctx, control.FaultSetRequest{Port: n, Kind: "stuck"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	res, err := s.ClearFault(ctx, control.FaultClearRequest{Port: intp(1), Kind: "stuck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res)
+	if string(raw) != `{"ports":[{"port":1,"faults":[],"changed":[{"kind":"stuck","action":"clear"}]}]}` {
+		t.Errorf("clear 1 stuck: %s", raw)
+	}
+	// Repeating it, a kind that is not active and a healthy port are no-ops with changed [].
+	for _, r := range []control.FaultClearRequest{
+		{Port: intp(1), Kind: "stuck"}, {Port: intp(1), Kind: "frozen"}, {Port: intp(1)}, {Port: intp(3)},
+	} {
+		res, err = s.ClearFault(ctx, r)
+		if err != nil || len(res.Ports) != 1 || res.Ports[0].Changed == nil || len(res.Ports[0].Changed) != 0 || res.Ports[0].Faults == nil {
+			t.Errorf("no-op clear %+v: %+v, %v", r, res, err)
+		}
+	}
+	st, _ := s.Status(ctx)
+	if len(st.Ports[1].Faults) != 1 {
+		t.Fatalf("port 2 faults %v after clearing port 1, want [stuck]", st.Ports[1].Faults)
+	}
+
+	res, err = s.ClearFault(ctx, control.FaultClearRequest{Port: intp(2)})
+	if err != nil || len(res.Ports) != 1 || res.Ports[0].Port != 2 ||
+		!reflect.DeepEqual(changedKinds(res.Ports[0]), []control.FaultChange{{Kind: "stuck", Action: "clear"}}) {
+		t.Errorf("clear port 2: %+v, %v", res, err)
+	}
+
+	if _, err := s.SetFault(ctx, control.FaultSetRequest{Port: 2, Kind: "stuck"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.ClearFault(ctx, control.FaultClearRequest{})
+	if err != nil || len(res.Ports) != 4 {
+		t.Fatalf("clear all: %+v, %v", res, err)
+	}
+	for i, pf := range res.Ports {
+		wantChanged := 0
+		if i == 1 {
+			wantChanged = 1
+		}
+		if pf.Port != i+1 || len(pf.Changed) != wantChanged || len(pf.Faults) != 0 {
+			t.Errorf("clear all entry %d: %+v", i, pf)
+		}
+	}
+	st, _ = s.Status(ctx)
+	for _, p := range st.Ports {
+		if len(p.Faults) != 0 {
+			t.Errorf("port %d faults %v after clear all", p.Port, p.Faults)
+		}
+	}
+	if !reflect.DeepEqual(prevFans, s.fans) || prevIn != s.inputs {
+		t.Error("a fault clear changed the supervisor's record")
+	}
+
+	if _, err := s.ClearFault(ctx, control.FaultClearRequest{Kind: "stuck"}); errCode(err) != "invalid_argument" {
+		t.Errorf("kind without a port: %v", err)
+	}
+	if _, err := s.ClearFault(ctx, control.FaultClearRequest{Port: intp(1), Kind: "nope"}); errCode(err) != "unknown_fault" {
+		t.Errorf("unknown kind: %v", err)
+	}
+}
+
+// A clear in a restart gap succeeds with no faults and no change for each covered port, because the
+// restart clears every fault anyway (D-21); a shutdown still answers stopping.
+func TestClearFaultInARestartGapSucceeds(t *testing.T) {
+	s := fanSupervisor(t)
+	s.mu.Lock()
+	s.engGap = true
+	s.mu.Unlock()
+	s.stopEngine(s.slot)
+	prevFans, prevIn := append([]engine.PortConfig(nil), s.fans...), s.inputs
+
+	res, err := s.ClearFault(context.Background(), control.FaultClearRequest{})
+	if err != nil || len(res.Ports) != 4 {
+		t.Fatalf("clear all in a gap: %+v, %v", res, err)
+	}
+	for i, pf := range res.Ports {
+		if pf.Port != i+1 || pf.Faults == nil || len(pf.Faults) != 0 || pf.Changed == nil || len(pf.Changed) != 0 {
+			t.Errorf("gap entry %d: %+v", i, pf)
+		}
+	}
+	res, err = s.ClearFault(context.Background(), control.FaultClearRequest{Port: intp(2), Kind: "stuck"})
+	if err != nil || len(res.Ports) != 1 || res.Ports[0].Port != 2 || len(res.Ports[0].Faults) != 0 || len(res.Ports[0].Changed) != 0 {
+		t.Errorf("clear 2 stuck in a gap: %+v, %v", res, err)
+	}
+	if !reflect.DeepEqual(prevFans, s.fans) || prevIn != s.inputs {
+		t.Error("a clear in a gap changed the supervisor's record")
+	}
+
+	s.downOnce.Do(func() { close(s.downReq) })
+	if _, err := s.ClearFault(context.Background(), control.FaultClearRequest{}); errCode(err) != "stopping" {
+		t.Errorf("clear in the shutdown window: %v, want stopping", err)
+	}
+}
