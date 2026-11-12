@@ -50,16 +50,27 @@ func NewPlant(p Params, port int, seed uint64) *Plant {
 // Faults returns a copy of the active faults in activation order.
 func (pl *Plant) Faults() Faults { return pl.faults.Clone() }
 
-// restFault reports whether a fault that holds the shaft at rest is active (stuck).
-func restFault(fs Faults) bool { return fs.Has(FaultStuck) }
-
-// SetFaults replaces the active faults with a copy of next. When a rest fault (stuck) becomes active
-// the shaft drops to rest at once (RPM 0, not running, even for a BelowMin "hold" fan); when the last
-// rest fault goes away the state restarts from Initial(params) so the normal start logic decides
-// (D-12). The tach gate bookkeeping is left alone: the next steps feed it the new shaft.
+// SetFaults replaces the active faults with a copy of next and rebuilds the effective parameters
+// (pl.eff = effectiveParams(pl.params, next)); pl.params itself is never edited.
+//
+// Precedence (D-01): a rest fault (unplugged, stuck) first: the shaft is at rest and nothing else
+// matters; then frozen: the shaft is held; then the parameter edits (no_start, late_start, degraded).
+// When a rest fault becomes active the shaft drops to rest at once (RPM 0, not running, even for a
+// BelowMin "hold" fan, and an unplug during a start delay drops the pending start); when the last rest
+// fault goes away the state restarts from Initial(params) so the normal start logic decides (D-05,
+// D-12). frozen keeps the state when it starts or ends (D-07, D-12): clearing it resumes the normal
+// dynamics from the held state.
+//
+// A replug under frozen (the last rest fault ends while frozen stays active) restarts from
+// Initial(params) like every replug, and frozen then holds that rest state: rpm 0 at any duty, no tach
+// pulses, airflow and power 0, until frozen is cleared and the normal start logic takes over (D-07 as
+// amended by the maintainer 2026-11-12, "Hold at 0 after replug"). The plant keeps no copy of the rpm
+// frozen held before the unplug. The tach gate bookkeeping is left alone: the next steps feed it the new
+// shaft.
 func (pl *Plant) SetFaults(next Faults) {
 	was, now := restFault(pl.faults), restFault(next)
 	pl.faults = next.Clone()
+	pl.eff = effectiveParams(pl.params, pl.faults)
 	switch {
 	case now && !was:
 		pl.state = restState(pl.state)
@@ -74,13 +85,21 @@ func restState(s State) State { return State{LastDuty: s.LastDuty, Falling: s.Fa
 
 // advance is the model's advance under the plant's faults: a pure function of its arguments and of the
 // plant's fault set, so the gate-edge partial advance of stepIdeal stays correct. A rest fault holds
-// the shaft at rest and contributes no rpm integral.
+// the shaft at rest and contributes no rpm integral; frozen returns the state unchanged and the integral
+// of the held rpm, so the tach path keeps counting the held speed (D-07).
 func (pl *Plant) advance(s State, duty float64, dt time.Duration) (State, Integral) {
 	if dt <= 0 {
 		return s, Integral{}
 	}
 	if restFault(pl.faults) {
 		return restState(s), Integral{}
+	}
+	if heldFault(pl.faults) {
+		in := Integral{Area: s.RPM * dt.Seconds()}
+		if s.RPM > 0 {
+			in.MovingS = dt.Seconds()
+		}
+		return s, in
 	}
 	return advance(pl.eff, s, duty, dt)
 }

@@ -22,10 +22,21 @@ func (d Datasheet) Power(rpm float64) float64 {
 // Outputs returns the airflow (m³/h) and electrical power (W) of the plant from the fan laws on the
 // noise-free shaft rpm (Shaft, never the tach reading). ok is false when the fan has no datasheet
 // values: there is then nothing to derive from, and callers show null, never 0.
+//
+// Under faults (D-11, A10): unplugged shows airflow 0 and power 0 (numbers, not null); stuck shows the
+// locked-rotor power, the datasheet power_w (the value at ref_rpm; real 4-pin fans then cut out), with
+// airflow 0. Unplugged wins over stuck (D-01). Every other fault follows the shaft rpm by the fan
+// laws; tach faults never reach Outputs, they change only what the firmware's tach path reads.
 func (pl *Plant) Outputs() (airflowM3h, powerW float64, ok bool) {
 	d := pl.params.Datasheet
 	if d == nil {
 		return 0, 0, false
+	}
+	switch {
+	case pl.faults.Has(FaultUnplugged):
+		return 0, 0, true
+	case pl.faults.Has(FaultStuck):
+		return 0, d.PowerW, true
 	}
 	rpm := pl.Shaft()
 	return d.Airflow(rpm), d.Power(rpm), true

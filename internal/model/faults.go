@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 )
 
 // Fault groups (D-01): at most one fault of a group is active on a port at a time. A mechanical and a
@@ -329,4 +330,72 @@ func (fs Faults) ClearAll() (Faults, []FaultChange) {
 		changes = append(changes, FaultChange{Kind: f.Kind, Action: ActionClear, Params: cloneParams(f.Params)})
 	}
 	return Faults{}, changes
+}
+
+// effectiveParams is the parameter set the model advances with under the active faults (D-08, D-10, A5).
+//
+// Precedence (D-01): unplugged first (the shaft is at rest, no parameter matters), then the mechanical
+// fault: stuck holds the shaft at rest and frozen holds it where it is (both in Plant.advance, neither
+// needs parameters), while no_start, late_start and degraded edit a clone of base here. Tach faults act
+// only on the tach path (Plant.stepTach, Plant.tachScale). One fault per group means at most one
+// parameter edit applies at a time.
+//
+// base is never edited: with none of no_start, late_start and degraded active the result is base
+// itself, the same value and not a clone, so the healthy path is bit-identical to Phase 4 (Pitfall 1).
+// Otherwise the edits are plain float64 arithmetic on a deep copy, no rounding (FAULT-06).
+func effectiveParams(base Params, fs Faults) Params {
+	noStart := fs.Has(FaultNoStart)
+	late, isLate := fs.Get(FaultLateStart)
+	deg, isDeg := fs.Get(FaultDegraded)
+	if !noStart && !isLate && !isDeg {
+		return base
+	}
+	e := base.Clone()
+	switch {
+	case noStart:
+		// advance clamps the duty to 0..1, so duty >= StartDuty never holds: a stopped fan never starts.
+		// The start branch is evaluated only for a stopped fan, so a running fan keeps running (D-10,
+		// Pitfall 4).
+		e.StartDuty = 2
+	case isLate:
+		// The effective start duty is clamped at 1 so a large offset never turns into no_start (A5).
+		e.StartDuty = min(base.StartDuty+late.Params["start_duty"], 1)
+		e.StartDelay = base.StartDelay + time.Duration(math.Round(late.Params["delay_s"]*1e9))
+	case isDeg:
+		f, m := deg.Params["max_rpm"], deg.Params["tau"]
+		for i := range e.Curve.Up {
+			e.Curve.Up[i].RPM *= f
+		}
+		for i := range e.Curve.Down {
+			e.Curve.Down[i].RPM *= f
+		}
+		e.MaxRPM *= f
+		e.MinRPM *= f
+		e.TauUp *= m
+		e.TauDown *= m
+		// Worn bearings do not slow an unpowered spin-down: a fan with coast_tau 0 coasts with its
+		// healthy TauDown, not the stretched one (A5, Pitfall 5).
+		if base.CoastTau == 0 {
+			e.CoastTau = base.TauDown
+		}
+	}
+	return e
+}
+
+// restFault reports whether a fault that holds the shaft at rest is active (stuck or unplugged).
+func restFault(fs Faults) bool { return fs.Has(FaultStuck) || fs.Has(FaultUnplugged) }
+
+// heldFault reports whether the shaft is held where it is (frozen). A rest fault wins (D-01): while one
+// is active the shaft is at rest and nothing is held.
+func heldFault(fs Faults) bool { return fs.Has(FaultFrozen) && !restFault(fs) }
+
+// tachFault returns the active tach fault, if any. It is a copy; the plant reads its parameters once
+// per step.
+func tachFault(fs Faults) (Fault, bool) {
+	for _, f := range fs {
+		if f.Group() == GroupTach {
+			return f.Clone(), true
+		}
+	}
+	return Fault{}, false
 }
