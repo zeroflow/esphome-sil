@@ -46,6 +46,12 @@ Amendments to Phase 3 rules (both necessary, both small):
 
 Other rules unchanged: corners 2 px, no pills, no gradients except the LED lens highlight, no vendor names, no icons.
 
+### Focal point and priority among the Phase 5 additions
+
+1. **Primary: the fault bank, specifically its lit keys.** A lit key is the only glowing element on the page besides the LED lenses and the only violet fill, so it is what the eye finds first on a port panel. It is also the phase's one primary interaction (set, open menu). Unlit keys are deliberately quiet softkey grey: on a healthy port the bank recedes and the existing focal points (the 28 px RPM readout, the scope trace) keep priority; the bank takes over only when something is lit.
+2. **Secondary: the scope marks.** Wash (alpha 0.06), lane strips (0.6) and flags support the lit key by showing when and for how long; they never out-shout traces (the wash is under the traces, the flags are small 8 x 6 px triangles).
+3. **Tertiary: the parameter menu.** Transient, opened on demand from a lit key; it has no glow (its only violet is the 2 px top edge and the title) and closes itself on success.
+
 ---
 
 ## Layout Contract
@@ -68,7 +74,7 @@ PORT 1 panel (channel colour top edge)
 
 Panel children (flex column, 8 px gap): top row, **fault bank (new, 64 px)**, loads row, scope. The bank sits directly under the fan select row, as decided in D-17.
 
-### Vertical budget and the no-scroll baseline (changes a Phase 3 rule; confirm)
+### Vertical budget and the no-scroll baseline (changes a Phase 3 rule; UNRESOLVED, pending maintainer confirmation)
 
 Phase 3 guaranteed no vertical scroll at **1280 x 720**. After Phase 4 the scope at 720 is 132 px (panel 244 = 16 padding + 44 row + 28 loads + 3 x 8 gaps + 132), so there is no room for a 44 px-high key bank without breaking either the 44 px touch minimum or the 128 px scope minimum. Since the bank is locked (D-17) and the 44 px rule is locked (Phase 3 D-06), the no-scroll baseline moves:
 
@@ -84,7 +90,7 @@ Phase 3 guaranteed no vertical scroll at **1280 x 720**. After Phase 4 the scope
 ### Bank geometry
 
 - Bank = a flex row, `flex-wrap: wrap`, gap 8, `flex: none`. It contains one **bezel group** per catalog `group`, in the catalog's order of first appearance (for Rev 3.3: MECH, TACH, PLUG). No group name is hard-coded in JS.
-- Bezel group: `box-sizing: border-box; height: 64px; padding: 12px 4px 4px;` 1 px `--edge` border, 2 px radius, keys in a flex row with 4 px gap, `align-items: flex-end`. The **group legend** (Label 12 px, dim, uppercase) is absolutely positioned on the top border line (`top: -9px; left: 8px`) with a `--bezel` background and 4 px horizontal padding, so it takes no layout height (Tektronix bezel-legend idiom).
+- Bezel group: `box-sizing: border-box; height: 64px; padding: 12px 4px 4px;` 1 px `--edge` border, 2 px radius, keys in a flex row with 4 px gap, `align-items: flex-end`. The **group legend** (Label 12 px, dim, uppercase) is absolutely positioned on the top border line (`top: -8px; left: 8px`) with a `--bezel` background and 4 px horizontal padding, so it takes no layout height (Tektronix bezel-legend idiom).
 - Key: `button.fkey`, 52 px wide (overrides the global `button { min-width: 72px; padding: 0 16px }` with `min-width: 52px; padding: 0 4px`), `min-height: 44px` (global rule), label centred.
 - Width check at a 1280 viewport: panel inner width = (1280 - 16 - 8) / 2 - 16 - 2 = 610. Bank = MECH (5 x 52 + 4 x 4 + 10 = 286) + TACH (3 x 52 + 2 x 4 + 10 = 174) + PLUG (52 + 10 = 62) + 2 x 8 = **538 px**, one row. Below about 1190 px viewport width the groups wrap (MECH on row 1, TACH and PLUG on row 2) and the panel grows by 72 px; that range is already allowed to scroll.
 - At < 640 px: groups wrap the same way (390 px viewport: inner 356, MECH 286 fits one row, TACH + PLUG = 244 fits the second).
@@ -145,7 +151,7 @@ Declared values (multiples of 4), unchanged from Phase 3; Phase 5 uses only thes
 Exceptions:
 - **Interactive minimum 44px** applies to every fault key and every menu control (keys 52 x 44, inputs 96 x 44, menu softkeys 44 high). Unchanged.
 - Key width 52, menu width 256, menu max-height 172 and the 538 px bank width are layout sizes (multiples of 4 except the derived 538, which is a sum, not a token).
-- Group padding-top 12 is 3 x 4. The legend offset (`top: -9px`) is a stroke-alignment offset (half the 12 px legend line plus the 1 px border, rounded), not a spacing token, like the 2 px focus-ring offset.
+- Group padding-top 12 is 3 x 4. The legend offset is `top: -8px` (-2 x xs, on the scale): the 12 px legend line is 14.4 px high at line-height 1.2, so centring it on the 1 px border needs about -7.7 px, which snaps to -8.
 - Canvas mark geometry (6 px lanes, 2 px lane gaps, 8 x 6 px flags, 2 px minimum band) is drawing detail inside a plot, not layout spacing. The 6 and 2 px lane values are strokes of a graticule-style overlay.
 - 1 px borders and the 2 px lit-key bottom bar and menu top edge are strokes.
 
@@ -153,12 +159,14 @@ Exceptions:
 
 ## Typography
 
-Unchanged scale. The page already uses the Phase 3 sizes 12, 14, 20, 28 plus 16 px from Phase 4 (loads row; the stylesheet header comment still says four sizes, correct it when touching the file). Weights 400 and 600 only. Phase 5 adds **no new size or weight**.
+The page declares **exactly four sizes: 12, 14, 20, 28 px** (the Phase 3 scale; the stylesheet header comment already says so). Weights 400 and 600 only. Phase 5 adds **no new size or weight**.
+
+**Consistency fix owned by this phase (5-size drift).** The shipped Phase 4 loads row (TACH RPM, AIRFLOW, POWER values) is the only element at 16 px: `ui/web/app.css` has one `font-size: 16px` rule (`.readout .value.tach, .value.flow, .value.watt`, with the comment above `.row.loads` saying "at 16 px"). That rule is **reassigned to 14 px (Body)** so the table, the prose and the stylesheet agree on four sizes. Tasks that touch `app.css` must: (1) change that rule to `font-size: 14px` (keep `line-height: 1.2`, keep the 28 px row height and the `6ch` slots; 14 px tabular digits are narrower, so no neighbour moves and the vertical budget below is unchanged), (2) change the comment "at 16 px" to "at 14 px", (3) leave the header "Sizes: 12, 14, 20 and 28 px only" as is, and amend the header's glow sentence to name the lit fault keys as the second light effect (Visual Language amendment 1). Result: no 16 px anywhere on the page; `grep -n "font-size" ui/web/app.css` must show only 12, 14, 20, 28. This is a small visible change to the Phase 4 loads readouts (slightly smaller, same weight); mechanism used: the checker's suggested route (reassign to Body).
 
 | Role | Size | Weight | Line Height | Phase 5 use |
 |------|------|--------|-------------|-------------|
 | Label | 12px | 600 for keys, group legends, menu title, flag text, `FAULT` legend; 400 for param names and ranges | 1.2 (keys, canvas text), 1.5 elsewhere | Fault key text (uppercase, `letter-spacing: 0.04em`), bezel group legends, menu title, param name, range hint, flag labels |
-| Body | 14px | 600 for softkeys | 1.5 | `APPLY PARAMS`, `CLEAR FAULT`, `No parameters` (400, dim) |
+| Body | 14px | 600 for softkeys; existing weight for the loads values | 1.5 (1.2 on the loads values, to fit their 28 px row) | `APPLY PARAMS`, `CLEAR FAULT`, `No parameters` (400, dim); the Phase 4 loads row values (reassigned from 16 px, see above) |
 | Heading | 20px | 600 | 1.2 | Menu number inputs (existing `input` rule) |
 | Display | 28px | 600 | 1.2 | (unchanged, RPM readout) |
 
@@ -211,9 +219,9 @@ Stale (WS lost): the scope canvas already drops to 0.4 opacity and freezes, so b
 
 - DOM: `div.bankwrap[data-ui-only]` > `div.bank[role="group"][aria-label="Faults on port N"]` > one `div.fgroup[role="group"][aria-label="{GROUP} faults"]` per catalog group (legend `span.flegend` + keys). The menu element is the bankwrap's last child (so Tab order is: fan select, keys in bank order, menu controls when open).
 - One `button.fkey` per catalog kind, in catalog table order within its group.
-  - **Text:** the kind's catalog `label` (see data contract; Rev 3.3 default labels: `STUCK`, `FROZE`, `NOSTR`, `LATE`, `DEGR`, `DEAD`, `PPR`, `INT`, `UNPLG`; five characters at most).
+  - **Text:** the kind's catalog `label` (see data contract; Rev 3.3 default labels: `STUCK`, `FROZE`, `NOSTR`, `LATE`, `DEGR`, `DEAD`, `PPR`, `INT`, `UNPLG`; five characters at most). Key text is a **state name** (what the fault is, like the legend on a front-panel key), deliberately **not** a verb plus noun action; the action is carried by the accessible name below.
   - `title`: the kind's catalog `description` verbatim (the only explanation on the page; no hover on the scope, but native tooltips on keys are fine).
-  - `aria-label`: `Fault {kind with underscores as spaces} on port N` (for example `Fault no start on port 3`), `aria-pressed` = lit.
+  - `aria-label`: `Set fault {kind with underscores as spaces} on port N` (for example `Set fault no start on port 3`): verb-led, constant (it does not change with the lit state, so the toggle semantics stay stable for screen readers). `aria-pressed` = lit. While lit, the key also carries `aria-expanded` (menu open or closed) and `aria-controls` (the menu's id), because pressing a lit key opens the parameter menu.
   - `data-kind`, `data-port` for tests.
 - **Lit state source:** `ports[i].faults` in the store state only (snapshot, then `fault` events folded by `store.js`). The page never infers a lit key from a press, a reply or a replace rule; when the server replaces a same-group fault it emits a `clear` of the old kind, which darkens that key.
 - Before the catalog has arrived the bank is present at its fixed 64 px height and empty (no jump when it fills).
@@ -269,7 +277,7 @@ Static strings added by this phase. Everything else shown is API data (labels, d
 | Primary CTA | `APPLY PARAMS` (menu softkey; verb plus noun). The fault keys themselves are the other primary actions; their text is the catalog label. |
 | Secondary action | `CLEAR FAULT` |
 | Bank group legends | The catalog group names, uppercased: `MECH`, `TACH`, `PLUG` |
-| Key labels | The catalog `label` per kind. Rev 3.3 defaults: `STUCK`, `FROZE`, `NOSTR`, `LATE`, `DEGR`, `DEAD`, `PPR`, `INT`, `UNPLG` |
+| Key labels | The catalog `label` per kind. Rev 3.3 defaults: `STUCK`, `FROZE`, `NOSTR`, `LATE`, `DEGR`, `DEAD`, `PPR`, `INT`, `UNPLG`. **These are state names, not verb + noun actions** (a lit key reads as "this fault is active", as on a Tek front panel). The verb lives in each key's accessible name (`Set fault {kind} on port N`, see Accessibility labels). `APPLY PARAMS` and `CLEAR FAULT` are the verb-led action labels. |
 | Menu title | `{LABEL} · P{N}` (for example `DEGR · P1`) |
 | Param rows | Exact param name from the catalog (for example `max_rpm`, `tau`) over `{min}–{max}` |
 | Param-less menu body | `No parameters` |
@@ -277,9 +285,9 @@ Static strings added by this phase. Everything else shown is API data (labels, d
 | Legend entry | `FAULT` |
 | Empty state heading | `FAULT KEYS UNAVAILABLE` (inside the bank, Label 12 px 600, primary text, centred) when the catalog could not be loaded |
 | Empty state body | `The fault catalog could not be loaded. It is fetched again on the next reconnect.` (Label 12 px, dim). If the catalog loads but has no kinds: heading `NO FAULT KINDS`, body `The simulator reports no fault kinds. Nothing to do.` |
-| Error state | Server-originated: the API's JSON `error` message, verbatim, in the header message line, plus the red outline on the pressed key (set/clear from a key) or on the sent inputs (Apply). Non-JSON failure: the trimmed response body or nothing, as in Phase 3. Link loss: the existing `DISCONNECTED, RETRYING`. |
+| Error state | Server-originated: the API's JSON `error` message, verbatim, in the header message line, plus the red outline on the pressed key (set/clear from a key) or on the sent inputs (Apply). **Showing the server's text verbatim for a refused key press and a refused Apply is a deliberate choice**: the page is a pure client of the shared API, so it shows the same message the CLI prints (CLI-06) and never rewrites, softens or translates it; the problem description and the next step come from the server's message and the visible range text in the menu. Non-JSON failure: the trimmed response body or nothing, as in Phase 3. Link loss: the existing `DISCONNECTED, RETRYING`. |
 | Destructive confirmation | none. Clearing a fault is reversible and non-destructive, so `CLEAR FAULT` acts at once; the page never asks. The fan swap that clears faults is likewise instant (Phase 3 D-16). |
-| Accessibility labels | `Faults on port N` (bank), `{GROUP} faults` (group), `Fault {kind} on port N` (key), `Parameters of fault {kind} on port N` (menu), input `aria-label` = `{param name} of fault {kind} on port N` |
+| Accessibility labels | `Faults on port N` (bank), `{GROUP} faults` (group), `Set fault {kind} on port N` (key, verb-led; `{kind}` = catalog kind with underscores as spaces), `Parameters of fault {kind} on port N` (menu), input `aria-label` = `{param name} of fault {kind} on port N` |
 
 ---
 
@@ -315,7 +323,7 @@ The automated check keeps asserting: (a) every endpoint the page's JS calls is a
 
 > Shape-rooted UI state coverage for the Phase 5 elements. Empty and error copy lives in the Copywriting Contract; rows reference it rather than restating it.
 
-Applicable state considerations resolved: 20 covered, 4 backstop, 2 unresolved.
+Applicable state considerations resolved: 22 covered, 3 backstop, 2 unresolved.
 
 Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter menu (form, interactive-control), E3 Scope fault marks (media), E4 Panel layout (static-content).
 
@@ -335,8 +343,10 @@ Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter
 | empty | E2 menu | ✅ covered | A kind with no params shows `No parameters` and only `CLEAR FAULT`. |
 | error | E2 menu | ✅ covered | A refused Apply shows the API message verbatim; every sent input gets a red outline until its next edit; the menu stays open and keeps the user's text. |
 | loading | E2 menu | ✅ covered | `APPLY PARAMS`, `CLEAR FAULT` and the inputs are disabled while a request is in flight and while stale. |
+| long-text | E2 menu | ✅ covered | The param name and the `{min}–{max}` range each sit in the 96 px name block on one line (`white-space: nowrap; overflow: hidden; text-overflow: ellipsis`), the full text is in the row's `title`. The menu title `{LABEL} · P{N}` is short by construction (label <= 5 characters) and also ellipsised. A long typed value scrolls inside its 96 px input (native), and the input keeps its `aria-label`, so nothing widens the 256 px menu. |
 | partial | E2 menu | ✅ covered | A focused or dirty input ignores incoming `fault` update events; clean inputs take the server's params. If the kind becomes inactive (clear, fan swap) the menu closes. |
 | overflow | E2 menu | 🧪 backstop | `{ statement: "A fault kind with three or more params scrolls inside the menu (max-height 172 px) and never leaves its panel or covers the bank; below 640 px the menu is in flow under the bank", verification: backstop }`. No Rev 3.3 kind has more than two params, so this is a held-out layout check. |
+| loading | E3 marks | ✅ covered | From page load and after every reconnect until `loadHistory` resolves, the scope shows exactly what Phase 4 shows while loading (its connecting/empty text, no traces) and **no fault marks**; marks and traces appear together in the first redraw after the history reply, which replaces the previous marks. Live `fault` events that arrive in between mark the port dirty and are drawn once history is in. If the history call fails, traces and marks are absent as in Phase 4 and the error goes to the message line verbatim; the next reconnect retries. |
 | empty | E3 marks | ✅ covered | With no fault in the window the scope is identical to Phase 4: nothing is drawn for faults. |
 | populated | E3 marks | ✅ covered | Each fault interval draws a wash, a lane strip in its group's lane, and flags at its set, update and clear instants, all in `--fault`. |
 | partial | E3 marks | ✅ covered | A fault active before the window start draws from the plot's left edge; an active fault draws to the right edge (newest sample); an interval shorter than 2 px is drawn 2 px wide. |
