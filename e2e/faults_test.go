@@ -572,6 +572,153 @@ func TestFaultKinds(t *testing.T) {
 	})
 }
 
+// portFaultKinds is the active fault kinds of the four ports of a status, in port order.
+func portFaultKinds(st map[string]any) [4][]string {
+	var out [4][]string
+	for i := range out {
+		out[i] = faultKinds(st, i)
+	}
+	return out
+}
+
+// faultLine is the index in lines of the first fault event with this port, id, action and reason
+// (reason "" means any), or -1.
+func faultLine(lines []map[string]any, port int, id, action, reason string) int {
+	for i, m := range lines {
+		if m["k"] == "fault" && m["port"] == float64(port) && m["id"] == id && m["action"] == action {
+			if r, _ := m["reason"].(string); reason == "" || r == reason {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// TestFaultLifecycle is roadmap criterion 4 through real restarts: faults are kept across `sil fw
+// restart` and the firmware sees them at once, a fan swap clears that port's faults (reason
+// fan_swap, before the fan event), `sil sim restart` and `sil down` clear every fault (reason
+// engine_stopped, before the restart or the stopped line), and the next `sil up` starts healthy.
+func TestFaultLifecycle(t *testing.T) {
+	const name = "e2e-faultlife"
+	in := fkUp(t, name)
+	in.setFan(t, 1, 60)
+	in.setFan(t, 2, 60)
+	in.env.WaitStatus(t, name, 20*time.Second, func(st map[string]any) bool {
+		return tracerPortValue(st, 0, "rpm") > 1000 && tracerPortValue(st, 1, "rpm") > 1000
+	})
+	in.mustFault(t, "set", "1", "stuck")
+	in.mustFault(t, "set", "2", "degraded", "max_rpm=0.5")
+	healthy := [4][]string{{"stuck"}, {"degraded"}, {}, {}}
+	if got := portFaultKinds(in.env.Status(t, name)); !reflect.DeepEqual(got, healthy) {
+		t.Fatalf("faults after the sets = %v, want %v", got, healthy)
+	}
+	w := watchStart(t, in.env, "watch", "--kind", "fault,fan,sim", "-i", name)
+	w.until(t, 10*time.Second, "the watch snapshot", func(m map[string]any) bool { return m["k"] == "snapshot" })
+
+	t.Run("fw_restart_keeps", func(t *testing.T) {
+		if out, code, stderr := in.env.Sil(t, "fw", "restart", name); code != 0 {
+			t.Fatalf("sil fw restart: exit %d: %v\nstderr: %s", code, out, stderr)
+		}
+		if got := portFaultKinds(in.env.Status(t, name)); !reflect.DeepEqual(got, healthy) {
+			t.Fatalf("faults right after the firmware restart = %v, want %v (kept)", got, healthy)
+		}
+		in.env.WaitStatus(t, name, 30*time.Second, func(st map[string]any) bool {
+			return st["phase"] == "ready" && jget(st, "firmware", "bus_connected") == true
+		})
+		// The restarted firmware boots with its fans off; drive them again.
+		in.setFan(t, 1, 60)
+		in.setFan(t, 2, 60)
+		st := in.env.WaitStatus(t, name, 20*time.Second, func(st map[string]any) bool {
+			return tracerPortValue(st, 0, "duty") == 0.6 && tracerPortValue(st, 1, "duty") == 0.6
+		})
+		if rpm := tracerPortValue(st, 0, "rpm"); rpm != 0 {
+			t.Errorf("port 1 rpm %v at duty 0.6 after the firmware restart, want 0 (stuck kept)", rpm)
+		}
+		in.env.WaitStatus(t, name, 30*time.Second, rpmWithin(1, 650, 2))
+		v1 := in.waitFW(t, 1, 20*time.Second, "0", func(v float64) bool { return v == 0 })
+		v2 := in.waitFW(t, 2, 20*time.Second, "within 60 of 650", func(v float64) bool { return math.Abs(v-650) <= 60 })
+		t.Logf("after fw restart: faults kept %v, firmware Fan 1 Speed %v (stuck), Fan 2 Speed %v (degraded max_rpm 0.5 of 1300)", portFaultKinds(in.env.Status(t, name)), v1, v2)
+		// No fault event on the stream for a firmware restart.
+		quiet := sysClock.Now() + time.Second
+		for left := quiet - sysClock.Now(); left > 0; left = quiet - sysClock.Now() {
+			if m, ok := w.nextOrTimeout(t, left); ok && m["k"] == "fault" {
+				t.Fatalf("the firmware restart produced the fault line %v", m)
+			}
+		}
+	})
+
+	t.Run("fan_swap_clears_that_port", func(t *testing.T) {
+		out, code, stderr := in.env.Sil(t, "set", "port2.fan=load-test", "-i", name)
+		if code != 0 {
+			t.Fatalf("sil set port2.fan=load-test: exit %d: %v\nstderr: %s", code, out, stderr)
+		}
+		_, read := w.until(t, 10*time.Second, "the fan event of port 2", func(m map[string]any) bool {
+			return m["k"] == "fan" && m["port"] == float64(2)
+		})
+		clr, fan := faultLine(read, 2, "degraded", "clear", "fan_swap"), len(read)-1
+		if clr < 0 || clr > fan {
+			t.Fatalf("lines %v: want the degraded clear with reason fan_swap before the fan event", read)
+		}
+		got := portFaultKinds(in.env.Status(t, name))
+		if want := [4][]string{{"stuck"}, {}, {}, {}}; !reflect.DeepEqual(got, want) {
+			t.Errorf("faults after the swap = %v, want %v", got, want)
+		}
+		t.Logf("fan swap on port 2: degraded cleared with reason fan_swap (line %d) before the fan event (line %d); port 1 still stuck", clr, fan)
+	})
+
+	t.Run("sim_restart_clears", func(t *testing.T) {
+		if out, code, stderr := in.env.Sil(t, "sim", "restart", name); code != 0 {
+			t.Fatalf("sil sim restart: exit %d: %v\nstderr: %s", code, out, stderr)
+		}
+		_, read := w.until(t, 20*time.Second, "sim restarted", func(m map[string]any) bool { return m["k"] == "sim" && m["v"] == "restarted" })
+		clr, rst := faultLine(read, 1, "stuck", "clear", "engine_stopped"), len(read)-1
+		if clr < 0 || clr > rst {
+			t.Fatalf("lines %v: want the stuck clear with reason engine_stopped before sim restarted", read)
+		}
+		st := in.env.WaitStatus(t, name, 30*time.Second, func(st map[string]any) bool { return st["phase"] == "ready" })
+		if got := portFaultKinds(st); !reflect.DeepEqual(got, [4][]string{{}, {}, {}, {}}) {
+			t.Errorf("faults after the sim restart = %v, want none", got)
+		}
+		out, code, stderr := in.env.Sil(t, "history", "-i", name)
+		if code != 0 {
+			t.Fatalf("sil history: exit %d: %v\nstderr: %s", code, out, stderr)
+		}
+		hist, _ := out["faults"].([]any)
+		var lines []map[string]any
+		for _, h := range hist {
+			m, _ := h.(map[string]any)
+			lines = append(lines, m)
+		}
+		if faultLine(lines, 1, "stuck", "set", "") < 0 || faultLine(lines, 1, "stuck", "clear", "engine_stopped") < 0 {
+			t.Errorf("history faults %v, want a set and an engine_stopped clear of stuck on port 1", lines)
+		}
+		if at, ok := out["faults_at_start"].([]any); !ok || len(at) != 0 {
+			t.Errorf("history faults_at_start = %v, want []", out["faults_at_start"])
+		}
+		t.Logf("sim restart: stuck cleared with reason engine_stopped (line %d) before sim restarted (line %d); history has %d fault events, faults_at_start []", clr, rst, len(lines))
+	})
+
+	t.Run("down_clears_and_up_is_healthy", func(t *testing.T) {
+		in.mustFault(t, "set", "1", "stuck")
+		w.until(t, 10*time.Second, "the stuck set event", func(m map[string]any) bool {
+			return m["k"] == "fault" && m["id"] == "stuck" && m["action"] == "set"
+		})
+		if out, code, stderr := in.env.Sil(t, "down", name); code != 0 {
+			t.Fatalf("sil down: exit %d: %v\nstderr: %s", code, out, stderr)
+		}
+		_, read := w.until(t, 10*time.Second, "the stopped line", func(m map[string]any) bool { return m["k"] == "stopped" })
+		if faultLine(read, 1, "stuck", "clear", "engine_stopped") < 0 {
+			t.Errorf("lines %v: want the stuck clear with reason engine_stopped before stopped", read)
+		}
+		in.env.Up(t, name, "--fan", "load-test")
+		got := portFaultKinds(in.env.Status(t, name))
+		if !reflect.DeepEqual(got, [4][]string{{}, {}, {}, {}}) {
+			t.Errorf("faults after down and up = %v, want none (nothing persisted)", got)
+		}
+		t.Logf("down: stuck cleared with reason engine_stopped before stopped; the next up starts healthy")
+	})
+}
+
 // pollUntil calls pred every 200 ms of real time until it holds or d has passed.
 func pollUntil(t *testing.T, d time.Duration, pred func() bool) bool {
 	t.Helper()
