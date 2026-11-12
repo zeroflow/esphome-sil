@@ -21,7 +21,7 @@ const (
 
 // Kinds are the change events the engine and the supervisor publish. The stream also carries
 // snapshot, lagged and stopped lines, which are not kinds a watcher can select.
-var Kinds = []string{"duty", "rpm", "tach", "load", "state", "fan", "button", "env", "leds", "firmware", "sim"}
+var Kinds = []string{"duty", "rpm", "tach", "load", "state", "fan", "button", "env", "leds", "firmware", "sim", "fault"}
 
 // SampleKind is the plot sample: every 100 ms of sim time one event carries the duty and rpm of
 // every port. It is not in Kinds because it is opt-in: a subscription without kinds never gets it
@@ -60,6 +60,11 @@ type Load struct {
 // encoded as "v":null) while it has none; it changes at most once per sim second.
 // load: V is a Load, emitted on a change of either value (or of null-ness) in the once-per-second rpm
 // sample and right after a fan swap.
+// fault: one change of a port's fault set. ID is the fault kind, Group its conflict group (mech, tach
+// or plug), Action set, update or clear, and V the params object of the fault ({} for a kind without
+// parameters; for a clear the params it had). Reason says why a change was not asked for by a client:
+// replaced (a fault of the same group took its place), fan_swap or engine_stopped (arrive with plan
+// 05-04).
 type Event struct {
 	T       int64    `json:"t"`
 	K       string   `json:"k"`
@@ -69,10 +74,14 @@ type Event struct {
 	V       any      `json:"v,omitempty"`
 	Strip   []string `json:"strip,omitempty"`
 	Dropped uint64   `json:"dropped,omitempty"`
+	// Group and Action describe a fault event: the conflict group of its kind and what happened to it
+	// (set, update or clear).
+	Group  string `json:"group,omitempty"`
+	Action string `json:"action,omitempty"`
 	// Reason says why a button event happened when it was not a client's request: "max_hold" for a
 	// release by the engine after the button's max hold (D-15), "engine_stopped" for a release by
 	// an engine that stopped (simulator restart, `sil down` or an engine failure) while the button
-	// was held.
+	// was held. On a fault event it is replaced | fan_swap | engine_stopped.
 	Reason string `json:"reason,omitempty"`
 	// Gap marks the first sample of an engine: sim time ran on while the simulator was away, so a
 	// plot must break the line before it. Clients draw the marker, they never infer it from timing.

@@ -57,6 +57,7 @@ type CLI struct {
 	Fw     FwCmd     `cmd:"" help:"Operate on the firmware of an instance."`
 	Press  PressCmd  `cmd:"" help:"Press a button (usr1..usr3): 200 ms by default, --long holds 1500 ms, --hold DUR sets the hold; --down/--up set the level and return."`
 	Set    SetCmd    `cmd:"" help:"Set inputs: key=value pairs (temperature in degrees Celsius, humidity in %RH, portN.fan=ID to plug a library fan into port N), validated first and applied together."`
+	Fault  FaultCmd  `cmd:"" help:"Switch simulated fan faults on and off: set, clear, list."`
 	Fans   FansCmd   `cmd:"" help:"List the fan library: JSON on stdout, a provenance summary per fan on stderr (--verbose: every value)."`
 	// History is registered next to Fans: both are read-only JSON lookups.
 	History HistoryCmd `cmd:"" help:"Print the plot history: one duty, RPM and tach sample per port every 100 ms of sim time, the last 5 minutes."`
@@ -129,6 +130,43 @@ type SetCmd struct {
 	Instance string   `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
 
+// FaultCmd is `sil fault`: the fault verbs. Only set exists in plan 05-01; clear and list come with 05-08.
+type FaultCmd struct {
+	Set FaultSetCmd `cmd:"" help:"Set a fault on one port: sil fault set PORT KIND [key=value ...]. An omitted parameter takes its default."`
+}
+
+// FaultSetCmd is `sil fault set`. Like set, the instance is selected with --instance/-i.
+type FaultSetCmd struct {
+	Port     int      `arg:"" help:"Port number."`
+	Kind     string   `arg:"" help:"Fault kind."`
+	Params   []string `arg:"" optional:"" name:"key=value" help:"Fault parameter; an omitted parameter takes its default."`
+	Instance string   `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
+}
+
+// Help implements kong.HelpProvider: the fault kinds with their parameters, read from the table
+// (model.FaultKinds is the identity of a fault).
+func (c *FaultSetCmd) Help() string {
+	var b strings.Builder
+	b.WriteString("Fault kinds, one active per group on a port (a new one replaces the old one of its group):\n")
+	group := ""
+	for _, k := range model.FaultKinds {
+		if k.Group != group {
+			group = k.Group
+			fmt.Fprintf(&b, "\n  %s\n", strings.ToUpper(group))
+		}
+		fmt.Fprintf(&b, "    %-13s %s\n", k.Kind, k.Description)
+		for _, p := range k.Params {
+			fmt.Fprintf(&b, "      %s=%g (%g..%g", p.Name, p.Default, p.Min, p.Max)
+			if p.Integer {
+				b.WriteString(", whole number")
+			}
+			b.WriteString(")\n")
+		}
+	}
+	b.WriteString("\nAn omitted parameter takes its default.\n")
+	return b.String()
+}
+
 // FansCmd is `sil fans`. Like set, the instance is selected with --instance/-i.
 type FansCmd struct {
 	Verbose  bool   `help:"Also list every value with its provenance and source (stderr)."`
@@ -144,7 +182,7 @@ type HistoryCmd struct {
 // WatchCmd is `sil watch`. Like press, the instance is selected with --instance/-i. It is a
 // streaming command: it writes NDJSON lines to stdout as they arrive instead of one JSON value.
 type WatchCmd struct {
-	Kind     []string `sep:"," help:"Only these event kinds, comma separated (duty, rpm, tach, state, fan, load, button, env, leds, firmware, sim; sample is opt-in: 10 events a second, only when named); the snapshot, lagged and stopped lines always come."`
+	Kind     []string `sep:"," help:"Only these event kinds, comma separated (duty, rpm, tach, state, fan, load, button, env, leds, firmware, sim, fault; sample is opt-in: 10 events a second, only when named); the snapshot, lagged and stopped lines always come."`
 	Count    int      `help:"Exit 0 after this many event lines following the snapshot (0 = until the instance stops)."`
 	Instance string   `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
@@ -441,6 +479,40 @@ func (c *SetCmd) Run(env *runEnv) error {
 		return err
 	}
 	res, err := client.Set(env.context, control.SetRequest{Values: values})
+	if err != nil {
+		return err
+	}
+	env.result = res
+	return nil
+}
+
+// Run implements `sil fault set`: the parameters are split at the first '=' and sent as JSON strings
+// exactly as typed, like `sil set`; the server validates them.
+func (c *FaultSetCmd) Run(env *runEnv) error {
+	params := make(map[string]json.RawMessage, len(c.Params))
+	for _, pair := range c.Params {
+		key, val, ok := strings.Cut(pair, "=")
+		if !ok || key == "" || val == "" {
+			return apperr.Failed("invalid_argument", fmt.Sprintf("%q is not a key=value pair with a key and a value", pair), map[string]any{"pair": pair})
+		}
+		if _, dup := params[key]; dup {
+			return apperr.Failed("invalid_argument", fmt.Sprintf("key %q is given twice", key), map[string]any{"key": key})
+		}
+		raw, err := json.Marshal(val)
+		if err != nil {
+			return apperr.Failed("invalid_argument", fmt.Sprintf("%q cannot be sent: %v", pair, err), map[string]any{"pair": pair})
+		}
+		params[key] = raw
+	}
+	_, client, err := connect(c.Instance)
+	if err != nil {
+		return err
+	}
+	req := control.FaultSetRequest{Port: c.Port, Kind: c.Kind}
+	if len(params) > 0 {
+		req.Params = params
+	}
+	res, err := client.SetFault(env.context, req)
 	if err != nil {
 		return err
 	}

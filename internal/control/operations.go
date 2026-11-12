@@ -49,6 +49,7 @@ var Operations = []Operation{
 	{Name: "button.down", Method: "POST", Path: "/api/v1/buttons/{id}/down", Transport: "json", CLI: "press usr1 --down --max-hold 10s", LAN: true, handler: opButtonDown},
 	{Name: "button.up", Method: "POST", Path: "/api/v1/buttons/{id}/up", Transport: "json", CLI: "press usr1 --up", LAN: true, handler: opButtonUp},
 	{Name: "set", Method: "POST", Path: "/api/v1/set", Transport: "json", CLI: "set temperature=22", LAN: true, handler: opSet},
+	{Name: "fault.set", Method: "POST", Path: "/api/v1/faults/set", Transport: "json", CLI: "fault set 1 stuck", LAN: true, handler: opFaultSet},
 	{Name: "fans", Method: "GET", Path: "/api/v1/fans", Transport: "json", CLI: "fans", LAN: true, handler: opFans},
 	{Name: "history", Method: "GET", Path: "/api/v1/history", Transport: "json", CLI: "history", LAN: true, handler: opHistory},
 	{Name: "watch", Method: "GET", Path: "/api/v1/watch", Transport: "ndjson", CLI: "watch", LAN: true, handler: opWatch},
@@ -275,6 +276,25 @@ func opSet(c Control) http.HandlerFunc {
 	}
 }
 
+func opFaultSet(c Control) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req FaultSetRequest
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		if err != nil {
+			reply(w, nil, apperr.Failed("invalid_argument", "cannot read the request body: "+err.Error(), nil))
+			return
+		}
+		dec := json.NewDecoder(bytes.NewReader(body))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil {
+			reply(w, nil, apperr.Failed("invalid_argument", "bad request body, want {\"port\": N, \"kind\": K, \"params\": {...}}: "+err.Error(), nil))
+			return
+		}
+		res, err := c.SetFault(r.Context(), req)
+		reply(w, res, err)
+	}
+}
+
 func opFans(c Control) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := c.Fans(r.Context())
@@ -299,8 +319,16 @@ func opHistory(c Control) http.HandlerFunc {
 			return
 		}
 		res, err := c.History(r.Context(), req)
-		if err == nil && res.Samples == nil {
-			res.Samples = []events.Event{}
+		if err == nil {
+			if res.Samples == nil {
+				res.Samples = []events.Event{}
+			}
+			if res.Faults == nil {
+				res.Faults = []events.Event{}
+			}
+			if res.FaultsAtStart == nil {
+				res.FaultsAtStart = []events.Event{}
+			}
 		}
 		reply(w, res, err)
 	}

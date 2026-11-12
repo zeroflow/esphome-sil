@@ -75,6 +75,27 @@ type Change struct {
 	// current duty, whether or not the fan model changes. A port number the engine does not have
 	// is ignored (the supervisor validates before it applies).
 	Fans map[int]PortConfig
+	// Faults are applied after Fans, in order, in the same inbox event (D-15, D-16). A port number
+	// the engine does not have is ignored, like Fans.
+	Faults []FaultOp
+}
+
+// FaultOp is one fault operation on one port: set Kind with Params, clear Kind, or (Clear with an
+// empty Kind) clear every fault of the port. Params are complete; the supervisor's parser fills the
+// kind's defaults.
+type FaultOp struct {
+	Port   int
+	Kind   string
+	Clear  bool
+	Params map[string]float64
+}
+
+// PortFaults is the outcome of the fault operations of one port: its fault set after them
+// (activation order) and the changes they made, empty when nothing changed.
+type PortFaults struct {
+	Port    int
+	Faults  model.Faults
+	Changed []model.FaultChange
 }
 
 const (
@@ -148,6 +169,8 @@ type PortState struct {
 	// first second. AirflowM3h and PowerW come from the fan's datasheet by the fan laws and are
 	// nil without one. All three are fresh values per snapshot.
 	TachRPM, AirflowM3h, PowerW *float64
+	// Faults are the port's active faults in activation order: a fresh copy per snapshot.
+	Faults model.Faults
 }
 
 // Snapshot is an immutable view of the engine at one instant.
@@ -218,7 +241,10 @@ type buttonReply struct {
 
 // ApplyResult is what Do returns: the outcome of one Change, computed on the engine goroutine in the
 // same inbox event that applied it.
-type ApplyResult struct{}
+type ApplyResult struct {
+	// Faults has one entry per FaultOp whose port exists, in op order, read after the op was applied.
+	Faults []PortFaults
+}
 
 // applyOp is one Apply request; the reply channel has capacity 1.
 type applyOp struct {
@@ -362,6 +388,7 @@ func (e *Engine) build() *Snapshot {
 		if a, w, ok := p.plant.Outputs(); ok {
 			s.Ports[i].AirflowM3h, s.Ports[i].PowerW = &a, &w
 		}
+		s.Ports[i].Faults = p.plant.Faults() // already a deep copy
 	}
 	for id, v := range e.buttons {
 		s.Buttons[id] = v
@@ -884,8 +911,63 @@ func (e *Engine) handleApply(op applyOp) {
 			e.emitLoad(p, true)
 		}
 	}
+	// Fault operations, after the fans: each emits one fault event per change, then the state and load
+	// the new fault produced, all before publish() so a status read after Do returned shows them.
+	var res ApplyResult
+	for _, fo := range op.change.Faults {
+		p := e.port(fo.Port)
+		if p == nil {
+			continue
+		}
+		cur := p.plant.Faults()
+		var next model.Faults
+		var changes []model.FaultChange
+		switch {
+		case !fo.Clear:
+			next, changes = cur.Set(model.Fault{Kind: fo.Kind, Params: fo.Params})
+		case fo.Kind == "":
+			next, changes = cur.ClearAll()
+		default:
+			next, changes = cur.Clear(fo.Kind)
+		}
+		p.plant.SetFaults(next)
+		for _, c := range changes {
+			e.emitFault(p, c, "")
+		}
+		if len(changes) > 0 {
+			e.emitState(p)
+			e.emitLoad(p, false)
+		}
+		res.Faults = append(res.Faults, PortFaults{Port: p.cfg.Port, Faults: next.Clone(), Changed: changes})
+	}
 	e.publish() // before the reply, so a status read after Apply returned already shows the change
-	op.reply <- ApplyResult{}
+	op.reply <- res
+}
+
+// port returns the runtime of port number n, or nil.
+func (e *Engine) port(n int) *portRuntime {
+	for i := range e.ports {
+		if e.ports[i].cfg.Port == n {
+			return &e.ports[i]
+		}
+	}
+	return nil
+}
+
+// emitFault emits one fault event for change c of port p: id is the kind, group its group, v a fresh
+// copy of the params. A replaced change goes out as action clear with reason replaced (D-02); reason
+// is the reason of every other change.
+func (e *Engine) emitFault(p *portRuntime, c model.FaultChange, reason string) {
+	action := c.Action
+	if action == model.ActionReplaced {
+		action, reason = model.ActionClear, "replaced"
+	}
+	k, _ := model.FaultKindOf(c.Kind)
+	v := make(map[string]float64, len(c.Params))
+	for name, val := range c.Params {
+		v[name] = val
+	}
+	e.emit(events.Event{K: "fault", Port: p.cfg.Port, ID: c.Kind, Group: k.Group, Action: action, V: v, Reason: reason})
 }
 
 // SnapshotSync returns a snapshot taken on the engine goroutine, between two events: its state

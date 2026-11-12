@@ -19,9 +19,16 @@ import (
 //
 // seed and port key the noise of the tach path (noise.go): a stateless hash of
 // (seed, port, 100 ms bucket), so it does not depend on the tick timing.
+//
+// Faults are an overlay on the plant (SetFaults): the loaded params are never edited, so a plant
+// without faults, or one whose faults were all cleared, follows exactly the healthy path. eff holds
+// the parameters the healthy-path advance uses; it is the same value as params until a fault builds
+// effective ones.
 type Plant struct {
 	params Params
+	eff    Params // the parameters advance uses; params itself while no fault changes them
 	state  State
+	faults Faults
 	port   int
 	seed   uint64
 	t      time.Duration // plant time: the sum of every positive dt stepped so far
@@ -37,7 +44,45 @@ const pulseEps = 1e-9
 // own deep copy of p (Params.Clone), so a later change to p's curves cannot reach a running model.
 func NewPlant(p Params, port int, seed uint64) *Plant {
 	p = p.Clone()
-	return &Plant{params: p, state: Initial(p), port: port, seed: seed, tach: Tach{gateEnd: TachGate}}
+	return &Plant{params: p, eff: p, state: Initial(p), port: port, seed: seed, tach: Tach{gateEnd: TachGate}}
+}
+
+// Faults returns a copy of the active faults in activation order.
+func (pl *Plant) Faults() Faults { return pl.faults.Clone() }
+
+// restFault reports whether a fault that holds the shaft at rest is active (stuck).
+func restFault(fs Faults) bool { return fs.Has(FaultStuck) }
+
+// SetFaults replaces the active faults with a copy of next. When a rest fault (stuck) becomes active
+// the shaft drops to rest at once (RPM 0, not running, even for a BelowMin "hold" fan); when the last
+// rest fault goes away the state restarts from Initial(params) so the normal start logic decides
+// (D-12). The tach gate bookkeeping is left alone: the next steps feed it the new shaft.
+func (pl *Plant) SetFaults(next Faults) {
+	was, now := restFault(pl.faults), restFault(next)
+	pl.faults = next.Clone()
+	switch {
+	case now && !was:
+		pl.state = restState(pl.state)
+	case was && !now:
+		pl.state = Initial(pl.params)
+	}
+}
+
+// restState is the state of a shaft held at rest: nothing running, no start delay elapsed; the duty
+// direction bookkeeping is kept.
+func restState(s State) State { return State{LastDuty: s.LastDuty, Falling: s.Falling} }
+
+// advance is the model's advance under the plant's faults: a pure function of its arguments and of the
+// plant's fault set, so the gate-edge partial advance of stepIdeal stays correct. A rest fault holds
+// the shaft at rest and contributes no rpm integral.
+func (pl *Plant) advance(s State, duty float64, dt time.Duration) (State, Integral) {
+	if dt <= 0 {
+		return s, Integral{}
+	}
+	if restFault(pl.faults) {
+		return restState(s), Integral{}
+	}
+	return advance(pl.eff, s, duty, dt)
 }
 
 // Step advances the plant by dt under the commanded duty. A non-positive dt
@@ -62,14 +107,14 @@ func (pl *Plant) Step(duty float64, dt time.Duration) {
 // next gate.
 func (pl *Plant) stepIdeal(duty float64, dt time.Duration) {
 	t0, start := pl.t, pl.state
-	next, in := advance(pl.params, start, duty, dt)
+	next, in := pl.advance(start, duty, dt)
 	pl.state = next
 	pl.t += dt
 
 	g := &pl.tach
 	c := 0.0 // the part of this step's area already assigned to a gate
 	for g.gateEnd <= pl.t {
-		_, part := advance(pl.params, start, duty, g.gateEnd-t0)
+		_, part := pl.advance(start, duty, g.gateEnd-t0)
 		g.reading = (g.gateArea + part.Area - c) / TachGate.Seconds()
 		g.haveReading = true
 		g.gateArea, c = 0, part.Area
@@ -88,7 +133,7 @@ func (pl *Plant) stepTach(duty float64, dt time.Duration) {
 	for rem := dt; rem > 0; {
 		bucket := int64(pl.t / NoiseBucket)
 		piece := min(rem, time.Duration(bucket+1)*NoiseBucket-pl.t)
-		next, in := advance(pl.params, pl.state, duty, piece)
+		next, in := pl.advance(pl.state, duty, piece)
 		pl.state = next
 
 		// The noise is a ripple of noise_rpm*noiseScale*z rpm over the part of the piece the shaft

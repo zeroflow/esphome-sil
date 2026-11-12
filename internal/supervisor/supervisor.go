@@ -738,6 +738,7 @@ func (s *supervisor) statusFrom(have *engine.Snapshot) control.Status {
 		st.Ports = append(st.Ports, control.PortStatus{
 			Port: p.Port, Fan: p.Fan, Duty: p.Duty, RPM: p.RPM, State: p.State,
 			TachRPM: copyFloat(p.TachRPM), AirflowM3h: copyFloat(p.AirflowM3h), PowerW: copyFloat(p.PowerW),
+			Faults: control.NewFaults(p.Faults),
 		})
 	}
 	for _, id := range engine.ButtonIDs {

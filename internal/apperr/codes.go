@@ -32,6 +32,7 @@ var Registry = map[string]int{
 	"port_claimed":           ExitFailed,
 	"stopping":               ExitFailed,
 	"unknown_fan":            ExitFailed,
+	"unknown_fault":          ExitFailed,
 	"unknown_key":            ExitFailed,
 	"value_out_of_range":     ExitFailed,
 

@@ -136,6 +136,9 @@ type SimStatus struct {
 // and 0 for a fan at rest. AirflowM3h and PowerW follow from the fan's [datasheet] values by the
 // fan laws on the shaft rpm; they are null exactly when the fan has no datasheet, never 0 (D-16).
 // The three keys are always present, so the Status schema stays 1.
+//
+// Faults are the port's active faults in activation order (oldest first); the key is always present
+// and the list is [] on a healthy port, never null (additive, the Status schema stays 1).
 type PortStatus struct {
 	Port       int      `json:"port"`
 	Fan        string   `json:"fan"`
@@ -145,6 +148,56 @@ type PortStatus struct {
 	TachRPM    *float64 `json:"tach_rpm"`
 	AirflowM3h *float64 `json:"airflow_m3h"`
 	PowerW     *float64 `json:"power_w"`
+	Faults     []Fault  `json:"faults"`
+}
+
+// Fault is one active fault: its kind and its complete parameters (an empty object for a kind without
+// parameters).
+type Fault struct {
+	Kind   string             `json:"kind"`
+	Params map[string]float64 `json:"params"`
+}
+
+// FaultChange is one change a fault operation made to a port: Action is set, update, clear or
+// replaced (the fault was removed because another fault of its group took its place).
+type FaultChange struct {
+	Kind   string `json:"kind"`
+	Action string `json:"action"`
+}
+
+// PortFaults is the reply entry of a fault operation for one port: the resulting fault list and what
+// changed. Changed is [] when nothing changed (a repeated set, a clear of an inactive fault), never
+// null.
+type PortFaults struct {
+	Port    int           `json:"port"`
+	Faults  []Fault       `json:"faults"`
+	Changed []FaultChange `json:"changed"`
+}
+
+// FaultResult is the reply of a fault operation: one entry per port it covered.
+type FaultResult struct {
+	Ports []PortFaults `json:"ports"`
+}
+
+// FaultSetRequest is the body of POST /api/v1/faults/set. Params carries the values as the client
+// wrote them (JSON numbers or numeric strings); an omitted parameter takes its default.
+type FaultSetRequest struct {
+	Port   int                        `json:"port"`
+	Kind   string                     `json:"kind"`
+	Params map[string]json.RawMessage `json:"params,omitempty"`
+}
+
+// NewFaults converts a model fault set to its wire form: never nil, every Params map a copy.
+func NewFaults(fs model.Faults) []Fault {
+	out := make([]Fault, 0, len(fs))
+	for _, f := range fs {
+		params := make(map[string]float64, len(f.Params))
+		for k, v := range f.Params {
+			params[k] = v
+		}
+		out = append(out, Fault{Kind: f.Kind, Params: params})
+	}
+	return out
 }
 
 // DownResult is the outcome of stopping an instance.
@@ -354,11 +407,20 @@ func (r HistoryRequest) HistoryPath() string {
 // newest one, in seq order, with the broker seq they are consistent with (events with a higher seq
 // on a stream come after them) and the t of the newest sample (0 when there is none). Samples is
 // never null.
+//
+// Faults, FaultsAtStart and FaultsFrom carry the fault history (D-19, filled by plan 05-09; until
+// then both lists are empty and FaultsFrom is 0). FaultsFrom is the window start in microseconds of
+// sim time, the newest sample's t minus the window; Faults holds every fault event at or after it and
+// FaultsAtStart the faults active at it, exact for every window the API accepts. Both lists are never
+// null.
 type HistoryResult struct {
-	Seq     uint64         `json:"seq"`
-	T       int64          `json:"t"`
-	WindowS float64        `json:"window_s"`
-	Samples []events.Event `json:"samples"`
+	Seq           uint64         `json:"seq"`
+	T             int64          `json:"t"`
+	WindowS       float64        `json:"window_s"`
+	Samples       []events.Event `json:"samples"`
+	Faults        []events.Event `json:"faults"`
+	FaultsAtStart []events.Event `json:"faults_at_start"`
+	FaultsFrom    int64          `json:"faults_from"`
 }
 
 // SnapshotLine is the first line of a watch stream: the full state, with the stream's t (sim
@@ -490,6 +552,9 @@ type Control interface {
 	SetButton(ctx context.Context, id string, down bool, r DownRequest) (PressResult, error)
 	// Set validates all pairs, then applies them together (all or nothing).
 	Set(ctx context.Context, r SetRequest) (SetResult, error)
+	// SetFault validates one fault of one port, then sets it (D-15) and returns the port's fault
+	// list and the changes the call made.
+	SetFault(ctx context.Context, r FaultSetRequest) (FaultResult, error)
 	// Fans lists the fans of the instance's fan library, sorted by id.
 	Fans(ctx context.Context) (FansResult, error)
 	// History returns the last r.WindowS seconds of plot samples (D-12).
@@ -760,6 +825,19 @@ func (c *Client) Set(ctx context.Context, r SetRequest) (SetResult, error) {
 	var res SetResult
 	if err := c.do(ctx, http.MethodPost, "/api/v1/set", body, &res); err != nil {
 		return SetResult{}, err
+	}
+	return res, nil
+}
+
+// SetFault implements Control.
+func (c *Client) SetFault(ctx context.Context, r FaultSetRequest) (FaultResult, error) {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return FaultResult{}, apperr.Infra("internal", err.Error(), nil)
+	}
+	var res FaultResult
+	if err := c.do(ctx, http.MethodPost, "/api/v1/faults/set", body, &res); err != nil {
+		return FaultResult{}, err
 	}
 	return res, nil
 }
