@@ -1,7 +1,7 @@
 ---
 phase: "5"
 slug: "fault-injection"
-status: draft
+status: approved
 shadcn_initialized: false
 preset: none
 created: "2026-11-12"
@@ -74,18 +74,18 @@ PORT 1 panel (channel colour top edge)
 
 Panel children (flex column, 8 px gap): top row, **fault bank (new, 64 px)**, loads row, scope. The bank sits directly under the fan select row, as decided in D-17.
 
-### Vertical budget and the no-scroll baseline (changes a Phase 3 rule; UNRESOLVED, pending maintainer confirmation)
+### Vertical budget and the no-scroll baseline (changes a Phase 3 rule; confirmed by the maintainer 2026-11-12)
 
-Phase 3 guaranteed no vertical scroll at **1280 x 720**. After Phase 4 the scope at 720 is 132 px (panel 244 = 16 padding + 44 row + 28 loads + 3 x 8 gaps + 132), so there is no room for a 44 px-high key bank without breaking either the 44 px touch minimum or the 128 px scope minimum. Since the bank is locked (D-17) and the 44 px rule is locked (Phase 3 D-06), the no-scroll baseline moves:
+Phase 3 guaranteed no vertical scroll at **1280 x 720**. After Phase 4 the scope at 720 is 132 px (panel 244 = 16 padding + 44 row + 28 loads + 3 x 8 gaps + 132), so there is no room for a 44 px-high key bank without breaking either the 44 px touch minimum or the 128 px scope minimum. Since the bank is locked (D-17) and the 44 px rule is locked (Phase 3 D-06), the no-scroll baseline moves to the maintainer's real desktop viewports, **1278 x 1308** (half of a 1440p screen) and **2560 x 1305** (full 1440p screen):
 
 | Viewport | Behaviour |
 |----------|-----------|
-| >= 1280 x 860 | One screen, no vertical scroll. Budget: header 64 + gaps 32 + strip 128 = 224, grid 636, panel row 314, scope = 314 - 16 padding - 44 row - 64 bank - 28 loads - 4 x 8 gaps = **130 px** (>= 128). |
-| 1280 wide, < 860 high | Page scrolls vertically (the body already grows with the panels' min-content). Scope min 128 is never violated. |
+| 1278 x 1308 and 2560 x 1305 (baselines) | One screen, no vertical scroll, every scope >= 128 px. Both have far more height than the 860 px the bank needs at 1280 wide (budget at 1280 x 860: header 64 + gaps 32 + strip 128 = 224, grid 636, panel row 314, scope = 314 - 16 padding - 44 row - 64 bank - 28 loads - 4 x 8 gaps = **130 px**), so the spare height goes to the scopes. At 1278 the panel inner width is 609 px and the 538 px bank stays one row. Note 1278 is inside the 1024 to 1279 band below: the no-scroll guarantee applies to it as a named baseline. |
+| Any viewport shorter than about 860 px | Page scrolls vertically (the body already grows with the panels' min-content). Scope min 128 is never violated. 1280 x 720 is no longer a no-scroll target. |
 | 1024 to 1279 wide | Unchanged: 2 x 2 grid, vertical scroll allowed. |
 | < 1024 | Unchanged: one column, scrolls. |
 
-*(default, flagged for the planner and the maintainer)* `TestLayoutDesktop` (`uitest/layout_test.go`, currently 1280 x 720 with "the page does not scroll" and "scope >= 128") must move to **1280 x 860**. If the measured scope at 860 is below 128 px (borders), raise the viewport in 4 px steps; do **not** shrink the bank or the keys. The 720 case stays covered by a new assertion that at 1280 x 720 the page scrolls and every scope is still >= 128 px. Alternative considered and not chosen: a collapsed single "FAULTS" key per panel that opens the bank (keeps 720 but hides lit state, contradicting D-17's "visible at a glance").
+*(locked by the maintainer 2026-11-12)* `TestLayoutDesktop` (`uitest/layout_test.go`, currently 1280 x 720 with "the page does not scroll" and "scope >= 128") must run at **1278 x 1308** and **2560 x 1305**, asserting no vertical scroll, scope >= 128 px and the bank on one row at both. Do **not** shrink the bank or the keys to win height. The 720 case stays covered by an assertion that at 1280 x 720 the page scrolls and every scope is still >= 128 px. Alternative considered and not chosen: a collapsed single "FAULTS" key per panel that opens the bank (keeps 720 but hides lit state, contradicting D-17's "visible at a glance").
 
 ### Bank geometry
 
@@ -298,7 +298,7 @@ Field names are owned by the Go types and the Phase 5 plans; this table fixes th
 | Shown on page | Logical field | Notes |
 |---------------|---------------|-------|
 | Key bank structure | `GET /api/v1/faults` -> `kinds[]`: `kind`, `group`, `description`, `params[]` (`name`, `default`, `min`, `max`) | The catalog (D-14); table order is the key order; group order = order of first appearance. |
-| Key text and flag text | `kinds[].label` | **Addition to `model.FaultKinds` and the catalog reply (this contract's recommendation).** The key abbreviation (<= 5 uppercase characters) lives in the table so CLI help, the catalog and the page read one identity (Pattern 1, "table is identity"). Without it the page would have to hard-code nine strings. |
+| Key text and flag text | `kinds[].label` | **Addition to `model.FaultKinds` and the catalog reply (confirmed by the maintainer 2026-11-12).** The key abbreviation (<= 5 uppercase characters) lives in the table so CLI help, the catalog and the page read one identity (Pattern 1, "table is identity"). Without it the page would have to hard-code nine strings. |
 | Lit keys | `ports[n].faults[]`: `{kind, params}` | Additive in status and the WS snapshot (status schema stays 1). Same Go type in both (UI-06 parity). |
 | Live changes | WS event `fault`: `port`, `kind`, `action` = `set` \| `update` \| `clear`, `params`, `t` (sim microseconds), `seq` | Folded by `store.js` into `ports[i].faults` (set: upsert; update: replace params; clear: remove). A replace (D-02) arrives as a `clear` plus a `set`; the page needs no group knowledge to apply them. |
 | Marks after reload | `history` result gains fault data: the `fault` events inside the window, plus the faults **active at the window start** (D-19) | Per port: kind, params, and for each event its `t` and `action`. Exact shape is the plan's call; the page must not need anything else. |
@@ -323,7 +323,7 @@ The automated check keeps asserting: (a) every endpoint the page's JS calls is a
 
 > Shape-rooted UI state coverage for the Phase 5 elements. Empty and error copy lives in the Copywriting Contract; rows reference it rather than restating it.
 
-Applicable state considerations resolved: 22 covered, 3 backstop, 2 unresolved.
+Applicable state considerations resolved: 24 covered, 3 backstop, 0 unresolved.
 
 Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter menu (form, interactive-control), E3 Scope fault marks (media), E4 Panel layout (static-content).
 
@@ -336,7 +336,7 @@ Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter
 | error | E1 bank | ✅ covered | When the WS is lost the keys are disabled and dimmed at 0.4 with the last lit state kept; the page reconnects by itself and the fresh snapshot re-derives every key. |
 | populated | E1 bank | ✅ covered | One key per catalog kind in table order, grouped by catalog group; a key is lit exactly when its kind is in `ports[i].faults`. |
 | partial | E1 bank | ✅ covered | Up to one fault per group can be lit at once (D-01), e.g. `DEGR` and `INT` together. When a same-group set replaces a fault, the old key darkens only when the server's `clear` event arrives. |
-| overflow | E1 bank | 🧪 backstop | `{ statement: "At 1280 x 860 each port's bank is one row of 538 px inside the 610 px panel and the scope is at least 128 px; at 1100 px wide the groups wrap and the page scrolls; at 390 px every key is at least 44 x 44 and nothing overflows sideways", verification: backstop }`. Headless-browser viewport check at verification. |
+| overflow | E1 bank | 🧪 backstop | `{ statement: "At 1278 x 1308 and 2560 x 1305 each port's bank is one row (538 px inside the 609 px panel at 1278), the page does not scroll and the scope is at least 128 px; at 1100 px wide the groups wrap and the page scrolls; at 390 px every key is at least 44 x 44 and nothing overflows sideways", verification: backstop }`. Headless-browser viewport check at verification. |
 | overflow | E1 group | ✅ covered | A group is a wrapping flex row, so a catalog with more kinds than Rev 3.3 wraps keys inside the group instead of clipping them. |
 | long-text | E1 key | ✅ covered | Key text is the catalog `label` (<= 5 characters, `white-space: nowrap`, 52 px key). A longer label is truncated with an ellipsis and the full `description` is in `title`. |
 | zero-one-many | E1 bank | ✅ covered | One bank per entry of the status `ports` array (never a hard-coded 4); zero, one, two or three lit keys per port all render from `ports[i].faults`. |
@@ -354,8 +354,8 @@ Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter
 | error | E3 marks | ✅ covered | When the WS is lost the canvas (marks included) freezes at 0.4 opacity; on reconnect `history` rebuilds the marks (D-19), so a reload or reconnect shows the same marks. |
 | populated | E3 marks | 🧪 backstop | `{ statement: "Fault mark state stays bounded in a long run with repeated set and clear: intervals and flags older than 62 s are pruned and structure sizes stay flat after N minutes of toggling", verification: backstop }`. Held-out soak check, like the Phase 3 plot soak. |
 | zero-one-many | E3 marks | ✅ covered | Zero, one or many faults and events in the window draw from the data; the cost is bounded by the 62 s pruning and one redraw per animation frame at most 20 times a second. |
-| overflow | E4 layout | ⚠ unresolved | The no-scroll baseline moves from 1280 x 720 to 1280 x 860 (Layout Contract). The planner treats this as an assumption and updates `TestLayoutDesktop`; the maintainer should confirm it, because it overrides a Phase 3 rule that this contract could not keep without breaking D-17 and the 44 px minimum. |
-| long-text | E1 / E3 labels | ⚠ unresolved | The `label` catalog field is this contract's recommendation (CONTEXT leaves abbreviations to discretion but does not say where they live). The planner must add it to `model.FaultKinds` and the `faults` reply, or hard-code the nine labels in the page, which would break "table is identity". |
+| overflow | E4 layout | ✅ covered | The no-scroll baseline moves from 1280 x 720 to the maintainer's viewports 1278 x 1308 and 2560 x 1305 (Layout Contract, confirmed 2026-11-12). `TestLayoutDesktop` asserts no scroll and scope >= 128 at both; at 1280 x 720 the page scrolls with every scope >= 128. |
+| long-text | E1 / E3 labels | ✅ covered | Key and flag text come from a `label` field (<= 5 uppercase characters) added to `model.FaultKinds` and the `faults` catalog reply (confirmed by the maintainer 2026-11-12). The page never hard-codes the nine labels. |
 
 <!-- Status vocabulary (locked by probe-core projectTruths):
      ✅ covered   → a plain truth string lifted into must_haves.truths
@@ -375,12 +375,12 @@ Elements: E1 Fault key bank (list-collection, interactive-control), E2 Parameter
 
 ## Checker Sign-Off
 
-- [ ] Dimension 1 Copywriting: PASS
-- [ ] Dimension 2 Visuals: PASS
-- [ ] Dimension 3 Color: PASS
-- [ ] Dimension 4 Typography: PASS
-- [ ] Dimension 5 Spacing: PASS
-- [ ] Dimension 6 Registry Safety: PASS
-- [ ] Dimension 7 Inventory Provenance: PASS
+- [x] Dimension 1 Copywriting: FLAG (accepted)
+- [x] Dimension 2 Visuals: FLAG (accepted)
+- [x] Dimension 3 Color: PASS
+- [x] Dimension 4 Typography: PASS
+- [x] Dimension 5 Spacing: FLAG (accepted)
+- [x] Dimension 6 Registry Safety: PASS
+- [x] Dimension 7 Inventory Provenance: PASS
 
-**Approval:** pending
+**Approval:** approved 2026-11-12 (gsd-ui-checker, re-check after revision 1; 4 PASS, 3 non-blocking FLAG)
