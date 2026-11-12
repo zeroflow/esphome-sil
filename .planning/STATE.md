@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 05
 current_phase_name: Fault Injection
 status: executing
-stopped_at: Completed 05-08-PLAN.md
-last_updated: "2026-11-12T14:50:40.885Z"
+stopped_at: Completed 05-03-PLAN.md
+last_updated: "2026-11-12T14:57:47.015Z"
 last_activity: 2026-11-12
 last_activity_desc: Phase 05 execution started
-state_head: c25ea3f12847a52f3439146c7a058d71f8ca137e
+state_head: 6bc09f19599a70352c9a3bbe13b2ede7e59801d4
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 21
-  completed_plans: 14
+  completed_plans: 15
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 05 (Fault Injection) — EXECUTING
-Plan: 5 of 11
+Plan: 6 of 11
 Status: Ready to execute
 Last activity: 2026-11-12 — Phase 05 execution started
 
@@ -112,6 +112,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 05 P02 | 9 min | 2 tasks | 8 files |
 | Phase 05 P04 | 5 min | 1 tasks | 3 files |
 | Phase 05 P08 | 20 min | 2 tasks | 8 files |
+| Phase 05 P03 | 5 min | 2 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -236,6 +237,8 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-04: Engine.Snapshot() deep-copies fault lists per call (T-05-15); lifecycle clears (fan_swap, engine_stopped) are engine events with reasons, nothing recorded in the supervisor
 - [Phase 05]: 05-08: a fault clear in a SimRestart gap succeeds with faults [] and changed [] per covered port (the restart clears every fault, D-21); stopping wins
 - [Phase 05]: 05-08: parseFaultSet and parseFaultClear share badFaultPort; fault.clear and faults are LAN rows, faults is a reviewed CSRF read
+- [Phase 05]: 05-03: never-null fault replies are enforced in the control handlers (wire()), not left to each Control implementation
+- [Phase 05]: 05-03: fault boundary tests iterate model.FaultKinds and branch on FaultParam.Integer; non-whole ppr is invalid_argument before the range check
 
 ### Pending Todos
 
@@ -274,8 +277,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T14:50:40.841Z
-Stopped at: Completed 05-08-PLAN.md
+Last session: 2026-11-12T14:57:46.971Z
+Stopped at: Completed 05-03-PLAN.md
 Resume file: None
 
 ## Needs Human
