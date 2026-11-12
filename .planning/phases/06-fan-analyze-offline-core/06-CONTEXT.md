@@ -70,6 +70,10 @@ Not in this phase: the measuring firmware, the native API client, `sil fan-analy
 - **D-30:** `DefaultTolerance` is **tuned on seeds 1..20**. The true-fan, mutant and chain acceptance tests use **disjoint seeds, 21 and up**.
 - Ramp-step tails count as D-11 dwell points (research A5). This is accepted as planned.
 
+### Amendments after second plan check (2026-11-12, confirmed by the user)
+- **D-31:** (refines D-14) Verify **scores every sweep point**, including the ones within `threshold_margin` (0.03) of the start or stop duty. Those points get a relaxed limit in the spirit of D-29, and none is skipped.
+- **D-32:** (amends D-13) The repeat block has **three passes**. Repeatability is pooled over the three pairs.
+
 ### Claude's Discretion
 - The exact NDJSON field names, the header layout and the plan TOML schema, within D-02..D-06.
 - The concrete step, dwell and settle values of the `default` and `holdout` plans, and the starting values of `DefaultTolerance`. They must satisfy D-17 and D-22, and the research proposals in FEATURES §Outputs and ARCHITECTURE §9 are the starting point.
