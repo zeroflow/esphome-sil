@@ -3,18 +3,18 @@ gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 05
-current_phase_name: fault-injection
-status: "Phase 4 shipped — PR #1"
-stopped_at: Phase 5 UI-SPEC approved
-last_updated: "2026-11-12T12:01:15.336Z"
+current_phase_name: Fault Injection
+status: executing
+stopped_at: Completed 05-01-PLAN.md
+last_updated: "2026-11-12T14:27:47.165Z"
 last_activity: 2026-11-12
-last_activity_desc: Phase 05 planning complete
-state_head: 55a34b213b9ecea4840fbf8d69f8b39430448975
+last_activity_desc: Phase 05 execution started
+state_head: dd87f91eaa1f84702085fea78e9649fe34c176eb
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 21
-  completed_plans: 10
+  completed_plans: 11
   percent: 20
 ---
 
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 
 ## Current Position
 
-Phase: 05 (fault-injection) — READY TO EXECUTE
-Plan: Not started
-Status: Phase 4 shipped — PR #1
-Last activity: 2026-11-12 — Phase 05 planning complete
+Phase: 05 (Fault Injection) — EXECUTING
+Plan: 2 of 11
+Status: Ready to execute
+Last activity: 2026-11-12 — Phase 05 execution started
 
 Progress: [██░░░░░░░░] 20%
 
@@ -108,6 +108,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 04 P08 | 35 min | 2 tasks | 11 files |
 | Phase 04 P09 | 25min | 2 tasks | 1 files |
 | Phase 04 P10 | 45min | 3 tasks | 5 files |
+| Phase 05 P01 | 15 min | 1 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -224,6 +225,8 @@ Recent decisions affecting current work:
 - [Phase 04]: S7b passed on the first live runs (spread 40-62 rpm vs 90 limit): no analytic quantisation fallback applied, bus tach value stays the 50 ms pulse drain, protocol 1
 - [Phase 04]: Contract bench uses one session fan library (v0.1.0 fixtures plus s7-steady) in its private runtime dir; firmware-visible tach read through aioesphomeapi is a recorded exception
 - [Phase 04]: UAT 4/4 passed 2026-11-11; all six review findings (WR-01..03, IN-01..03) fixed in 6ebeb3f..62091f8 (WR-01 now also enforces the never-stops floor on curve.down); re-verification passed; SECURITY 22/22 closed
+- [Phase 05]: 05-01: applyChange extracted from Set in its own commit; fault ops record nothing in the supervisor and a fault set in a restart gap is refused with engine_failed {restarting: true} (D-20, D-21)
+- [Phase 05]: 05-01: fault event carries kind in id plus new group and action fields; a replacement goes out as clear with reason replaced; an identical re-set is a silent no-op with changed []
 
 ### Pending Todos
 
@@ -262,9 +265,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T08:03:49.575Z
-Stopped at: Phase 5 UI-SPEC approved
-Resume file: .planning/phases/05-fault-injection/05-UI-SPEC.md
+Last session: 2026-11-12T14:27:47.119Z
+Stopped at: Completed 05-01-PLAN.md
+Resume file: None
 
 ## Needs Human
 

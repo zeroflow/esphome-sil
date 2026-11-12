@@ -186,7 +186,7 @@ status: complete
 
 ## Known Stubs
 
-- `internal/model/faults.go`: `frozen`, `no_start`, `late_start`, `degraded`, `tach_dead`, `wrong_ppr`, `intermittent` and `unplugged` are rows of the table (so they can be listed and validated) but `Plant` gives them no behaviour yet. `sil fault set 1 frozen` would be refused by nothing today only because 05-01 exposes the verb for any table kind; behaviour arrives in 05-02 and the acceptance run in 05-07. Recorded in `.planning/WINDOWS.md`.
+- `internal/model/faults.go`: `frozen`, `no_start`, `late_start`, `degraded`, `tach_dead`, `wrong_ppr`, `intermittent` and `unplugged` are rows of the table (so they can be listed and validated) but `Plant` gives them no behaviour yet: `sil fault set 1 frozen` succeeds and shows in status and as an event, yet the fan behaves healthily. Behaviour arrives in 05-02 and the firmware-visible acceptance in 05-07. Recorded in `.planning/WINDOWS.md`.
 
 ## User Setup Required
 
