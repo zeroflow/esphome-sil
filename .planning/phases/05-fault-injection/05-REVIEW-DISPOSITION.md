@@ -1,26 +1,53 @@
 ---
-phase: 05-fault-injection
+phase: 05
 review: 05-REVIEW.md
-review_status: issues_found
-recorded: 2026-11-12
-counts:
-  open: 7
-  fixed: 0
-  accepted: 0
-  deferred: 0
-  total: 7
+titles: json
+findings:
+  - id: WR-01
+    severity: warning
+    disposition: fixed
+    title: "Fault flags that have left the 60 s window are drawn pinned to the left edge"
+  - id: WR-02
+    severity: warning
+    disposition: fixed
+    title: "Clear endpoint treats `null`, `{}` and trailing garbage as \"clear every port\""
+  - id: IN-01
+    severity: info
+    disposition: open
+    title: "Stale phase-plan comments contradict the code"
+  - id: IN-02
+    severity: info
+    disposition: open
+    title: "Fault history is not served while the sample ring is empty"
+  - id: IN-03
+    severity: info
+    disposition: open
+    title: "Plot marks stay hidden if the connection drops during the history join"
+  - id: IN-04
+    severity: info
+    disposition: open
+    title: "Test-only helpers are exported from production page modules"
+  - id: IN-05
+    severity: info
+    disposition: open
+    title: "Selector built from catalog strings"
+open: 5
+total: 7
+recorded: 2026-11-12T19:40:43.033Z
 ---
 
-# Phase 05 — Code Review Disposition
+# Phase 05: Code Review Disposition
 
-One row per finding in `05-REVIEW.md`. Every row starts `open`; change it to `fixed` (with the commit), `accepted` (with why) or `deferred` (with where it is tracked).
+| Finding | Severity | Disposition | Source |
+|---------|----------|-------------|--------|
+| WR-01 | warning | fixed | 05-REVIEW-FIX.md |
+| WR-02 | warning | fixed | 05-REVIEW-FIX.md |
+| IN-01 | info | open | - |
+| IN-02 | info | open | - |
+| IN-03 | info | open | - |
+| IN-04 | info | open | - |
+| IN-05 | info | open | - |
 
-| ID | Severity | Finding | Disposition | Note |
-|----|----------|---------|-------------|------|
-| WR-01 | warning | Fault flags 60–62 s old drawn pinned to the plot's left edge (`ui/web/js/plot.js`) | open | |
-| WR-02 | warning | `fault.clear` accepts `null`, `{}` and trailing junk as "clear every port" (`internal/control/operations.go`) | open | |
-| IN-01 | info | Stale "plan 05-0x" comments say behaviour is still to come | open | |
-| IN-02 | info | Fault history empty while the sample ring is empty (~first 100 ms of an engine) | open | |
-| IN-03 | info | Plot marks stay hidden if the socket drops during the history join | open | |
-| IN-04 | info | Test-only helpers exported from production page modules | open | |
-| IN-05 | info | CSS selectors built from unescaped catalog kind strings | open | |
+Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
+Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
+Re-running the gate keeps every row it can. A row the current review no longer reports is kept and its Source cell flagged, so a finding does not leave this record silently. ONE exception: when a finding id is REUSED by a different finding, the earlier decision cannot keep a row — the id is taken — and it is dropped. A RECORDED decision (anything but `open`) is named on the console when that happens; a row still at `open` is replaced silently, because `open` records no decision to lose.
