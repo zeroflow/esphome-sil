@@ -57,6 +57,17 @@ func (s *supervisor) ClearFault(ctx context.Context, r control.FaultClearRequest
 	return faultResult(res), nil
 }
 
+// Faults implements control.Control (D-14): the catalog read from model.FaultKinds and the active
+// faults of every port in activation order.
+func (s *supervisor) Faults(_ context.Context) (control.FaultsResult, error) {
+	snap := s.currentEngine().Snapshot()
+	out := control.FaultsResult{Kinds: control.NewFaultCatalog(), Ports: make([]control.PortFaultList, 0, len(snap.Ports))}
+	for _, p := range snap.Ports {
+		out.Ports = append(out.Ports, control.PortFaultList{Port: p.Port, Faults: control.NewFaults(p.Faults)})
+	}
+	return out, nil
+}
+
 // faultKindNames lists the kinds of model.FaultKinds in table order.
 func faultKindNames() []string {
 	names := make([]string, 0, len(model.FaultKinds))

@@ -307,3 +307,31 @@ func TestClearFaultInARestartGapSucceeds(t *testing.T) {
 		t.Errorf("clear in the shutdown window: %v, want stopping", err)
 	}
 }
+
+// Faults lists the catalog and one entry per port with its active faults in activation order, [] when
+// healthy (D-14).
+func TestFaultsListsCatalogAndActive(t *testing.T) {
+	s := fanSupervisor(t)
+	ctx := context.Background()
+	if _, err := s.SetFault(ctx, control.FaultSetRequest{Port: 2, Kind: "stuck"}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := s.Faults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.Kinds, control.NewFaultCatalog()) {
+		t.Error("the catalog differs from control.NewFaultCatalog()")
+	}
+	if len(res.Ports) != 4 {
+		t.Fatalf("ports %+v, want four", res.Ports)
+	}
+	for i, p := range res.Ports {
+		if p.Port != i+1 || p.Faults == nil || (len(p.Faults) == 1) != (i == 1) {
+			t.Errorf("port entry %d: %+v", i, p)
+		}
+	}
+	if res.Ports[1].Faults[0].Kind != "stuck" {
+		t.Errorf("port 2 faults %+v, want stuck", res.Ports[1].Faults)
+	}
+}

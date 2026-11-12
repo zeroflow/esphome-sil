@@ -134,6 +134,12 @@ type SetCmd struct {
 type FaultCmd struct {
 	Set   FaultSetCmd   `cmd:"" help:"Set a fault on one port: sil fault set PORT KIND [key=value ...]. An omitted parameter takes its default."`
 	Clear FaultClearCmd `cmd:"" help:"Clear faults: one kind of a port, a whole port, or (no port) every port; clearing what is not active succeeds and changes nothing."`
+	List  FaultListCmd  `cmd:"" help:"Print the fault catalog and the active faults of every port."`
+}
+
+// FaultListCmd is `sil fault list`. Like set, the instance is selected with --instance/-i.
+type FaultListCmd struct {
+	Instance string `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
 
 // FaultClearCmd is `sil fault clear [PORT [KIND]]`. Like set, the instance is selected with
@@ -185,7 +191,7 @@ type FansCmd struct {
 
 // HistoryCmd is `sil history`. Like set, the instance is selected with --instance/-i.
 type HistoryCmd struct {
-	Window   time.Duration `help:"Only the last D of sim time, up to 5m, e.g. 60s; default the whole 5 minutes."`
+	Window   time.Duration `help:"Only the last D of sim time, up to 5m, e.g. 60s; default the whole 5 minutes. The history also carries the fault events of the window, the faults active at its start (faults_at_start) and faults_from, the window start both hold for."`
 	Instance string        `name:"instance" short:"i" help:"Instance name (default: $SIL_INSTANCE, else the single live instance)."`
 }
 
@@ -538,6 +544,20 @@ func (c *FaultClearCmd) Run(env *runEnv) error {
 		return err
 	}
 	res, err := client.ClearFault(env.context, control.FaultClearRequest{Port: c.Port, Kind: c.Kind})
+	if err != nil {
+		return err
+	}
+	env.result = res
+	return nil
+}
+
+// Run implements `sil fault list`: the catalog from the table and the active faults per port.
+func (c *FaultListCmd) Run(env *runEnv) error {
+	_, client, err := connect(c.Instance)
+	if err != nil {
+		return err
+	}
+	res, err := client.Faults(env.context)
 	if err != nil {
 		return err
 	}

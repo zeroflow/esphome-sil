@@ -507,6 +507,10 @@ func (f *tableFake) ClearFault(context.Context, FaultClearRequest) (FaultResult,
 	f.calls++
 	return FaultResult{}, nil
 }
+func (f *tableFake) Faults(context.Context) (FaultsResult, error) {
+	f.calls++
+	return FaultsResult{}, nil
+}
 func (f *tableFake) Fans(context.Context) (FansResult, error) { f.calls++; return FansResult{}, nil }
 func (f *tableFake) History(context.Context, HistoryRequest) (HistoryResult, error) {
 	f.calls++
@@ -563,7 +567,7 @@ func TestOperationsTable(t *testing.T) {
 			t.Errorf("row %s: handler nil = %v, want nil exactly for watch.ws", op.Name, op.handler == nil)
 		}
 	}
-	for _, want := range []string{"status", "down", "sim.restart", "fw.restart", "press", "button.down", "button.up", "set", "fault.set", "fault.clear", "fans", "history", "watch", "logs", "watch.ws"} {
+	for _, want := range []string{"status", "down", "sim.restart", "fw.restart", "press", "button.down", "button.up", "set", "faults", "fault.set", "fault.clear", "fans", "history", "watch", "logs", "watch.ws"} {
 		if _, ok := OperationByName(want); !ok {
 			t.Errorf("row %s is missing", want)
 		}
@@ -633,7 +637,7 @@ func TestOperationsTable(t *testing.T) {
 				lan = append(lan, op.Name)
 			}
 		}
-		if got := strings.Join(lan, ","); got != "status,press,button.down,button.up,set,fault.set,fault.clear,fans,history,watch,watch.ws" {
+		if got := strings.Join(lan, ","); got != "status,press,button.down,button.up,set,faults,fault.set,fault.clear,fans,history,watch,watch.ws" {
 			t.Errorf("LAN rows = %s", got)
 		}
 	})
@@ -941,4 +945,29 @@ func TestNewFanInfo(t *testing.T) {
 			t.Errorf("sources = %s, want {}", m["sources"])
 		}
 	})
+}
+
+// The catalog is model.FaultKinds in table order, with every param of a row and [] (never null) for a
+// kind without params (D-14).
+func TestNewFaultCatalog(t *testing.T) {
+	cat := NewFaultCatalog()
+	if len(cat) != len(model.FaultKinds) {
+		t.Fatalf("catalog has %d kinds, table %d", len(cat), len(model.FaultKinds))
+	}
+	for i, k := range model.FaultKinds {
+		got := cat[i]
+		if got.Kind != k.Kind || got.Label != k.Label || got.Group != k.Group || got.Description != k.Description || len(got.Params) != len(k.Params) {
+			t.Errorf("row %d: %+v, table %+v", i, got, k)
+			continue
+		}
+		for j, p := range k.Params {
+			if got.Params[j] != (FaultParamInfo{Name: p.Name, Default: p.Default, Min: p.Min, Max: p.Max, Integer: p.Integer}) {
+				t.Errorf("%s param %d: %+v, table %+v", k.Kind, j, got.Params[j], p)
+			}
+		}
+	}
+	raw, err := json.Marshal(FaultsResult{Kinds: cat, Ports: []PortFaultList{{Port: 1, Faults: []Fault{}}}})
+	if err != nil || strings.Contains(string(raw), "null") {
+		t.Errorf("catalog JSON has a null: %s (%v)", raw, err)
+	}
 }

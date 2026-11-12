@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/clock"
+	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
 // firmwareFanSpeed reads the firmware's `Fan n Speed` sensor through the native API; ok is false while
@@ -179,6 +180,111 @@ func TestFaultStuckTracer(t *testing.T) {
 		}
 	}
 	t.Logf("observed: repeated clear exits 0 with changed [] and no fault event within 2 s")
+
+	// List: the catalog is the table, the active faults are per port.
+	if _, code, stderr = env.Sil(t, "fault", "set", "1", "stuck", "-i", name); code != 0 {
+		t.Fatalf("second sil fault set 1 stuck: exit %d\nstderr: %s", code, stderr)
+	}
+	out, code, stderr = env.Sil(t, "fault", "list", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fault list: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	kinds, _ := out["kinds"].([]any)
+	if len(kinds) != len(model.FaultKinds) {
+		t.Fatalf("sil fault list has %d kinds, want %d: %v", len(kinds), len(model.FaultKinds), kinds)
+	}
+	for i, k := range model.FaultKinds {
+		row, _ := kinds[i].(map[string]any)
+		params := make([]any, 0, len(k.Params))
+		for _, p := range k.Params {
+			params = append(params, map[string]any{"name": p.Name, "default": p.Default, "min": p.Min, "max": p.Max, "integer": p.Integer})
+		}
+		want := map[string]any{"kind": k.Kind, "label": k.Label, "group": k.Group, "description": k.Description, "params": params}
+		if !reflect.DeepEqual(row, want) {
+			t.Errorf("catalog row %d = %v, want %v", i, row, want)
+		}
+	}
+	ports, _ := out["ports"].([]any)
+	if len(ports) != 4 {
+		t.Fatalf("sil fault list has %d ports, want 4: %v", len(ports), ports)
+	}
+	for i := range ports {
+		want := []any{}
+		if i == 0 {
+			want = []any{map[string]any{"kind": "stuck", "params": map[string]any{}}}
+		}
+		if jget(out, "ports", i, "port") != float64(i+1) || !reflect.DeepEqual(jget(out, "ports", i, "faults"), want) {
+			t.Errorf("sil fault list port entry %d = %v, want port %d faults %v", i, ports[i], i+1, want)
+		}
+	}
+	t.Logf("observed: fault list printed %d kinds in table order and port 1 stuck, the other ports healthy", len(kinds))
+
+	// Port clear leaves the other ports alone.
+	if _, code, stderr = env.Sil(t, "fault", "set", "2", "stuck", "-i", name); code != 0 {
+		t.Fatalf("sil fault set 2 stuck: exit %d\nstderr: %s", code, stderr)
+	}
+	out, code, stderr = env.Sil(t, "fault", "clear", "1", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fault clear 1: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	if !reflect.DeepEqual(out, wantClear) {
+		t.Errorf("sil fault clear 1 printed %v, want %v", out, wantClear)
+	}
+	st = env.Status(t, name)
+	if f1, f2 := jget(st, "ports", 0, "faults"), jget(st, "ports", 1, "faults"); len(f1.([]any)) != 0 || len(f2.([]any)) != 1 {
+		t.Errorf("after clear 1: port 1 faults %v, port 2 faults %v, want [] and [stuck]", f1, f2)
+	}
+
+	// Clear-all answers one entry per port in port order and leaves every port healthy.
+	out, code, stderr = env.Sil(t, "fault", "clear", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fault clear: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	all, _ := out["ports"].([]any)
+	if len(all) != 4 {
+		t.Fatalf("sil fault clear printed %d entries, want 4: %v", len(all), out)
+	}
+	for i := range all {
+		wantChanged := []any{}
+		if i == 1 {
+			wantChanged = []any{map[string]any{"kind": "stuck", "action": "clear"}}
+		}
+		if jget(out, "ports", i, "port") != float64(i+1) || !reflect.DeepEqual(jget(out, "ports", i, "faults"), []any{}) ||
+			!reflect.DeepEqual(jget(out, "ports", i, "changed"), wantChanged) {
+			t.Errorf("sil fault clear entry %d = %v, want port %d, faults [], changed %v", i, all[i], i+1, wantChanged)
+		}
+	}
+	st = env.Status(t, name)
+	for i := 0; i < 4; i++ {
+		if faults, ok := jget(st, "ports", i, "faults").([]any); !ok || len(faults) != 0 {
+			t.Errorf("after clear-all: port %d faults = %v, want []", i+1, jget(st, "ports", i, "faults"))
+		}
+	}
+	out, code, stderr = env.Sil(t, "fault", "clear", "-i", name)
+	if code != 0 {
+		t.Fatalf("second sil fault clear: exit %d: %v\nstderr: %s", code, out, stderr)
+	}
+	all, _ = out["ports"].([]any)
+	if len(all) != 4 {
+		t.Fatalf("second sil fault clear printed %d entries, want 4: %v", len(all), out)
+	}
+	for i := range all {
+		if !reflect.DeepEqual(jget(out, "ports", i, "changed"), []any{}) {
+			t.Errorf("second clear-all entry %d changed = %v, want []", i, jget(out, "ports", i, "changed"))
+		}
+	}
+	t.Logf("observed: clear 1 left port 2 stuck; clear-all answered four entries (port 2 cleared) and a second clear-all changed nothing")
+
+	// Bad arguments: a kind without a port is not expressible on the CLI (the port comes first); a bad
+	// port and an unknown kind are refused by the server.
+	out, code, _ = env.Sil(t, "fault", "clear", "9", "-i", name)
+	if code != 1 || jget(out, "error", "code") != "invalid_argument" {
+		t.Errorf("sil fault clear 9: exit %d, %v, want exit 1 with invalid_argument", code, out)
+	}
+	out, code, _ = env.Sil(t, "fault", "clear", "1", "nope", "-i", name)
+	if code != 1 || jget(out, "error", "code") != "unknown_fault" {
+		t.Errorf("sil fault clear 1 nope: exit %d, %v, want exit 1 with unknown_fault", code, out)
+	}
 }
 
 // pollUntil calls pred every 200 ms of real time until it holds or d has passed.

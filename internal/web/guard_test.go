@@ -62,6 +62,11 @@ func (c *recControl) ClearFault(context.Context, control.FaultClearRequest) (con
 	return control.FaultResult{}, nil
 }
 
+// Faults is a reviewed read: it changes nothing, so it counts no change.
+func (c *recControl) Faults(context.Context) (control.FaultsResult, error) {
+	return control.FaultsResult{}, nil
+}
+
 func (c *recControl) Fans(context.Context) (control.FansResult, error) {
 	return control.FansResult{}, nil
 }
@@ -201,7 +206,7 @@ func TestCSRF(t *testing.T) {
 // web listener refuses alike; every GET row is a read (net/http lets safe methods through, so a
 // GET row that changed something would be open to CSRF).
 func TestCSRFCoversEveryMutatingRoute(t *testing.T) {
-	reads := map[string]bool{"status": true, "fans": true, "history": true, "watch": true, "logs": true, "watch.ws": true}
+	reads := map[string]bool{"status": true, "fans": true, "faults": true, "history": true, "watch": true, "logs": true, "watch.ws": true}
 	c := &recControl{}
 	h := guarded(c, GuardOptions{Hostname: "testbox"})
 	mutating := 0

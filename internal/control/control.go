@@ -195,6 +195,53 @@ type FaultClearRequest struct {
 	Kind string `json:"kind,omitempty"`
 }
 
+// FaultParamInfo is one parameter of a fault kind in the catalog.
+type FaultParamInfo struct {
+	Name    string  `json:"name"`
+	Default float64 `json:"default"`
+	Min     float64 `json:"min"`
+	Max     float64 `json:"max"`
+	Integer bool    `json:"integer"`
+}
+
+// FaultKindInfo is one row of the fault catalog: the identity of a fault kind as model.FaultKinds
+// holds it. Params is [] for a kind without parameters, never null.
+type FaultKindInfo struct {
+	Kind        string           `json:"kind"`
+	Label       string           `json:"label"`
+	Group       string           `json:"group"`
+	Description string           `json:"description"`
+	Params      []FaultParamInfo `json:"params"`
+}
+
+// PortFaultList is one port of GET /api/v1/faults: its active faults in activation order, [] when
+// healthy, never null.
+type PortFaultList struct {
+	Port   int     `json:"port"`
+	Faults []Fault `json:"faults"`
+}
+
+// FaultsResult is the body of GET /api/v1/faults (D-14): the catalog of kinds in table order and the
+// active faults per port.
+type FaultsResult struct {
+	Kinds []FaultKindInfo `json:"kinds"`
+	Ports []PortFaultList `json:"ports"`
+}
+
+// NewFaultCatalog builds the fault catalog from model.FaultKinds in table order. It is the one
+// builder: the page's key bank and the tests read it too, like NewFanInfo for fans.
+func NewFaultCatalog() []FaultKindInfo {
+	out := make([]FaultKindInfo, 0, len(model.FaultKinds))
+	for _, k := range model.FaultKinds {
+		params := make([]FaultParamInfo, 0, len(k.Params))
+		for _, p := range k.Params {
+			params = append(params, FaultParamInfo{Name: p.Name, Default: p.Default, Min: p.Min, Max: p.Max, Integer: p.Integer})
+		}
+		out = append(out, FaultKindInfo{Kind: k.Kind, Label: k.Label, Group: k.Group, Description: k.Description, Params: params})
+	}
+	return out
+}
+
 // NewFaults converts a model fault set to its wire form: never nil, every Params map a copy.
 func NewFaults(fs model.Faults) []Fault {
 	out := make([]Fault, 0, len(fs))
@@ -566,6 +613,8 @@ type Control interface {
 	// ClearFault clears one kind of a port, a whole port or (no port) every port (D-04). Clearing what
 	// is not active succeeds and changes nothing; the reply has one entry per port it covered.
 	ClearFault(ctx context.Context, r FaultClearRequest) (FaultResult, error)
+	// Faults returns the fault catalog and the active faults of every port (D-14).
+	Faults(ctx context.Context) (FaultsResult, error)
 	// Fans lists the fans of the instance's fan library, sorted by id.
 	Fans(ctx context.Context) (FansResult, error)
 	// History returns the last r.WindowS seconds of plot samples (D-12).
@@ -849,6 +898,15 @@ func (c *Client) SetFault(ctx context.Context, r FaultSetRequest) (FaultResult, 
 	var res FaultResult
 	if err := c.do(ctx, http.MethodPost, "/api/v1/faults/set", body, &res); err != nil {
 		return FaultResult{}, err
+	}
+	return res, nil
+}
+
+// Faults implements Control.
+func (c *Client) Faults(ctx context.Context) (FaultsResult, error) {
+	var res FaultsResult
+	if err := c.do(ctx, http.MethodGet, "/api/v1/faults", nil, &res); err != nil {
+		return FaultsResult{}, err
 	}
 	return res, nil
 }

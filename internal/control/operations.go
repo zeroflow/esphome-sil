@@ -49,6 +49,7 @@ var Operations = []Operation{
 	{Name: "button.down", Method: "POST", Path: "/api/v1/buttons/{id}/down", Transport: "json", CLI: "press usr1 --down --max-hold 10s", LAN: true, handler: opButtonDown},
 	{Name: "button.up", Method: "POST", Path: "/api/v1/buttons/{id}/up", Transport: "json", CLI: "press usr1 --up", LAN: true, handler: opButtonUp},
 	{Name: "set", Method: "POST", Path: "/api/v1/set", Transport: "json", CLI: "set temperature=22", LAN: true, handler: opSet},
+	{Name: "faults", Method: "GET", Path: "/api/v1/faults", Transport: "json", CLI: "fault list", LAN: true, handler: opFaults},
 	{Name: "fault.set", Method: "POST", Path: "/api/v1/faults/set", Transport: "json", CLI: "fault set 1 stuck", LAN: true, handler: opFaultSet},
 	{Name: "fault.clear", Method: "POST", Path: "/api/v1/faults/clear", Transport: "json", CLI: "fault clear 1 stuck", LAN: true, handler: opFaultClear},
 	{Name: "fans", Method: "GET", Path: "/api/v1/fans", Transport: "json", CLI: "fans", LAN: true, handler: opFans},
@@ -315,6 +316,13 @@ func opFaultClear(c Control) http.HandlerFunc {
 			}
 		}
 		res, err := c.ClearFault(r.Context(), req)
+		reply(w, res, err)
+	}
+}
+
+func opFaults(c Control) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		res, err := c.Faults(r.Context())
 		reply(w, res, err)
 	}
 }
