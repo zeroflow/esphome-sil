@@ -90,6 +90,14 @@ func (w *watching) next(t *testing.T) map[string]any {
 	case m := <-w.lines:
 		return m
 	case err := <-w.done:
+		// The callback sends a line before Watch returns, so a ready done can race a ready line in
+		// this select; drain a line that is already there before calling the stream ended.
+		select {
+		case m := <-w.lines:
+			w.done <- err
+			return m
+		default:
+		}
 		t.Fatalf("Watch returned %v while a line was expected", err)
 	case <-tm.C():
 		t.Fatal("no line within 5 s")
