@@ -477,6 +477,31 @@ func TestFaultMarksFlags(t *testing.T) {
 	}
 }
 
+// TestFaultMarksFlagOutsideWindow: marks are kept 62 s but the scope shows 60 s. A flag between 60 and 62 s old
+// stays in the marks (the join keeps it) and is not drawn: it has no box, so no triangle or label is pinned
+// to the left edge of the plot as if it happened at the window start. The newer flag is drawn at its x.
+func TestFaultMarksFlagOutsideWindow(t *testing.T) {
+	b := newBench(t)
+	p, _ := openMarks(t, b)
+	// The newest sample is at 89.9 s: the window starts at 29.9 s, the marks are kept from 27.9 s.
+	publishTimeline(t, b, 20, 90, []events.Event{
+		faultEv(1, "degraded", "mech", "set", 28),
+		faultEv(1, "degraded", "mech", "update", 40),
+	})
+	waitNewest(t, p, 89.9)
+	waitPlot(t, p, "both flags kept and the drawn one boxed",
+		`__plot.marksFor(1).flags.length === 2 && __plot.faultMarkBoxes(1).flags.length === 1`, 10*time.Second)
+	bx := boxesOfPort(t, p, 1)
+	if len(bx.Flags) != 1 || bx.Flags[0].Action != "update" {
+		t.Fatalf("flag boxes %+v, want only the update flag at 40 s (the set at 28 s is off the window)", bx.Flags)
+	}
+	var left float64
+	evalPlot(t, p, `__plot.scopeFor(1).bbox.left / devicePixelRatio`, &left)
+	if bx.Flags[0].X <= left+1 {
+		t.Errorf("the update flag is at x %v, want inside the plot (left edge %v)", bx.Flags[0].X, left)
+	}
+}
+
 // TestFaultMarksMinWidthAndLabels: a set and a clear one sample apart draw a lane box at least 2 px wide at
 // the set's x; a replace (clear of FROZE and set of STUCK at one instant) draws both triangles and only the
 // STUCK label.

@@ -381,7 +381,8 @@ function drawLanes(sc, u) {
 
 // drawFlags draws the triangles on the top edge and their labels over the traces (draw hook) and records the
 // flag boxes. Labels are placed newest first; one that would overlap a placed label is dropped, its
-// triangle stays.
+// triangle stays. A flag older than the window (the marks keep MARK_KEEP_S, the scope shows WINDOW_S) is an
+// event that is off screen: it is neither drawn nor boxed, unlike an interval's start, which is clipped.
 function drawFlags(sc, u) {
   sc.boxes.flags = [];
   if (marksLoading) {
@@ -405,11 +406,14 @@ function drawFlags(sc, u) {
   ctx.lineWidth = Math.max(1, Math.round(dpr));
   ctx.font = "600 " + 12 * dpr + "px " + FLAG_FONT_FAMILY;
   ctx.textBaseline = "middle";
-  const boxes = new Array(m.flags.length);
+  const boxes = [];
   const placed = [];
   for (let i = m.flags.length - 1; i >= 0; i--) {
     const f = m.flags[i];
-    const x = u.valToPos(Math.max(f.t, xmin), "x", true);
+    if (f.t < xmin) {
+      continue;
+    }
+    const x = u.valToPos(f.t, "x", true);
     const label = labelOf(f.kind) + (f.action === "clear" ? "×" : "");
     const lx = x + (FLAG_W / 2 + 4) * dpr;
     const lw = ctx.measureText(label).width;
@@ -429,10 +433,11 @@ function drawFlags(sc, u) {
       placed.push({ x0: lx, x1: lx + lw });
       ctx.fillText(label, lx, top + (FLAG_ROW_H / 2) * dpr);
     }
-    boxes[i] = { x: x / dpr, label, labelDrawn: drawn, action: f.action, kind: f.kind };
+    boxes.push({ x: x / dpr, label, labelDrawn: drawn, action: f.action, kind: f.kind });
   }
   ctx.restore();
-  sc.boxes.flags = boxes;
+  // Walked newest first, the boxes are in seq order the way the tests and the doc of faultMarkBoxes read them.
+  sc.boxes.flags = boxes.reverse();
 }
 
 function makeScope(panel, port) {
