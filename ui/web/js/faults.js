@@ -20,7 +20,10 @@ let catalog = null;
 // keys.
 const pending = new Set();
 
-const errorTimers = new WeakMap();
+// refused maps "port:kind" to the timer that ends the red outline of a key whose fault.set the server
+// refused. It is keyed like pending, so a rebuild of the keys neither drops the outline early nor moves
+// it to another key, and a new refusal of the same key restarts its five seconds.
+const refused = new Map();
 
 // lastLink is the link state of the latest render, for the repaint that ends a press.
 let lastLink = "connecting";
@@ -34,13 +37,16 @@ function pendKey(port, kind) {
   return port + ":" + kind;
 }
 
-// flagError puts the red outline on el for five seconds.
-function flagError(el) {
-  clearTimeout(errorTimers.get(el));
-  el.classList.add("error");
-  errorTimers.set(
-    el,
-    setTimeout(() => el.classList.remove("error"), ERROR_MS),
+// flagError gives the key of port and kind the red outline for five seconds from now.
+function flagError(port, kind) {
+  const id = pendKey(port, kind);
+  clearTimeout(refused.get(id));
+  refused.set(
+    id,
+    setTimeout(() => {
+      refused.delete(id);
+      renderFaults(getState(), lastLink);
+    }, ERROR_MS),
   );
 }
 
@@ -57,8 +63,11 @@ export function initFaultBank(root) {
   }
 }
 
-// press sets the fault of an unlit key with the server's defaults. The key is pending until the reply
-// and shows nothing else: it lights when the server's event (or snapshot) says so.
+// press sets the fault of an unlit key with the server's defaults. The key is pending until the reply,
+// whatever happens meanwhile, and shows nothing else: it lights when the server's event (or snapshot)
+// says so. The repaint that ends the press reads the latest store state, so an event that arrived during
+// the request wins over anything the press could suggest. A refusal shows the server's words verbatim
+// and the red outline; the key stays as the server reports it.
 async function press(key) {
   if (key.disabled || key.getAttribute("aria-pressed") === "true") {
     return;
@@ -76,7 +85,7 @@ async function press(key) {
   } catch (err) {
     if (err instanceof ApiError) {
       showError(err.message);
-      flagError(key);
+      flagError(port, kind);
     }
   } finally {
     pending.delete(id);
@@ -125,7 +134,9 @@ function paintKey(key, linkState, lit) {
   if (lit !== undefined) {
     key.setAttribute("aria-pressed", lit ? "true" : "false");
   }
-  const busy = pending.has(pendKey(Number(key.dataset.port), key.dataset.kind));
+  const id = pendKey(Number(key.dataset.port), key.dataset.kind);
+  const busy = pending.has(id);
+  key.classList.toggle("error", refused.has(id));
   key.disabled = linkState !== "live" || busy;
   if (busy) {
     key.setAttribute("aria-busy", "true");
