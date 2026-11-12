@@ -315,6 +315,93 @@ shows the tach trace and the TACH RPM, AIRFLOW and POWER readouts, with `—` wh
 one of those has no value. `sil up --seed N` sets the seed of the tach noise
 (default: a fixed seed, so runs repeat); `sil status` shows it as `sim.seed`.
 
+## Fault injection
+
+A simulated fan can break the ways real fans break. Faults act on the plant
+model only, so the real firmware sees them through its own tach path and its own
+fan logic, exactly as it would see a sick fan. Nothing in the firmware changes.
+
+```
+sil fault set PORT KIND [key=value ...]    switch a fault on (or change its parameters)
+sil fault clear [PORT [KIND]]              switch one fault, a port's faults or every fault off
+sil fault list                             the catalog of kinds and the active faults of every port
+```
+
+`PORT` is 1 to 4. An omitted parameter takes its default; `sil fault set --help`
+lists every kind with its parameters. The same operations are in the HTTP API on
+the web listener (LAN rows, like `sil set`): `GET /api/v1/faults` (the catalog
+and the active faults per port), `POST /api/v1/faults/set` (body `{"port": 1,
+"kind": "degraded", "params": {"max_rpm": 0.5}}`) and `POST /api/v1/faults/clear`
+(body `{"port": 1, "kind": "stuck"}`; `port` and `kind` are optional, an empty
+body clears everything). `set` and `clear` answer one entry per port, with the
+port's resulting `faults` (kind and complete params, in activation order) and
+`changed`, what this call did (`kind` and `action` `set`, `update`, `clear` or
+`replaced`; `[]` when nothing changed). Refused input exits 1 with a registered
+code: `unknown_fault`, `unknown_key`, `value_out_of_range`, `invalid_argument`
+(bad port) or `fault_history_full`.
+
+| Kind | Group | Parameters (default, min..max) | Effect |
+|------|-------|--------------------------------|--------|
+| `stuck` | mech | none | The rotor is blocked: rpm drops to 0 at once at any duty and stays there; airflow is 0 and power is the datasheet `power_w` (the locked rotor), `null` without a datasheet. |
+| `frozen` | mech | none | The shaft holds the rpm it had when the fault was set and ignores the duty; the tach keeps measuring that rpm. |
+| `no_start` | mech | none | A standing fan never starts; it takes effect from the next standstill, a running fan keeps running. |
+| `late_start` | mech | `start_duty` (0.15, 0..0.9), `delay_s` (3, 0..30) | The fan's start duty is raised by `start_duty` and its start delay by `delay_s` seconds; it takes effect from the next standstill. |
+| `degraded` | mech | `max_rpm` (0.7, 0.1..1), `tau` (2, 1..10) | A worn fan: the curve rpm are scaled by `max_rpm` and the time constants multiplied by `tau`; airflow and power follow the lower rpm. |
+| `tach_dead` | tach | none | The tach wire is dead: the firmware reads 0 rpm while the shaft keeps spinning; status `rpm`, `airflow_m3h` and `power_w` are untouched. |
+| `wrong_ppr` | tach | `ppr` (4, 1..16, whole) | The tach path counts `ppr` pulses per revolution instead of the fan's own, so the firmware reading scales by `ppr` / the fan's ppr (twice the speed at `ppr=4` on a 2 ppr fan). |
+| `intermittent` | tach | `loss` (0.3, 0.01..0.95) | A bad connector: each tach pulse is lost with probability `loss`, so the reading drops to about `1 - loss` of the shaft speed. On a fan without a pulse tach (an ideal tach) the readings jitter downward per 1 s gate instead. Both are reproducible under the run seed (`sil up --seed`). |
+| `unplugged` | plug | none | The fan is unplugged: rpm, airflow and power are 0 and the tach reads 0. Clearing it is a replug: the fan starts again from rest at the current duty, with its other faults still applied. |
+
+Rules:
+
+- **One fault per group.** A port can have at most one `mech`, one `tach` and one
+  `plug` fault at a time; faults of different groups combine (a degraded fan with
+  a dead tach). Setting a second fault of a group replaces the first (`changed`
+  shows the old one as `replaced`).
+- **Update in place.** Setting a kind that is already active with other
+  parameters changes its parameters (`update`) without clearing it. Parameters
+  you omit go back to their defaults. Setting the same thing again changes nothing.
+- **Clearing what is not active succeeds** and changes nothing, so a teardown
+  script can always run `sil fault clear`.
+- **Values are exact.** Parameters apply as written, without rounding; a value
+  outside its range is refused and nothing is applied.
+
+Lifecycle (nothing stale is ever left behind):
+
+| Event | Faults |
+|-------|--------|
+| `sil fw restart` | kept; the reconnecting firmware sees the faulted value at once |
+| `sil sim restart`, `sil down` | cleared, each with a `fault` event with reason `engine_stopped`; the next `sil up` starts healthy |
+| `sil set portN.fan=ID` | that port's faults are cleared with reason `fan_swap`, before the `fan` event; a replug of the same fan counts too |
+
+Observing faults: `sil status` carries `faults` on every port (`[]` when
+healthy), and every change is a `fault` event in `sil watch` (`--kind fault`):
+`{"k": "fault", "t": ..., "seq": ..., "port": 1, "id": "stuck", "group": "mech",
+"action": "set", "v": {}}` where `v` is the fault's params, `action` is `set`,
+`update` or `clear`, and a clear the system made carries `reason` `replaced`,
+`fan_swap` or `engine_stopped` (a clear you asked for has none). `sil history`
+and `GET /api/v1/history` also carry `faults` (the fault events inside the
+window), `faults_at_start` (the faults active when the window starts, as their
+last set or update event) and `faults_from` (the window start in microseconds of
+sim time; it is always the window start). Fault events are kept for 300 s of sim
+time, the longest window the API serves, and older ones are folded into the state
+a window starts from, so both lists are exact for every window. As a safety
+valve, a `set` or `update` is refused with `fault_history_full` (nothing applied)
+while 32768 fault events of the last 300 s are kept; clears always work, and the
+refusal ends as sim time passes.
+
+On the page every port panel has a bank of fault keys, one bezel group per fault
+group (MECH, TACH, PLUG) and one key per kind, built from `GET /api/v1/faults`.
+Pressing an unlit key sets the fault with its default parameters; the key lights
+when the simulator reports it. Pressing a lit key opens its side menu with the
+parameters (with their ranges), APPLY PARAMS and CLEAR FAULT. Each port's scope
+marks when a fault was active: a translucent wash and a lane per group while it
+is, and a flag at every set, update and clear. The marks come from the same
+events and history as the CLI, so they are the same after a reload; a fault that
+was active across `sil sim restart` shows an interval closed at its
+`engine_stopped` clear, before the restart gap. The page uses the same rows as
+the CLI and keeps no fault logic of its own.
+
 ## Home Assistant
 
 The firmware of every instance is a normal ESPHome device with the native API
