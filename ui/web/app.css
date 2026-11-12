@@ -500,6 +500,122 @@ button.fkey {
   line-height: 1.2;
 }
 
+/* The parameter menu of a lit key (D-17, the Tek side menu): right-aligned under the bank, over the loads
+   row and the scope, never over the bank. A 2 px --fault top edge, the title on that edge like a group
+   legend, no glow. The body scrolls (a kind with more params than fit), the title and the edge do not.
+   Built by faults.js; hidden by the hidden attribute. */
+.fmenu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 2;
+  box-sizing: border-box;
+  width: 256px;
+  max-height: 172px;
+  padding: 12px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  background: var(--bezel);
+  border: 1px solid var(--edge);
+  border-top: 2px solid var(--fault);
+  border-radius: 2px;
+}
+
+.fmenu[hidden] {
+  display: none;
+}
+
+.fmenu-title {
+  position: absolute;
+  top: -8px;
+  left: 8px;
+  box-sizing: border-box;
+  max-width: calc(100% - 16px);
+  padding: 0 4px;
+  background: var(--bezel);
+  color: var(--fault);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The 4 px padding and its negative margin keep the focus rings (2 px offset and width) inside the
+   scrolling box instead of clipped by it. */
+.fmenu-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 4px;
+  margin: -4px;
+  overflow-y: auto;
+}
+
+.fparam {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+}
+
+.fparam-name {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 96px;
+  min-width: 0;
+}
+
+.fparam-n,
+.fparam-r {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fparam-n {
+  color: var(--text);
+}
+
+.fparam-r {
+  color: var(--text-dim);
+}
+
+.fparam input {
+  flex: none;
+}
+
+.fmenu-none {
+  flex: none;
+  color: var(--text-dim);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.fmenu-keys {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+button.fsoft {
+  min-width: 72px;
+  padding: 0 8px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 /* The scope screen: a screen-black well, filled by the plot. */
 .scope {
   position: relative;
@@ -739,5 +855,16 @@ button.usr[aria-pressed="true"] {
 
   .row.loads {
     gap: 8px;
+  }
+
+  /* No overlay on a phone: the menu is in flow right under the bank and the panel grows. It is
+     position: relative (offsets reset), not static, so the absolutely placed title keeps the menu as its
+     containing block. */
+  .fmenu {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: 100%;
+    margin-top: 4px;
   }
 }

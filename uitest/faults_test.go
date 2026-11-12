@@ -4,6 +4,7 @@ package uitest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -937,5 +938,750 @@ func TestFaultGroupWraps(t *testing.T) {
 				t.Errorf("the group is %v px high with %d lines of keys, want it to grow past 64", h, len(tops))
 			}
 		})
+	}
+}
+
+// menuRow is one parameter row of the parameter menu as the page shows it.
+type menuRow struct {
+	Name         string `json:"name"`
+	Range        string `json:"rng"`
+	RowTitle     string `json:"rowTitle"`
+	NameOverflow string `json:"nameOverflow"`
+	Value        string `json:"value"`
+	Aria         string `json:"aria"`
+	Dirty        bool   `json:"dirty"`
+	Error        bool   `json:"error"`
+	Disabled     bool   `json:"disabled"`
+	Type         string `json:"type"`
+	Inputmode    string `json:"inputmode"`
+	Autocomplete string `json:"autocomplete"`
+	Bottom       string `json:"bottom"`
+	W            float64
+	H            float64
+}
+
+// menuButton is one softkey of the parameter menu.
+type menuButton struct {
+	Text     string `json:"text"`
+	Disabled bool   `json:"disabled"`
+	H        float64
+}
+
+// menuInfo is what the page shows for the parameter menu of one port.
+type menuInfo struct {
+	Exists     bool         `json:"exists"`
+	Hidden     bool         `json:"hidden"`
+	Visible    bool         `json:"visible"`
+	Role       string       `json:"role"`
+	Label      string       `json:"label"`
+	Title      string       `json:"title"`
+	TitleFlow  string       `json:"titleOverflow"`
+	None       string       `json:"none"`
+	Rows       []menuRow    `json:"rows"`
+	Buttons    []menuButton `json:"buttons"`
+	FocusIn    bool         `json:"focusIn"`
+	FocusText  string       `json:"focusText"`
+	FocusKey   string       `json:"focusKey"`
+	Position   string       `json:"position"`
+	X          float64
+	Y          float64
+	W          float64
+	H          float64
+	BodyScroll bool `json:"bodyScroll"`
+}
+
+const menuJS = `(() => { const m = document.getElementById('fmenu-p%d'); if (!m) { return {exists: false}; }
+  const a = document.activeElement, t = m.querySelector('.fmenu-title'), n = m.querySelector('.fmenu-none');
+  const body = m.querySelector('.fmenu-body'), r = m.getBoundingClientRect();
+  return {exists: true, hidden: m.hidden, visible: m.getClientRects().length > 0, role: m.getAttribute('role'),
+    label: m.getAttribute('aria-label'), title: t ? t.textContent : '', titleOverflow: t ? getComputedStyle(t).textOverflow : '',
+    none: n ? n.textContent : '', position: getComputedStyle(m).position, X: r.x, Y: r.y, W: r.width, H: r.height,
+    bodyScroll: body ? body.scrollHeight > body.clientHeight : false,
+    rows: [...m.querySelectorAll('.fparam')].map((row) => { const i = row.querySelector('input'), nm = row.querySelector('.fparam-n'),
+      rg = row.querySelector('.fparam-r'), ir = i.getBoundingClientRect(), rr = row.getBoundingClientRect();
+      return {name: nm.textContent, rng: rg.textContent, rowTitle: row.title, nameOverflow: getComputedStyle(nm).textOverflow,
+        value: i.value, aria: i.getAttribute('aria-label'), dirty: i.classList.contains('dirty'), error: i.classList.contains('error'),
+        disabled: i.disabled, type: i.type, inputmode: i.getAttribute('inputmode'), autocomplete: i.getAttribute('autocomplete'),
+        bottom: getComputedStyle(i).borderBottomWidth, W: ir.width, H: rr.height}; }),
+    buttons: [...m.querySelectorAll('button')].map((b) => ({text: b.textContent, disabled: b.disabled, H: b.getBoundingClientRect().height})),
+    focusIn: m.contains(a), focusText: a ? a.tagName + ':' + (a.getAttribute('aria-label') || a.textContent) : '',
+    focusKey: a && a.matches && a.matches('button.fkey') ? a.dataset.port + ':' + a.dataset.kind : ''}; })()`
+
+// menuOf reads the parameter menu of a port (Exists is false until the page created it).
+func menuOf(t *testing.T, p *cdptest.Page, port int) menuInfo {
+	t.Helper()
+	var m menuInfo
+	if err := p.Eval(within(t, 10*time.Second), fmt.Sprintf(menuJS, port), &m); err != nil {
+		t.Fatalf("reading the menu of port %d: %v", port, err)
+	}
+	return m
+}
+
+// waitMenuOpen waits until the menu of port is shown.
+func waitMenuOpen(t *testing.T, p *cdptest.Page, port int) menuInfo {
+	t.Helper()
+	pred := fmt.Sprintf(`(() => { const m = document.getElementById('fmenu-p%d'); return !!m && !m.hidden; })()`, port)
+	if err := p.WaitFor(within(t, 5*time.Second), pred); err != nil {
+		t.Fatalf("the menu of port %d never opened (now %+v): %v", port, menuOf(t, p, port), err)
+	}
+	return menuOf(t, p, port)
+}
+
+// waitMenuClosed waits until the menu of port is hidden (or was never created).
+func waitMenuClosed(t *testing.T, p *cdptest.Page, port int) {
+	t.Helper()
+	pred := fmt.Sprintf(`(() => { const m = document.getElementById('fmenu-p%d'); return !m || m.hidden; })()`, port)
+	if err := p.WaitFor(within(t, 5*time.Second), pred); err != nil {
+		t.Fatalf("the menu of port %d never closed (now %+v): %v", port, menuOf(t, p, port), err)
+	}
+}
+
+// openMenus counts the menus shown on the page.
+func openMenus(t *testing.T, p *cdptest.Page) int {
+	t.Helper()
+	var n int
+	if err := p.Eval(within(t, 10*time.Second), `[...document.querySelectorAll('.fmenu')].filter((m) => !m.hidden).length`, &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// clickMenuButton clicks the softkey of port's menu whose text is text.
+func clickMenuButton(t *testing.T, p *cdptest.Page, port int, text string) {
+	t.Helper()
+	js := fmt.Sprintf(`(() => { const b = [...document.querySelectorAll('#fmenu-p%d button')].find((x) => x.textContent === %q);
+	  if (!b) { return false; } b.click(); return true; })()`, port, text)
+	var ok bool
+	if err := p.Eval(within(t, 10*time.Second), js, &ok); err != nil || !ok {
+		t.Fatalf("clicking %q in the menu of port %d: %v (found %v)", text, port, err, ok)
+	}
+}
+
+// paramSel is the CSS selector of one parameter input of a port's menu.
+func paramSel(port int, kind, param string) string {
+	return fmt.Sprintf(`#fmenu-p%d input[aria-label="%s of fault %s on port %d"]`, port, param, strings.ReplaceAll(kind, "_", " "), port)
+}
+
+// typeParam focuses the parameter input, selects its text and types text key by key.
+func typeParam(t *testing.T, p *cdptest.Page, sel, text string) {
+	t.Helper()
+	var ok bool
+	js := fmt.Sprintf(`(() => { const e = document.querySelector(%q); e.focus(); e.select(); return document.activeElement === e; })()`, sel)
+	if err := p.Eval(within(t, 10*time.Second), js, &ok); err != nil || !ok {
+		t.Fatalf("focusing %s: %v (focused %v)", sel, err, ok)
+	}
+	for _, r := range text {
+		pressKey(t, p, string(r))
+	}
+}
+
+// waitFocusOnKey waits until the focus is on the fault key of port and kind.
+func waitFocusOnKey(t *testing.T, p *cdptest.Page, port int, kind string) {
+	t.Helper()
+	pred := fmt.Sprintf(`document.activeElement === document.querySelector(%q)`, selectorOf(port, kind))
+	if err := p.WaitFor(within(t, 5*time.Second), pred); err != nil {
+		t.Fatalf("the focus never returned to key %s of port %d (menu %+v): %v", kind, port, menuOf(t, p, port), err)
+	}
+}
+
+// keyExpansion reads aria-expanded and aria-controls of a key ("" when absent).
+func keyExpansion(t *testing.T, p *cdptest.Page, port int, kind string) (expanded, controls string) {
+	t.Helper()
+	var out [2]string
+	js := fmt.Sprintf(`(() => { const k = document.querySelector(%q); return [k.getAttribute('aria-expanded') || '', k.getAttribute('aria-controls') || '']; })()`, selectorOf(port, kind))
+	if err := p.Eval(within(t, 10*time.Second), js, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out[0], out[1]
+}
+
+// setFaultWith sets kind on port in the bench with the given numeric params (the others take defaults).
+func setFaultWith(t *testing.T, b *bench, port int, kind string, params map[string]string) {
+	t.Helper()
+	req := control.FaultSetRequest{Port: port, Kind: kind}
+	if len(params) > 0 {
+		req.Params = map[string]json.RawMessage{}
+		for k, v := range params {
+			req.Params[k] = json.RawMessage(v)
+		}
+	}
+	if _, err := b.SetFault(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// litPage is a live page with the given faults already set (port, kind) and their keys lit.
+func litPage(t *testing.T, b *bench, base string, faults ...[2]string) *cdptest.Page {
+	t.Helper()
+	for _, f := range faults {
+		var port int
+		fmt.Sscan(f[0], &port)
+		setFaultWith(t, b, port, f[1], nil)
+	}
+	p := livePage(t, base)
+	for _, f := range faults {
+		var port int
+		fmt.Sscan(f[0], &port)
+		waitKeyPressed(t, p, port, f[1], "true")
+	}
+	return p
+}
+
+// TestFaultMenuClear (FAULT-10, D-17, the tracer): pressing a lit STUCK key opens its side menu (title,
+// `No parameters`, only CLEAR FAULT, focus on it, aria-expanded and aria-controls on the key); CLEAR FAULT
+// sends one fault.clear with the port and the kind, and the key darkens, the menu closes and the focus
+// returns to the key only from the server's clear event.
+func TestFaultMenuClear(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "stuck"})
+
+	if exp, ctl := keyExpansion(t, p, 1, "stuck"); exp != "false" || ctl != "fmenu-p1" {
+		t.Errorf("lit closed key: aria-expanded %q aria-controls %q, want false and fmenu-p1", exp, ctl)
+	}
+	if exp, ctl := keyExpansion(t, p, 1, "frozen"); exp != "" || ctl != "" {
+		t.Errorf("unlit key: aria-expanded %q aria-controls %q, want neither", exp, ctl)
+	}
+	clickFaultKey(t, p, 1, "stuck")
+	m := waitMenuOpen(t, p, 1)
+	if !m.Visible || m.Role != "group" || m.Label != "Parameters of fault stuck on port 1" || m.Title != "STUCK \u00b7 P1" {
+		t.Errorf("menu = %+v, want a visible group labelled for stuck on port 1 titled STUCK \u00b7 P1", m)
+	}
+	if m.None != "No parameters" || len(m.Rows) != 0 {
+		t.Errorf("menu body = %q with %d rows, want `No parameters` and no rows", m.None, len(m.Rows))
+	}
+	if len(m.Buttons) != 1 || m.Buttons[0].Text != "CLEAR FAULT" || m.Buttons[0].Disabled || m.Buttons[0].H < 44 {
+		t.Errorf("menu softkeys = %+v, want only an enabled CLEAR FAULT at least 44 px high", m.Buttons)
+	}
+	if !m.FocusIn || m.FocusText != "BUTTON:CLEAR FAULT" {
+		t.Errorf("focus = %q (in menu %v), want CLEAR FAULT", m.FocusText, m.FocusIn)
+	}
+	if exp, ctl := keyExpansion(t, p, 1, "stuck"); exp != "true" || ctl != "fmenu-p1" {
+		t.Errorf("open key: aria-expanded %q aria-controls %q, want true and fmenu-p1", exp, ctl)
+	}
+	if n := len(b.callsOf("ClearFault")) + len(b.callsOf("SetFault")); n != 1 {
+		t.Errorf("opening the menu sent a request (%d fault calls, want only the setup's one)", n)
+	}
+
+	clickMenuButton(t, p, 1, "CLEAR FAULT")
+	calls := b.waitCalls(t, "ClearFault", 1, 5*time.Second)
+	if len(calls) != 1 || calls[0].Args != `{"port":1,"kind":"stuck"}` {
+		t.Errorf("ClearFault calls = %+v, want exactly one with port 1 and kind stuck", calls)
+	}
+	waitKeyPressed(t, p, 1, "stuck", "false")
+	waitMenuClosed(t, p, 1)
+	waitFocusOnKey(t, p, 1, "stuck")
+	if exp, ctl := keyExpansion(t, p, 1, "stuck"); exp != "" || ctl != "" {
+		t.Errorf("cleared key: aria-expanded %q aria-controls %q, want neither", exp, ctl)
+	}
+	if msg := textOf(t, p, "#message"); msg != "" {
+		t.Errorf("message line = %q after a clear, want it empty", msg)
+	}
+	if errs := p.ConsoleErrors(); len(errs) != 0 {
+		t.Errorf("console errors: %v", errs)
+	}
+}
+
+// TestFaultMenuApply (D-03, D-17, A-MENU-TEXT): the DEGR menu shows one row per catalog param (the exact
+// name over its range, an input pre-filled with the server's value), typing marks an input dirty, APPLY
+// PARAMS sends one fault.set with every param as the text typed, the menu closes on success and a new
+// menu shows the server's value; Enter in an input applies too.
+func TestFaultMenuApply(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "degraded"})
+
+	clickFaultKey(t, p, 1, "degraded")
+	m := waitMenuOpen(t, p, 1)
+	if m.Title != "DEGR \u00b7 P1" || m.Label != "Parameters of fault degraded on port 1" || m.None != "" {
+		t.Errorf("menu = title %q label %q none %q, want DEGR \u00b7 P1, the degraded label and no `No parameters`", m.Title, m.Label, m.None)
+	}
+	if len(m.Rows) != 2 {
+		t.Fatalf("menu rows = %+v, want max_rpm and tau", m.Rows)
+	}
+	want := []struct{ name, rng, value string }{{"max_rpm", "0.1\u20131", "0.7"}, {"tau", "1\u201310", "2"}}
+	for i, w := range want {
+		r := m.Rows[i]
+		if r.Name != w.name || r.Range != w.rng || r.Value != w.value || r.Aria != w.name+" of fault degraded on port 1" ||
+			r.Type != "text" || r.Inputmode != "decimal" || r.Autocomplete != "off" || r.Dirty || r.Error || r.Disabled ||
+			r.W != 96 || r.H != 44 || r.RowTitle != w.name+" "+w.rng {
+			t.Errorf("row %d = %+v, want %+v pre-filled, clean, 96 x 44 with its title", i, r, w)
+		}
+	}
+	if len(m.Buttons) != 2 || m.Buttons[0].Text != "APPLY PARAMS" || m.Buttons[1].Text != "CLEAR FAULT" {
+		t.Errorf("softkeys = %+v, want APPLY PARAMS then CLEAR FAULT", m.Buttons)
+	}
+	if m.FocusText != "INPUT:max_rpm of fault degraded on port 1" {
+		t.Errorf("focus = %q, want the first input", m.FocusText)
+	}
+	if m.W != 256 || m.H > 172 {
+		t.Errorf("menu is %.0f x %.0f, want 256 wide and at most 172 high", m.W, m.H)
+	}
+	shoot(t, p, "fault-menu-degr")
+
+	typeParam(t, p, paramSel(1, "degraded", "max_rpm"), "0.5")
+	if r := menuOf(t, p, 1).Rows[0]; !r.Dirty || r.Value != "0.5" || r.Bottom != "2px" {
+		t.Errorf("edited row = %+v, want dirty, 0.5 and a 2 px bottom border", r)
+	}
+	before := len(b.callsOf("SetFault"))
+	clickMenuButton(t, p, 1, "APPLY PARAMS")
+	b.waitCalls(t, "SetFault", before+1, 5*time.Second)
+	calls := b.callsOf("SetFault")
+	if len(calls) != before+1 || calls[before].Args != `{"port":1,"kind":"degraded","params":{"max_rpm":"0.5","tau":"2"}}` {
+		t.Errorf("SetFault calls = %+v, want one more with both params as typed text", calls)
+	}
+	waitMenuClosed(t, p, 1)
+	waitFocusOnKey(t, p, 1, "degraded")
+	waitStore(t, p, "ports.0.faults.0.params.max_rpm", 0.5)
+	if k := faultKey(t, p, 1, "degraded"); k.Pressed != "true" {
+		t.Errorf("the key after an update is %+v, want it still lit", k)
+	}
+	clickFaultKey(t, p, 1, "degraded")
+	if r := waitMenuOpen(t, p, 1).Rows[0]; r.Value != "0.5" || r.Dirty {
+		t.Errorf("reopened row = %+v, want the server's 0.5, clean", r)
+	}
+
+	// Enter in an input applies the same way.
+	typeParam(t, p, paramSel(1, "degraded", "tau"), "3")
+	pressKey(t, p, "Enter")
+	b.waitCalls(t, "SetFault", before+2, 5*time.Second)
+	calls = b.callsOf("SetFault")
+	if got := calls[before+1].Args; got != `{"port":1,"kind":"degraded","params":{"max_rpm":"0.5","tau":"3"}}` {
+		t.Errorf("Enter sent %s, want both params with tau 3", got)
+	}
+	waitMenuClosed(t, p, 1)
+	if errs := p.ConsoleErrors(); len(errs) != 0 {
+		t.Errorf("console errors: %v", errs)
+	}
+}
+
+// TestFaultMenuRefused (D-17): a refused APPLY PARAMS shows the API's message verbatim, gives every sent
+// input a red outline until its own next edit, keeps the menu open with the user's text; a refused CLEAR
+// FAULT shows the message and keeps the menu open.
+func TestFaultMenuRefused(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "degraded"})
+
+	clickFaultKey(t, p, 1, "degraded")
+	waitMenuOpen(t, p, 1)
+	typeParam(t, p, paramSel(1, "degraded", "max_rpm"), "5")
+	const msg = "max_rpm=5 is outside 0.1..1"
+	b.FailNext("setfault", apperr.Failed("value_out_of_range", msg, map[string]any{"key": "max_rpm"}))
+	clickMenuButton(t, p, 1, "APPLY PARAMS")
+	waitText(t, p, "#message", msg, 5*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `[...document.querySelectorAll('#fmenu-p1 input')].every((i) => i.classList.contains('error'))`); err != nil {
+		t.Fatalf("the sent inputs never got the error class: %v", err)
+	}
+	m := menuOf(t, p, 1)
+	if m.Hidden || len(m.Rows) != 2 || m.Rows[0].Value != "5" || !m.Rows[0].Dirty {
+		t.Errorf("after a refusal the menu is %+v, want it open with the typed 5 kept and dirty", m)
+	}
+	for _, bt := range m.Buttons {
+		if bt.Disabled {
+			t.Errorf("softkey %q stayed disabled after the refusal", bt.Text)
+		}
+	}
+	var outline string
+	if err := p.Eval(within(t, 5*time.Second), fmt.Sprintf(`(() => { const cs = getComputedStyle(document.querySelector(%q)); return cs.outlineStyle + ' ' + cs.outlineWidth + ' ' + cs.outlineColor; })()`, paramSel(1, "degraded", "max_rpm")), &outline); err != nil {
+		t.Fatal(err)
+	}
+	if outline != "solid 2px rgb(255, 77, 77)" {
+		t.Errorf("error outline = %q, want solid 2px rgb(255, 77, 77)", outline)
+	}
+	if k := faultKey(t, p, 1, "degraded"); k.Pressed != "true" {
+		t.Errorf("the key after a refused apply is %+v, want it as the server reports (lit)", k)
+	}
+
+	// The red outline of an input ends at its own next edit, not the other's.
+	typeParam(t, p, paramSel(1, "degraded", "tau"), "3")
+	if m := menuOf(t, p, 1); m.Rows[1].Error || !m.Rows[0].Error {
+		t.Errorf("after editing tau: errors = %v, %v, want max_rpm outlined and tau clean", m.Rows[0].Error, m.Rows[1].Error)
+	}
+
+	// A refused clear shows the message and keeps the menu open.
+	const clearMsg = "port 1 cannot be cleared right now"
+	b.FailNext("clearfault", apperr.Failed("busy", clearMsg, nil))
+	clickMenuButton(t, p, 1, "CLEAR FAULT")
+	waitText(t, p, "#message", clearMsg, 5*time.Second)
+	b.waitCalls(t, "ClearFault", 1, 5*time.Second)
+	settle(t, 300*time.Millisecond)
+	m = menuOf(t, p, 1)
+	if m.Hidden || m.Rows[0].Value != "5" {
+		t.Errorf("after a refused clear the menu is %+v, want it open with the text kept", m)
+	}
+	for _, bt := range m.Buttons {
+		if bt.Disabled {
+			t.Errorf("softkey %q stayed disabled after the refused clear", bt.Text)
+		}
+	}
+	if k := faultKey(t, p, 1, "degraded"); k.Pressed != "true" {
+		t.Errorf("the key after a refused clear is %+v, want it still lit", k)
+	}
+}
+
+// TestFaultMenuDirtyProtected (D-17): an update event does not overwrite a dirty (or focused) input but
+// the clean input takes the server's value; Escape in a dirty input reverts it to the server's value,
+// Escape in a clean input closes the menu.
+func TestFaultMenuDirtyProtected(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "degraded"})
+
+	clickFaultKey(t, p, 1, "degraded")
+	waitMenuOpen(t, p, 1)
+	typeParam(t, p, paramSel(1, "degraded", "max_rpm"), "0.5")
+	setFaultWith(t, b, 1, "degraded", map[string]string{"max_rpm": "0.9", "tau": "5"})
+	waitStore(t, p, "ports.0.faults.0.params.tau", 5)
+	if err := p.WaitFor(within(t, 5*time.Second), fmt.Sprintf(`document.querySelector(%q).value === '5'`, paramSel(1, "degraded", "tau"))); err != nil {
+		t.Fatalf("the clean tau input never took the server's 5: %v", err)
+	}
+	settle(t, 300*time.Millisecond)
+	m := menuOf(t, p, 1)
+	if m.Rows[0].Value != "0.5" || !m.Rows[0].Dirty {
+		t.Errorf("dirty max_rpm = %+v after an update event, want the user's 0.5 kept", m.Rows[0])
+	}
+	if m.Rows[1].Value != "5" || m.Rows[1].Dirty {
+		t.Errorf("clean tau = %+v, want the server's 5", m.Rows[1])
+	}
+
+	pressKey(t, p, "Escape")
+	m = menuOf(t, p, 1)
+	if m.Hidden || m.Rows[0].Value != "0.9" || m.Rows[0].Dirty || m.Rows[0].Error {
+		t.Errorf("after Escape in a dirty input: %+v, want the menu open and max_rpm back to the server's 0.9, clean", m)
+	}
+
+	// A focused but unedited input is protected as well.
+	setFaultWith(t, b, 1, "degraded", map[string]string{"max_rpm": "0.8", "tau": "5"})
+	waitStore(t, p, "ports.0.faults.0.params.max_rpm", 0.8)
+	settle(t, 300*time.Millisecond)
+	if v := menuOf(t, p, 1).Rows[0].Value; v != "0.9" {
+		t.Errorf("focused clean max_rpm = %q, want 0.9 kept while it has the focus", v)
+	}
+
+	// Escape in a clean input closes the menu and the focus returns to the key.
+	pressKey(t, p, "Escape")
+	waitMenuClosed(t, p, 1)
+	waitFocusOnKey(t, p, 1, "degraded")
+}
+
+// TestFaultMenuCloseRules (D-17): one menu at a time; it closes on a pointerdown outside it and its key
+// (not on one inside), on pressing its key again, on opening another menu, on a clear event for its kind
+// and on the clear a fan swap sends.
+func TestFaultMenuCloseRules(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "stuck"}, [2]string{"2", "degraded"}, [2]string{"1", "tach_dead"})
+	ctx := within(t, 20*time.Second)
+	press := func(sel string) {
+		x, y, err := p.Center(ctx, sel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mouse(t, p, "mousePressed", x, y)
+		mouse(t, p, "mouseReleased", x, y)
+	}
+
+	// A pointerdown inside the menu keeps it; one outside it and its key closes it.
+	clickFaultKey(t, p, 1, "stuck")
+	waitMenuOpen(t, p, 1)
+	press("#fmenu-p1 .fmenu-none")
+	settle(t, 200*time.Millisecond)
+	if m := menuOf(t, p, 1); m.Hidden {
+		t.Errorf("a pointerdown inside the menu closed it")
+	}
+	mouse(t, p, "mousePressed", 2, 2)
+	mouse(t, p, "mouseReleased", 2, 2)
+	waitMenuClosed(t, p, 1)
+
+	// Pressing its key again closes it (the pointerdown on the key itself must not close and reopen it).
+	clickFaultKey(t, p, 1, "stuck")
+	waitMenuOpen(t, p, 1)
+	press(selectorOf(1, "stuck"))
+	waitMenuClosed(t, p, 1)
+	waitFocusOnKey(t, p, 1, "stuck")
+	if exp, _ := keyExpansion(t, p, 1, "stuck"); exp != "false" {
+		t.Errorf("closed key aria-expanded = %q, want false", exp)
+	}
+
+	// Opening another menu closes the first: one open page-wide, also for two keys of one port.
+	clickFaultKey(t, p, 1, "stuck")
+	waitMenuOpen(t, p, 1)
+	clickFaultKey(t, p, 2, "degraded")
+	waitMenuOpen(t, p, 2)
+	waitMenuClosed(t, p, 1)
+	if n := openMenus(t, p); n != 1 {
+		t.Errorf("%d menus are open, want 1", n)
+	}
+	clickFaultKey(t, p, 1, "tach_dead")
+	waitMenuOpen(t, p, 1)
+	waitMenuClosed(t, p, 2)
+	if m := menuOf(t, p, 1); m.Title != "DEAD \u00b7 P1" {
+		t.Errorf("menu of port 1 = %q, want the DEAD one", m.Title)
+	}
+	clickFaultKey(t, p, 1, "stuck")
+	if m := waitMenuOpen(t, p, 1); m.Title != "STUCK \u00b7 P1" {
+		t.Errorf("one port's second key left menu %q, want STUCK \u00b7 P1", m.Title)
+	}
+	if n := openMenus(t, p); n != 1 {
+		t.Errorf("%d menus are open after switching keys of one port, want 1", n)
+	}
+
+	// The server's clear event for the open kind closes the menu.
+	clickFaultKey(t, p, 2, "degraded")
+	waitMenuOpen(t, p, 2)
+	if _, err := b.ClearFault(context.Background(), control.FaultClearRequest{Port: intp(2), Kind: "degraded"}); err != nil {
+		t.Fatal(err)
+	}
+	waitKeyPressed(t, p, 2, "degraded", "false")
+	waitMenuClosed(t, p, 2)
+
+	// A fan swap sends a clear for the port's faults (reason fan_swap).
+	clickFaultKey(t, p, 1, "stuck")
+	waitMenuOpen(t, p, 1)
+	b.Emit(events.Event{K: "fault", Port: 1, ID: "stuck", Group: "mech", Action: "clear", Reason: "fan_swap"}, func(st *control.Status) {
+		keep := []control.Fault{}
+		for _, f := range st.Ports[0].Faults {
+			if f.Kind != "stuck" {
+				keep = append(keep, f)
+			}
+		}
+		st.Ports[0].Faults = keep
+	})
+	waitKeyPressed(t, p, 1, "stuck", "false")
+	waitMenuClosed(t, p, 1)
+
+	// Escape closes an open menu while the focus is on its key.
+	clickFaultKey(t, p, 1, "tach_dead")
+	waitMenuOpen(t, p, 1)
+	if err := p.Eval(within(t, 5*time.Second), fmt.Sprintf(`document.querySelector(%q).focus()`, selectorOf(1, "tach_dead")), nil); err != nil {
+		t.Fatal(err)
+	}
+	pressKey(t, p, "Escape")
+	waitMenuClosed(t, p, 1)
+	waitFocusOnKey(t, p, 1, "tach_dead")
+	if errs := p.ConsoleErrors(); len(errs) != 0 {
+		t.Errorf("console errors: %v", errs)
+	}
+}
+
+// TestFaultMenuPendingAndStale (D-17): while a request is in flight APPLY PARAMS, CLEAR FAULT and the
+// inputs are disabled (a second click sends nothing); a menu open when the link drops stays open with
+// every control disabled and works again after the reconnect.
+func TestFaultMenuPendingAndStale(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := litPage(t, b, base, [2]string{"1", "degraded"})
+	allDisabled := func(m menuInfo) bool {
+		for _, r := range m.Rows {
+			if !r.Disabled {
+				return false
+			}
+		}
+		for _, bt := range m.Buttons {
+			if !bt.Disabled {
+				return false
+			}
+		}
+		return len(m.Rows) == 2 && len(m.Buttons) == 2
+	}
+
+	clickFaultKey(t, p, 1, "degraded")
+	waitMenuOpen(t, p, 1)
+	typeParam(t, p, paramSel(1, "degraded", "max_rpm"), "0.4")
+	before := len(b.callsOf("SetFault"))
+	b.HoldFaults()
+	clickMenuButton(t, p, 1, "APPLY PARAMS")
+	b.waitCalls(t, "SetFault", before+1, 5*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `[...document.querySelectorAll('#fmenu-p1 input, #fmenu-p1 button')].every((e) => e.disabled)`); err != nil {
+		t.Fatalf("the controls were not disabled while the request was in flight (%+v): %v", menuOf(t, p, 1), err)
+	}
+	clickMenuButton(t, p, 1, "APPLY PARAMS")
+	clickMenuButton(t, p, 1, "CLEAR FAULT")
+	settle(t, 300*time.Millisecond)
+	if n := len(b.callsOf("SetFault")) - before; n != 1 || len(b.callsOf("ClearFault")) != 0 {
+		t.Errorf("second clicks while pending sent %d more SetFault and %d ClearFault, want none", n-1, len(b.callsOf("ClearFault")))
+	}
+	if m := menuOf(t, p, 1); !allDisabled(m) || m.Rows[0].Value != "0.4" {
+		t.Errorf("pending menu = %+v, want every control disabled and the typed text kept", m)
+	}
+	b.ReleaseFaults()
+	waitMenuClosed(t, p, 1)
+	waitStore(t, p, "ports.0.faults.0.params.max_rpm", 0.4)
+
+	// A clear in flight disables the same controls and ends with the menu closed.
+	clickFaultKey(t, p, 1, "degraded")
+	waitMenuOpen(t, p, 1)
+	b.HoldFaults()
+	clickMenuButton(t, p, 1, "CLEAR FAULT")
+	b.waitCalls(t, "ClearFault", 1, 5*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `[...document.querySelectorAll('#fmenu-p1 input, #fmenu-p1 button')].every((e) => e.disabled)`); err != nil {
+		t.Fatalf("the controls were not disabled while the clear was in flight (%+v): %v", menuOf(t, p, 1), err)
+	}
+	b.ReleaseFaults()
+	waitMenuClosed(t, p, 1)
+	waitKeyPressed(t, p, 1, "degraded", "false")
+
+	// Stale: the menu stays open with every control disabled; after the reconnect it is usable again.
+	setFaultWith(t, b, 1, "degraded", nil)
+	waitKeyPressed(t, p, 1, "degraded", "true")
+	clickFaultKey(t, p, 1, "degraded")
+	waitMenuOpen(t, p, 1)
+	b.HoldSnapshot()
+	b.DropStreams()
+	waitText(t, p, "#link", "DISCONNECTED, RETRYING", 5*time.Second)
+	b.waitCalls(t, "Watch", 2, 10*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `document.body.classList.contains('stale')`); err != nil {
+		t.Fatalf("the page never went stale: %v", err)
+	}
+	if m := menuOf(t, p, 1); m.Hidden || !allDisabled(m) {
+		t.Errorf("stale menu = %+v, want it open with every control disabled", m)
+	}
+	b.ReleaseSnapshot()
+	waitText(t, p, "#link", "LIVE", 10*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `[...document.querySelectorAll('#fmenu-p1 input, #fmenu-p1 button')].every((e) => !e.disabled)`); err != nil {
+		t.Fatalf("the controls stayed disabled after the reconnect (%+v): %v", menuOf(t, p, 1), err)
+	}
+	if m := menuOf(t, p, 1); m.Hidden {
+		t.Errorf("the menu closed over a reconnect that still reports the fault")
+	}
+}
+
+// threeParamCatalog is the shipped catalog whose DEGR row has four params, one with a long name.
+func threeParamCatalog() []control.FaultKindInfo {
+	kinds := control.NewFaultCatalog()
+	for i := range kinds {
+		if kinds[i].Kind == "degraded" {
+			kinds[i].Params = []control.FaultParamInfo{
+				{Name: "max_rpm", Default: 0.7, Min: 0.1, Max: 1},
+				{Name: "tau", Default: 2, Min: 1, Max: 10},
+				{Name: "ripple", Default: 0.1, Min: 0, Max: 0.5},
+				{Name: "a_rather_long_parameter_name", Default: 1, Min: 0.0001, Max: 123456.789},
+			}
+		}
+	}
+	return kinds
+}
+
+// degradedWithFour makes the bench report DEGR on port 1 with the four params of threeParamCatalog.
+func degradedWithFour(b *bench) {
+	b.SetCatalog(threeParamCatalog())
+	b.Mutate(func(st *control.Status) {
+		st.Ports[0].Faults = []control.Fault{{Kind: "degraded", Params: map[string]float64{
+			"max_rpm": 0.7, "tau": 2, "ripple": 0.1, "a_rather_long_parameter_name": 1,
+		}}}
+	})
+}
+
+// TestFaultMenuNarrowAndOverflow (UI-SPEC overflow backstop): a kind with more params than fit scrolls
+// inside a menu of at most 172 px that stays inside its panel and below the bank; at 390 px the menu is in
+// flow, full width, right under the bank; a 40-character typed value does not widen the 256 px menu.
+func TestFaultMenuNarrowAndOverflow(t *testing.T) {
+	b := newBench(t)
+	degradedWithFour(b)
+	base := newSite(t, b)
+
+	p := openSized(t, base, 1278, 1308, false)
+	waitText(t, p, "#link", "LIVE", 15*time.Second)
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	waitKeyPressed(t, p, 1, "degraded", "true")
+	clickFaultKey(t, p, 1, "degraded")
+	m := waitMenuOpen(t, p, 1)
+	if len(m.Rows) != 4 || m.H > 172 || m.W != 256 || !m.BodyScroll || m.Position != "absolute" {
+		t.Errorf("four-param menu = %d rows, %.0f x %.0f, scrolls %v, position %s; want 4 rows, 256 wide, at most 172 high, scrolling, absolute", len(m.Rows), m.W, m.H, m.BodyScroll, m.Position)
+	}
+	var geo struct{ PanelL, PanelR, PanelB, BankB, BankL, BankR, MenuT, MenuL, MenuR, MenuB float64 }
+	geoJS := `(() => { const panel = document.querySelector('#ports .port'), bank = panel.querySelector('.bank'), pr = panel.getBoundingClientRect(),
+	  br = bank.getBoundingClientRect(), mr = document.getElementById('fmenu-p1').getBoundingClientRect();
+	  return {PanelL: pr.left, PanelR: pr.right, PanelB: pr.bottom, BankB: br.bottom, BankL: br.left, BankR: br.right, MenuT: mr.top, MenuL: mr.left, MenuR: mr.right, MenuB: mr.bottom}; })()`
+	if err := p.Eval(within(t, 5*time.Second), geoJS, &geo); err != nil {
+		t.Fatal(err)
+	}
+	if geo.MenuT < geo.BankB || geo.MenuL < geo.PanelL || geo.MenuR > geo.PanelR+1 || geo.MenuB > geo.PanelB {
+		t.Errorf("menu %+v leaves its panel or covers the bank", geo)
+	}
+
+	// Long typed value: nothing widens the menu or the input.
+	long := strings.Repeat("1234567890", 4)
+	js := fmt.Sprintf(`(() => { const e = document.querySelector(%q); e.focus(); e.value = %q; e.dispatchEvent(new Event('input', {bubbles: true})); return true; })()`, paramSel(1, "degraded", "max_rpm"), long)
+	if err := p.Eval(within(t, 5*time.Second), js, nil); err != nil {
+		t.Fatal(err)
+	}
+	m = menuOf(t, p, 1)
+	if m.W != 256 || m.Rows[0].W != 96 || m.Rows[0].Value != long || !m.Rows[0].Dirty {
+		t.Errorf("after a 40 character value: menu %.0f wide, input %.0f wide, value %q, dirty %v; want 256, 96, the text kept, dirty", m.W, m.Rows[0].W, m.Rows[0].Value, m.Rows[0].Dirty)
+	}
+
+	// Narrow: in flow under the bank at the full width of the panel.
+	b2 := newBench(t)
+	degradedWithFour(b2)
+	base2 := newSite(t, b2)
+	q := openSized(t, base2, 390, 844, true)
+	waitText(t, q, "#link", "LIVE", 15*time.Second)
+	waitFaultBanks(t, q, len(control.NewFaultCatalog()))
+	waitKeyPressed(t, q, 1, "degraded", "true")
+	clickFaultKey(t, q, 1, "degraded")
+	nm := waitMenuOpen(t, q, 1)
+	shoot(t, q, "fault-menu-narrow")
+	var nar struct{ BankB, BankW, MenuT, MenuW, LoadsT, ScrollW, InnerW float64 }
+	narJS := `(() => { const panel = document.querySelector('#ports .port'), bank = panel.querySelector('.bank'), br = bank.getBoundingClientRect(),
+	  wr = panel.querySelector('.bankwrap').getBoundingClientRect(), mr = document.getElementById('fmenu-p1').getBoundingClientRect(),
+	  loads = panel.querySelector('.row.loads').getBoundingClientRect();
+	  return {BankB: br.bottom, BankW: wr.width, MenuT: mr.top, MenuW: mr.width, LoadsT: loads.top, ScrollW: document.documentElement.scrollWidth, InnerW: window.innerWidth}; })()`
+	if err := q.Eval(within(t, 5*time.Second), narJS, &nar); err != nil {
+		t.Fatal(err)
+	}
+	if nm.Position != "relative" || !near(nar.MenuW, nar.BankW, 1) || nar.MenuT < nar.BankB || nar.MenuT-nar.BankB > 8 || nar.LoadsT < nm.Y+nm.H {
+		t.Errorf("narrow menu = position %s, %+v: want in flow (relative, not absolute), as wide as the bank wrapper, within 8 px under the bank and above the loads row", nm.Position, nar)
+	}
+	if nar.ScrollW > nar.InnerW {
+		t.Errorf("the page scrolls sideways at 390 px with the menu open: %v > %v", nar.ScrollW, nar.InnerW)
+	}
+	if nm.H > 172 || !nm.BodyScroll {
+		t.Errorf("narrow four-param menu is %.0f high and scrolls %v, want at most 172 and scrolling", nm.H, nm.BodyScroll)
+	}
+}
+
+// TestFaultMenuLongText (UI-SPEC long-text, T-05-19): a long param name and range sit on one line each in
+// the 96 px name block with an ellipsis and the full text in the row's title; the menu title is
+// ellipsised; markup in catalog strings stays text.
+func TestFaultMenuLongText(t *testing.T) {
+	b := newBench(t)
+	degradedWithFour(b)
+	kinds := threeParamCatalog()
+	for i := range kinds {
+		if kinds[i].Kind == "degraded" {
+			kinds[i].Label = "<b>DX"
+		}
+	}
+	b.SetCatalog(kinds)
+	base := newSite(t, b)
+	p := livePage(t, base)
+	waitKeyPressed(t, p, 1, "degraded", "true")
+	clickFaultKey(t, p, 1, "degraded")
+	m := waitMenuOpen(t, p, 1)
+	if len(m.Rows) != 4 {
+		t.Fatalf("rows = %+v, want 4", m.Rows)
+	}
+	r := m.Rows[3]
+	if r.Name != "a_rather_long_parameter_name" || r.Range != "0.0001\u2013123456.789" || r.RowTitle != r.Name+" "+r.Range || r.NameOverflow != "ellipsis" {
+		t.Errorf("long row = %+v, want the full text in the title and an ellipsis on the name", r)
+	}
+	var flow struct{ Name, Range, TitleOver string }
+	js := `(() => { const row = [...document.querySelectorAll('#fmenu-p1 .fparam')][3], n = row.querySelector('.fparam-n'), g = row.querySelector('.fparam-r');
+	  const one = (e) => { const cs = getComputedStyle(e); return cs.whiteSpace + ' ' + cs.overflow + ' ' + cs.textOverflow + ' ' + (e.scrollWidth > e.clientWidth) + ' ' + e.clientWidth; };
+	  return {Name: one(n), Range: one(g), TitleOver: getComputedStyle(document.querySelector('#fmenu-p1 .fmenu-title')).whiteSpace}; })()`
+	if err := p.Eval(within(t, 5*time.Second), js, &flow); err != nil {
+		t.Fatal(err)
+	}
+	if flow.Name != "nowrap hidden ellipsis true 96" || flow.Range != "nowrap hidden ellipsis true 96" || flow.TitleOver != "nowrap" || m.TitleFlow != "ellipsis" {
+		t.Errorf("long text layout = %+v title overflow %q, want nowrap, hidden, ellipsis, clipped in 96 px", flow, m.TitleFlow)
+	}
+	if m.Title != "<b>DX \u00b7 P1" {
+		t.Errorf("menu title = %q, want the markup as text", m.Title)
+	}
+	var tags int
+	if err := p.Eval(within(t, 5*time.Second), `document.querySelectorAll('#fmenu-p1 b, #ports .fkey b').length`, &tags); err != nil || tags != 0 {
+		t.Errorf("markup in a label created %d elements (%v), want none", tags, err)
 	}
 }

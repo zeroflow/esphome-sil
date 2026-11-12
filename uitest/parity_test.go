@@ -27,9 +27,10 @@ import (
 // pageOps names the operations of control.Operations the page uses, by row name. The page watches
 // through its WebSocket, lists the fan library and sets values; plans that make the page do more
 // (press) append the rows they use and extend the session of TestParityRequests. The fault key bank
-// adds the catalog (`faults`, fetched with the fan list) and the press of an unlit key (`fault.set`). The history is
+// adds the catalog (`faults`, fetched with the fan list) and the press of an unlit key (`fault.set`); the
+// parameter menu of a lit key adds `fault.clear` (its APPLY PARAMS is a `fault.set` again). The history is
 // requested on every (re)connect, so the session sees it without a step of its own.
-var pageOps = []string{"watch.ws", "fans", "set", "history", "button.down", "button.up", "faults", "fault.set"}
+var pageOps = []string{"watch.ws", "fans", "set", "history", "button.down", "button.up", "faults", "fault.set", "fault.clear"}
 
 // TestParityRequests (UI-06 check a): every request the page makes, HTTP and WebSocket alike, is
 // same-origin and is either a file of the embedded page or a row of control.Operations that the
@@ -52,6 +53,13 @@ func TestParityRequests(t *testing.T) {
 	clickFaultKey(t, p, 1, "stuck")
 	b.waitCalls(t, "SetFault", 1, 5*time.Second)
 	waitKeyPressed(t, p, 1, "stuck", "true")
+	// The lit key opens its parameter menu (no request); CLEAR FAULT in it is one fault.clear.
+	clickFaultKey(t, p, 1, "stuck")
+	waitMenuOpen(t, p, 1)
+	clickMenuButton(t, p, 1, "CLEAR FAULT")
+	b.waitCalls(t, "ClearFault", 1, 5*time.Second)
+	waitKeyPressed(t, p, 1, "stuck", "false")
+	waitMenuClosed(t, p, 1)
 	// A hold on USR2: one down and one up.
 	ux, uy := capCentre(t, p, "usr2")
 	mouse(t, p, "mousePressed", ux, uy)
