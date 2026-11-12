@@ -1029,6 +1029,8 @@ func TestFaultHandlers(t *testing.T) {
 		{"params string", `{"port":1,"kind":"stuck","params":"x"}`},
 		{"empty body", ``},
 		{"not json", `stuck`},
+		{"trailing garbage", `{"port":1,"kind":"stuck"} x`},
+		{"two objects", `{"port":1,"kind":"stuck"}{"port":2,"kind":"stuck"}`},
 		{"over 64 KiB", `{"port":1,"kind":"stuck","params":{"x":"` + huge + `"}}`},
 	}
 	for _, c := range badSet {
@@ -1049,6 +1051,11 @@ func TestFaultHandlers(t *testing.T) {
 		{"string port", `{"port":"2"}`},
 		{"numeric kind", `{"port":2,"kind":5}`},
 		{"not json", `all`},
+		{"bare null", `null`},
+		{"null with trailing data", `null x`},
+		{"trailing garbage", `{"port":1} x`},
+		{"trailing closing brace", `{"port":1}}`},
+		{"two objects", `{"port":1}{"port":2}`},
 		{"over 64 KiB", `{"port":1,"kind":"` + huge + `"}`},
 	}
 	for _, c := range badClear {
@@ -1096,6 +1103,7 @@ func TestFaultHandlers(t *testing.T) {
 		{"port only", `{"port":2}`, intPtr(2), ""},
 		{"port and kind", `{"port":2,"kind":"stuck"}`, intPtr(2), "stuck"},
 		{"port zero", `{"port":0}`, intPtr(0), ""},
+		{"trailing whitespace", "{\"port\":2}\n \t", intPtr(2), ""},
 	} {
 		t.Run("clear "+c.name, func(t *testing.T) {
 			fc := &fakeControl{}

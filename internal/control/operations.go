@@ -292,13 +292,29 @@ func opFaultSet(c Control) http.HandlerFunc {
 			reply(w, nil, apperr.Failed("invalid_argument", "bad request body, want {\"port\": N, \"kind\": K, \"params\": {...}}: "+err.Error(), nil))
 			return
 		}
+		if err := endOfBody(dec); err != nil {
+			reply(w, nil, err)
+			return
+		}
 		res, err := c.SetFault(r.Context(), req)
 		reply(w, res.wire(), err)
 	}
 }
 
+// endOfBody is the check after a handler's one Decode: the body must hold that one JSON value and
+// nothing else, because Decode alone ignores whatever follows it. The caller replies with the error.
+func endOfBody(dec *json.Decoder) error {
+	if _, err := dec.Token(); err != io.EOF {
+		return apperr.Failed("invalid_argument", "bad request body: unexpected data after the JSON value", nil)
+	}
+	return nil
+}
+
 // opFaultClear reads the optional {"port": N, "kind": K} body like opSimRestart reads its own: 64 KiB
-// at most, unknown fields refused, an empty body allowed (it clears every port, D-04).
+// at most, unknown fields refused, an empty body allowed (it clears every port, D-04). Clear-all is
+// the only multi-port operation, so the explicit forms are strict: the object `{}` is clear-all too
+// (the CLI sends it, because it leaves port and kind out), but a bare `null` and anything after the
+// JSON value are refused.
 func opFaultClear(c Control) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req FaultClearRequest
@@ -308,12 +324,23 @@ func opFaultClear(c Control) http.HandlerFunc {
 			return
 		}
 		if len(bytes.TrimSpace(body)) > 0 {
+			// Decoding into a pointer tells a bare `null` (stays nil) from an object.
+			var obj *FaultClearRequest
 			dec := json.NewDecoder(bytes.NewReader(body))
 			dec.DisallowUnknownFields()
-			if err := dec.Decode(&req); err != nil {
+			if err := dec.Decode(&obj); err != nil {
 				reply(w, nil, apperr.Failed("invalid_argument", "bad request body, want {\"port\": N, \"kind\": K} or an empty body: "+err.Error(), nil))
 				return
 			}
+			if obj == nil {
+				reply(w, nil, apperr.Failed("invalid_argument", "bad request body, want {\"port\": N, \"kind\": K} or an empty body, not null", nil))
+				return
+			}
+			if err := endOfBody(dec); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			req = *obj
 		}
 		res, err := c.ClearFault(r.Context(), req)
 		reply(w, res.wire(), err)
