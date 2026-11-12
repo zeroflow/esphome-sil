@@ -1,10 +1,10 @@
 ---
 schema_version: 1
-open_count: 0
+open_count: 1
 waived_count: 0
 fixed_count: 2
-total_count: 2
-last_updated: 2026-11-09T14:52:32.656Z
+total_count: 3
+last_updated: 2026-11-12T14:27:07.012Z
 ---
 
 # Broken Windows Ledger
@@ -17,6 +17,7 @@ last_updated: 2026-11-09T14:52:32.656Z
 |----|-------|------|------|------|-------------|--------|--------|-------------|-------------|
 | 1 | 3 | stub | ui/web/index.html |  | readout value elements carry the placeholder -- and the #ports container is empty until 03-02 adds view.js (render and formatters) | fixed |  | 2026-11-09T13:00:55.904Z | 2026-11-09T13:09:04.669Z |
 | 2 | 3 | stub | ui/web/index.html |  | empty .scope well per port panel is a placeholder until 03-10 draws the uPlot scope in it | fixed |  | 2026-11-09T13:58:18.589Z | 2026-11-09T14:52:32.656Z |
+| 3 | 05 | stub | internal/model/faults.go |  | frozen, no_start, late_start, degraded, tach_dead, wrong_ppr, intermittent and unplugged can be set and listed but have no model effect until plan 05-02 | open |  | 2026-11-12T14:27:07.012Z |  |
 
 ````json
 [
@@ -45,6 +46,19 @@ last_updated: 2026-11-09T14:52:32.656Z
     "recorded_at": "2026-11-09T13:58:18.589Z",
     "resolved_at": "2026-11-09T14:52:32.656Z",
     "milestone": null
+  },
+  {
+    "id": 3,
+    "kind": "stub",
+    "phase": "05",
+    "file": "internal/model/faults.go",
+    "line": null,
+    "description": "frozen, no_start, late_start, degraded, tach_dead, wrong_ppr, intermittent and unplugged can be set and listed but have no model effect until plan 05-02",
+    "status": "open",
+    "reason": "",
+    "recorded_at": "2026-11-12T14:27:07.012Z",
+    "resolved_at": null,
+    "milestone": "v0.2.0"
   }
 ]
 ````
