@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 05
 current_phase_name: Fault Injection
 status: executing
-stopped_at: Completed 05-11-PLAN.md
-last_updated: "2026-11-12T15:35:10.389Z"
+stopped_at: Completed 05-06-PLAN.md
+last_updated: "2026-11-12T15:49:32.183Z"
 last_activity: 2026-11-12
 last_activity_desc: Phase 05 execution started
-state_head: d44de6e5587044b418bc353f702278bc2a175233
+state_head: ee2ac5b1c2dba0e4d02fa8d450a7c537a343e4fd
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 21
-  completed_plans: 19
+  completed_plans: 20
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 05 (Fault Injection) — EXECUTING
-Plan: 10 of 11
+Plan: 11 of 11
 Status: Ready to execute
 Last activity: 2026-11-12 — Phase 05 execution started
 
@@ -117,6 +117,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 05 P09 | 25min | 2 tasks | 8 files |
 | Phase 05 P10 | 7 min | 2 tasks | 2 files |
 | Phase 05 P11 | 55min | 2 tasks | 7 files |
+| Phase 05 P06 | 13 min | 1 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -250,6 +251,8 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-10: catalogFailed separates an unanswered catalog (empty 64 px bank) from a failed fetch (FAULT KEYS UNAVAILABLE)
 - [Phase 05]: 05-11: marks are read through a pruned, canonically ordered view (marksFor) so a reload's marks equal the live marks; labels are looked up in the catalog at read/draw time
 - [Phase 05]: 05-11: marks are hidden from each join start until the history reply (setMarksLoading) so reconnects obey the E3 loading truth
+- [Phase 05]: 05-06: menu scroll lives on an inner .fmenu-body so the title on the border line is not clipped; narrow menu is position relative (offsets reset), not static
+- [Phase 05]: 05-06: APPLY PARAMS sends each input as typed text (A-MENU-TEXT); the menu closes only on a successful reply or a server report that the kind is inactive
 
 ### Pending Todos
 
@@ -288,8 +291,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T15:35:10.341Z
-Stopped at: Completed 05-11-PLAN.md
+Last session: 2026-11-12T15:49:32.125Z
+Stopped at: Completed 05-06-PLAN.md
 Resume file: None
 
 ## Needs Human
