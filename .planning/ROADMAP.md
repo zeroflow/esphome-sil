@@ -101,7 +101,7 @@ Plans:
   4. Faults follow the fixed lifecycle: kept across `sil fw restart`, cleared by `sil sim restart` and `sil down`, and cleared with a `fault` event when that port's fan is swapped.
   5. On the web page the developer sets and clears faults per port through the same API the CLI uses, and each port's uPlot scope marks the intervals in which a fault was active on that port.
 
-**Plans**: 5/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
+**Plans**: 6/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
 
 Plans:
 **Wave 1**
@@ -114,7 +114,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 05-03-PLAN.md — Refused input and edge cases of the fault API: registered codes, param boundaries from the table, set/update/replace/no-op replies, clear forms, restart gap, shutdown, concurrency with Set/SimRestart, JSON bodies, CLI grammar and help
-- [ ] 05-05-PLAN.md — Page key bank (Tek front panel): catalog-built keys lit only from server state, unlit press sets with defaults, every key-state style, 1278x1308 and 2560x1305 layout baselines, parity
+- [x] 05-05-PLAN.md — Page key bank (Tek front panel): catalog-built keys lit only from server state, unlit press sets with defaults, every key-state style, 1278x1308 and 2560x1305 layout baselines, parity
 - [ ] 05-09-PLAN.md — Exact fault history: `faults`, `faults_at_start` and `faults_from` (the window start) in `sil history` for every window, fault events kept by time (300 s) with a base fold, `fault_history_full` safety valve
 
 **Wave 4** *(blocked on Wave 3 completion)*
@@ -190,7 +190,7 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
-| 5. Fault Injection | v0.2.0 | 5/11 | In Progress|  |
+| 5. Fault Injection | v0.2.0 | 6/11 | In Progress|  |
 | 6. fan-analyze Offline Core | v0.2.0 | 0/TBD | Not started | - |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
