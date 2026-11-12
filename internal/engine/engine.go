@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/bus"
 	"github.com/zeroflow/esphome-sil/internal/clock"
 	"github.com/zeroflow/esphome-sil/internal/events"
@@ -157,6 +158,13 @@ type Config struct {
 	// Seq returns the seq of the last event published by anyone; SnapshotSync stamps it on its
 	// snapshot. Nil means the last seq this engine emitted.
 	Seq func() uint64
+	// FaultRoom reports whether the event history can take n more fault events (the supervisor's
+	// events.Broker.FaultRoom). Nil means always, for tests and engines without a broker. It is the
+	// safety valve of the exact fault history (D-19): a fault set or update that would add events
+	// the history has no room for is refused with fault_history_full and applies nothing, so the
+	// history stays exact and bounded instead of dropping events. Clears (an explicit one, the
+	// fan_swap and engine_stopped ones) never ask.
+	FaultRoom func(n int) bool
 	// Seed keys the tach noise of every port's plant (model.NewPlant, in New and when an apply
 	// replaces a plant); the supervisor sets it from spec.json. A replug or an engine restart
 	// rebuilds the plant with the same seed, so the noise stream restarts at bucket 0: buckets are
@@ -251,6 +259,10 @@ type buttonReply struct {
 type ApplyResult struct {
 	// Faults has one entry per FaultOp whose port exists, in op order, read after the op was applied.
 	Faults []PortFaults
+
+	// err is the refusal of the whole Change (fault_history_full); Do returns it as its error and
+	// nothing of the Change was applied.
+	err error
 }
 
 // applyOp is one Apply request; the reply channel has capacity 1.
@@ -905,12 +917,12 @@ func (e *Engine) Do(ctx context.Context, c Change) (ApplyResult, error) {
 	}
 	select {
 	case res := <-op.reply:
-		return res, nil
+		return res.result()
 	case <-e.done:
 		// A reply that was sent before the engine stopped still counts.
 		select {
 		case res := <-op.reply:
-			return res, nil
+			return res.result()
 		default:
 			return ApplyResult{}, ErrStopped
 		}
@@ -919,10 +931,63 @@ func (e *Engine) Do(ctx context.Context, c Change) (ApplyResult, error) {
 	}
 }
 
+// result is the reply as Do returns it: the outcome, or the refusal of the Change.
+func (r ApplyResult) result() (ApplyResult, error) {
+	if r.err != nil {
+		return ApplyResult{}, r.err
+	}
+	return r, nil
+}
+
+// faultAdds counts the fault events the set and update operations of c would add on top of the
+// current fault sets, without changing anything: a replace adds two (its clear and its set), a set
+// that changes nothing none. Clears add no count: they never ask for room. A port whose fan c swaps
+// starts from a healthy plant, as handleApply will leave it.
+func (e *Engine) faultAdds(c Change) int {
+	sim := map[int]model.Faults{}
+	adds := 0
+	for _, fo := range c.Faults {
+		p := e.port(fo.Port)
+		if p == nil {
+			continue
+		}
+		cur, seen := sim[fo.Port]
+		if !seen {
+			if _, swapped := c.Fans[fo.Port]; !swapped {
+				cur = p.plant.Faults()
+			}
+		}
+		var changes []model.FaultChange
+		switch {
+		case !fo.Clear:
+			cur, changes = cur.Set(model.Fault{Kind: fo.Kind, Params: fo.Params})
+			adds += len(changes)
+		case fo.Kind == "":
+			cur, _ = cur.ClearAll()
+		default:
+			cur, _ = cur.Clear(fo.Kind)
+		}
+		sim[fo.Port] = cur
+	}
+	return adds
+}
+
 // handleApply applies one Change on the engine goroutine.
 func (e *Engine) handleApply(op applyOp) {
 	if now := e.cfg.Clock.Now(); now > e.simNow {
 		e.simNow = now
+	}
+	// The safety valve of the fault history (D-19): a Change that would add fault events the history
+	// has no room for is refused as a whole, before anything of it is applied or emitted, so the
+	// history stays exact by refusing new sets instead of dropping events. The engine is the only
+	// writer of fault events and handles one inbox event at a time, so the check is exact.
+	if e.cfg.FaultRoom != nil {
+		if n := e.faultAdds(op.change); n > 0 && !e.cfg.FaultRoom(n) {
+			op.reply <- ApplyResult{err: apperr.Failed("fault_history_full",
+				"the fault history holds the most fault events it keeps from the last 300 s of sim time; nothing was applied. Older events leave it as sim time passes; set the fault again then",
+				map[string]any{"max": events.FaultHistoryMax, "retention_s": events.FaultRetention.Seconds()})}
+			return
+		}
 	}
 	if v := op.change.Temperature; v != nil {
 		e.env.Temperature = *v

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/clock"
 	"github.com/zeroflow/esphome-sil/internal/events"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
@@ -440,4 +441,139 @@ func TestEngineFaultSnapshotsDoNotShare(t *testing.T) {
 		t.Errorf("final params %v, want %v", last, want)
 	}
 	efTimeNeverDecreases(t, h)
+}
+
+// efRoom is a switchable Config.FaultRoom that records every n it is asked for.
+type efRoom struct {
+	mu    sync.Mutex
+	room  bool
+	asked []int
+}
+
+func (r *efRoom) fn(n int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.asked = append(r.asked, n)
+	return r.room
+}
+
+func (r *efRoom) set(room bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.room = room
+}
+
+func (r *efRoom) askedSoFar() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.asked)
+}
+
+// efInstallRoom puts room in the engine's config. It is called before the first Do, so the engine
+// goroutine reads the field only after the channel send that carries the first change.
+func efInstallRoom(h *harness, r *efRoom) { h.eng.cfg.FaultRoom = r.fn }
+
+// efRefused runs Do for c and requires the fault_history_full refusal.
+func efRefused(t *testing.T, h *harness, c Change) {
+	t.Helper()
+	ctx, cancel := clock.WithTimeout(context.Background(), clock.NewReal(), guard)
+	defer cancel()
+	res, err := h.eng.Do(ctx, c)
+	if err == nil {
+		t.Fatalf("Do answered %+v, want fault_history_full", res)
+	}
+	ae := apperr.AsError(err)
+	if ae.Code != "fault_history_full" || ae.Exit != apperr.ExitFailed {
+		t.Fatalf("Do answered %v (code %q, exit %d), want fault_history_full with exit class 1", err, ae.Code, ae.Exit)
+	}
+	if ae.Detail["max"] != events.FaultHistoryMax || ae.Detail["retention_s"] != 300.0 {
+		t.Fatalf("detail %v, want max %d and retention_s 300", ae.Detail, events.FaultHistoryMax)
+	}
+	if len(res.Faults) != 0 {
+		t.Fatalf("a refused change returned results %+v", res)
+	}
+}
+
+// The safety valve of the fault history (D-19, A11): when the history has no room, a fault set or
+// update is refused with fault_history_full and nothing of it is applied or emitted; clears (explicit
+// and lifecycle) always pass.
+func TestEngineFaultHistoryFullRefusesSet(t *testing.T) {
+	h := newHarness(t)
+	room := &efRoom{room: true}
+	efInstallRoom(h, room)
+
+	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(1, model.FaultStuck)}})
+	if got := room.askedSoFar(); !slices.Equal(got, []int{1}) {
+		t.Fatalf("a set asked for room %v, want [1]", got)
+	}
+
+	room.set(false)
+	before := len(h.rec.all())
+	// A replace asks for two (its clear and its set) and is refused, with nothing applied.
+	efRefused(t, h, Change{Faults: []FaultOp{efSet(1, model.FaultFrozen)}})
+	if got := room.askedSoFar(); !slices.Equal(got, []int{1, 2}) {
+		t.Fatalf("a replace asked for room %v, want [1 2]", got)
+	}
+	efRefused(t, h, Change{Faults: []FaultOp{efSet(2, model.FaultDegraded)}})
+	// A change with several sets is refused as a whole, before any of it applies; temperature too.
+	temp := 33.0
+	efRefused(t, h, Change{Temperature: &temp, Faults: []FaultOp{efSet(2, model.FaultStuck), efSet(3, model.FaultDegraded)}})
+	if got := room.askedSoFar(); !slices.Equal(got, []int{1, 2, 1, 2}) {
+		t.Fatalf("asked %v, want [1 2 1 2]", got)
+	}
+	if after := len(h.rec.all()); after != before {
+		t.Fatalf("%d events after the refusals, %d before: a refused change must emit nothing", after, before)
+	}
+	snap := h.eng.Snapshot()
+	if f := snap.Ports[0].Faults; len(f) != 1 || f[0].Kind != model.FaultStuck {
+		t.Errorf("port 1 faults %v, want [stuck]", f)
+	}
+	if len(snap.Ports[1].Faults) != 0 || len(snap.Ports[2].Faults) != 0 {
+		t.Errorf("refused faults landed: %v %v", snap.Ports[1].Faults, snap.Ports[2].Faults)
+	}
+	if snap.Env.Temperature == temp {
+		t.Errorf("the temperature of a refused change was applied")
+	}
+
+	// An identical set has nothing to add: it succeeds, with no change, without asking.
+	asked := len(room.askedSoFar())
+	res := doChange(t, h.eng, Change{Faults: []FaultOp{efSet(1, model.FaultStuck)}})
+	if len(res.Faults) != 1 || len(res.Faults[0].Changed) != 0 || len(room.askedSoFar()) != asked {
+		t.Errorf("identical set: %+v, asked %v; want no change and no question", res.Faults, room.askedSoFar())
+	}
+
+	// An explicit clear passes without asking and is announced.
+	res = doChange(t, h.eng, Change{Faults: []FaultOp{{Port: 1, Kind: model.FaultStuck, Clear: true}}})
+	if len(res.Faults) != 1 || !slices.Equal(changeNames(res.Faults[0].Changed), []string{"stuck:clear"}) || len(room.askedSoFar()) != asked {
+		t.Errorf("clear: %+v, asked %v", res.Faults, room.askedSoFar())
+	}
+	if got := efFaultEvents(h, 1); !slices.Equal(got, []string{"stuck:set", "stuck:clear"}) {
+		t.Errorf("port 1 fault events %v", got)
+	}
+
+	// A fan swap and the engine's stop emit their clears with no room.
+	room.set(true)
+	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(2, model.FaultStuck), efSet(3, model.FaultDegraded)}})
+	room.set(false)
+	replug(t, h, 2, fanlib.DefaultFan)
+	if got := efFaultEvents(h, 2); !slices.Equal(got, []string{"stuck:set", "stuck:clear:fan_swap"}) {
+		t.Errorf("port 2 fault events %v, want the fan_swap clear", got)
+	}
+	h.cancel()
+	efWaitStopped(t, h)
+	if got := efFaultEvents(h, 3); !slices.Equal(got, []string{"degraded:set", "degraded:clear:engine_stopped"}) {
+		t.Errorf("port 3 fault events %v, want the engine_stopped clear", got)
+	}
+	efTimeNeverDecreases(t, h)
+}
+
+// Without a FaultRoom every set goes through (tests and engines without a broker).
+func TestEngineFaultNilRoomAlwaysAccepts(t *testing.T) {
+	h := newHarness(t)
+	for _, k := range []string{model.FaultStuck, model.FaultFrozen, model.FaultDegraded} {
+		res := doChange(t, h.eng, Change{Faults: []FaultOp{efSet(1, k)}})
+		if len(res.Faults) != 1 || len(res.Faults[0].Changed) == 0 {
+			t.Fatalf("set %s: %+v", k, res.Faults)
+		}
+	}
 }

@@ -16,6 +16,7 @@ var Registry = map[string]int{
 	"config_invalid":         ExitFailed,
 	"config_not_found":       ExitFailed,
 	"fan_toml_invalid":       ExitFailed,
+	"fault_history_full":     ExitFailed,
 	"firmware_crash_loop":    ExitFailed,
 	"firmware_not_connected": ExitFailed,
 	"firmware_not_running":   ExitFailed,

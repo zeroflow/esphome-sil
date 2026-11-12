@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -458,5 +459,58 @@ func TestFaultLifecycleHistoryClosesIntervals(t *testing.T) {
 func TestHistoryRetentionCoversTheAPI(t *testing.T) {
 	if events.FaultRetention < control.MaxHistoryWindow {
 		t.Fatalf("events.FaultRetention %v is below control.MaxHistoryWindow %v", events.FaultRetention, control.MaxHistoryWindow)
+	}
+}
+
+// lcInstallRoom restarts the engine of s with a FaultRoom that answers room.Load(), the way a later
+// engine of a SimRestart would take the config.
+func lcInstallRoom(t *testing.T, s *supervisor, room *atomic.Bool) {
+	t.Helper()
+	s.stopEngine(s.slot)
+	s.inMu.Lock()
+	s.engCfg.FaultRoom = func(int) bool { return room.Load() }
+	sl, err := s.startEngine()
+	if err != nil {
+		s.inMu.Unlock()
+		t.Fatal(err)
+	}
+	s.slot = sl
+	s.inMu.Unlock()
+	t.Cleanup(func() { s.stopEngine(sl) })
+}
+
+// A fault set is refused with fault_history_full (exit class 1) when the history has no room and the
+// fault list stays as it was; a clear still works (clears never ask for room).
+func TestFaultLifecycleHistoryFull(t *testing.T) {
+	s := watchSup(t)
+	var room atomic.Bool
+	room.Store(true)
+	lcInstallRoom(t, s, &room)
+
+	lcStuck(t, s)
+	room.Store(false)
+	_, err := s.SetFault(context.Background(), control.FaultSetRequest{Port: 1, Kind: "frozen"})
+	if err == nil {
+		t.Fatal("SetFault frozen succeeded with no room in the history")
+	}
+	ae := apperr.AsError(err)
+	if ae.Code != "fault_history_full" || ae.Exit != apperr.ExitFailed {
+		t.Fatalf("SetFault answered %v (code %q, exit %d), want fault_history_full with exit class 1", err, ae.Code, ae.Exit)
+	}
+	faults := lcFaultsOf(t, s)
+	if len(faults) != 1 || faults[0].Kind != "stuck" {
+		t.Fatalf("status faults %v after the refusal, want [stuck]", faults)
+	}
+
+	port := 1
+	res, err := s.ClearFault(context.Background(), control.FaultClearRequest{Port: &port, Kind: "stuck"})
+	if err != nil {
+		t.Fatalf("ClearFault with no room: %v", err)
+	}
+	if len(res.Ports) != 1 || len(res.Ports[0].Changed) != 1 || res.Ports[0].Changed[0] != (control.FaultChange{Kind: "stuck", Action: "clear"}) {
+		t.Fatalf("ClearFault reply %+v, want changed [stuck clear]", res)
+	}
+	if faults := lcFaultsOf(t, s); len(faults) != 0 {
+		t.Fatalf("status faults %v after the clear, want none", faults)
 	}
 }

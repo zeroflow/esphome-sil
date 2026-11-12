@@ -200,7 +200,7 @@ func Serve(ctx context.Context, name string) error {
 	broker := events.NewBroker()
 	s := &supervisor{
 		paths: p, id: id, spec: spec, clk: clk, log: log, broker: broker,
-		engCfg: engine.Config{Clock: clk, BusPath: p.BusSock(), Log: log, Emit: broker.Publish, Seq: broker.Seq},
+		engCfg: engine.Config{Clock: clk, BusPath: p.BusSock(), Log: log, Emit: broker.Publish, Seq: broker.Seq, FaultRoom: broker.FaultRoom},
 		inputs: engine.Env{Temperature: DefaultTemperature, Humidity: DefaultHumidity},
 		fans:   ports,
 
