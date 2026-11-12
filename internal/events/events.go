@@ -8,6 +8,7 @@ package events
 
 import (
 	"errors"
+	"sort"
 	"sync"
 	"time"
 )
@@ -31,6 +32,22 @@ const SampleKind = "sample"
 
 // HistoryCap is how many sample events the broker keeps: 5 minutes at 10 Hz.
 const HistoryCap = 3000
+
+// FaultEventKind is the kind of a fault event (it is also in Kinds).
+const FaultEventKind = "fault"
+
+// FaultRetention is how long the broker keeps fault events, in sim time before the newest sample:
+// at least the 5 minutes the sample ring holds at 10 Hz and the longest window the control API
+// serves (control.MaxHistoryWindow). Older fault events are not lost: they are folded into a base
+// that says which faults were active at the cutoff (see Broker.HistoryWithFaults).
+const FaultRetention = 300 * time.Second
+
+// FaultHistoryMax is the safety valve of the fault history: the most fault events the broker keeps
+// within FaultRetention, more than 100 per second of sim time for the whole retention. When the
+// retained events plus the ones a change would add exceed it, FaultRoom says no and the engine
+// refuses the fault set or update (fault_history_full) instead of dropping history. Clears never ask,
+// so the retained events stay within FaultHistoryMax plus the clears of the faults still active.
+const FaultHistoryMax = 1 << 15
 
 // Sample is one port's entry of a sample event. Duty and RPM are null (nil) while the firmware is
 // not on the sim-bus: a gap in the plot, never a made-up zero.
@@ -64,7 +81,10 @@ type Load struct {
 // or plug), Action set, update or clear, and V the params object of the fault ({} for a kind without
 // parameters; for a clear the params it had). Reason says why a change was not asked for by a client:
 // replaced (a fault of the same group took its place), fan_swap or engine_stopped (arrive with plan
-// 05-04).
+// 05-04). Fault events are retained by time, not by count: the broker keeps every one within
+// FaultRetention of sim time and folds older ones into a base, so a history served for any window
+// the API accepts is exact. That rests on fault events arriving with a t that never decreases with
+// seq (the engine emits them in order) and on the fold cutoff never decreasing.
 type Event struct {
 	T       int64    `json:"t"`
 	K       string   `json:"k"`
@@ -126,13 +146,31 @@ type Broker struct {
 	ring      [HistoryCap]Event
 	ringStart int
 	ringN     int
+
+	// faults holds the retained fault events in seq order, used as a queue: events are appended at
+	// the back and folded away from the front (faultHead), so memory follows the number of retained
+	// events. faultBase holds, per (port, kind), the latest set or update of a fault that was active
+	// when the events before the cutoff were folded (a clear deletes the entry). Events are folded
+	// only when their t is below min(oldest sample t, newest sample t - FaultRetention), never by
+	// count. faultMax is FaultHistoryMax (a field so a test can use a small cap). Filled in Publish
+	// under mu, in the same critical section that assigns seq, like the sample ring.
+	faults    []Event
+	faultHead int
+	faultBase map[faultKey]Event
+	faultMax  int
+}
+
+// faultKey identifies a fault of a port: one fault per kind can be active on a port.
+type faultKey struct {
+	port int
+	id   string
 }
 
 // NewBroker returns an empty broker whose subscribers buffer SubscriberBuffer events.
 func NewBroker() *Broker { return newBroker(SubscriberBuffer) }
 
 func newBroker(buf int) *Broker {
-	return &Broker{buf: buf, subs: map[*Sub]struct{}{}}
+	return &Broker{buf: buf, subs: map[*Sub]struct{}{}, faultBase: map[faultKey]Event{}, faultMax: FaultHistoryMax}
 }
 
 // Sub is one subscription. Read events from C; call Close when done.
@@ -160,8 +198,12 @@ func (b *Broker) Publish(ev Event) uint64 {
 	}
 	b.seq++
 	ev.Seq = b.seq
-	if ev.K == SampleKind {
+	switch ev.K {
+	case SampleKind:
 		b.record(ev)
+		b.evictFaults()
+	case FaultEventKind:
+		b.recordFault(ev)
 	}
 	for s := range b.subs {
 		s.offer(ev)
@@ -181,26 +223,117 @@ func (b *Broker) record(ev Event) {
 	b.ringStart = (b.ringStart + 1) % HistoryCap
 }
 
+// recordFault appends the fault event ev to the retained events and folds the ones that left the
+// retention. The broker's lock is held.
+func (b *Broker) recordFault(ev Event) {
+	b.faults = append(b.faults, ev)
+	b.evictFaults()
+}
+
+// evictFaults folds the front fault events whose t is below the cutoff, min(oldest sample t, newest
+// sample t - FaultRetention), into faultBase. It never folds or drops by count, and does nothing
+// while there is no sample (the cutoff needs one). The cutoff never decreases, and fault events
+// arrive with a t that never decreases with seq, so the folded events are exactly the ones before
+// the cutoff. The broker's lock is held.
+func (b *Broker) evictFaults() {
+	if b.ringN == 0 {
+		return
+	}
+	cutoff := b.ring[b.ringStart].T
+	if c := b.ring[(b.ringStart+b.ringN-1)%HistoryCap].T - FaultRetention.Microseconds(); c < cutoff {
+		cutoff = c
+	}
+	for b.faultHead < len(b.faults) && b.faults[b.faultHead].T < cutoff {
+		foldFault(b.faultBase, b.faults[b.faultHead])
+		b.faults[b.faultHead] = Event{} // release the params map
+		b.faultHead++
+	}
+	if b.faultHead > 0 && b.faultHead >= len(b.faults)/2 {
+		n := copy(b.faults, b.faults[b.faultHead:])
+		clear(b.faults[n:])
+		b.faults = b.faults[:n]
+		b.faultHead = 0
+	}
+}
+
+// foldFault applies one fault event to a set of active faults: a set or update stores it under its
+// (port, kind), a clear deletes the entry.
+func foldFault(m map[faultKey]Event, ev Event) {
+	k := faultKey{ev.Port, ev.ID}
+	if ev.Action == "clear" {
+		delete(m, k)
+		return
+	}
+	m[k] = ev
+}
+
+// FaultRoom reports whether the retained fault events can take n more: it is the valve the engine
+// asks before a fault set or update (a change that adds n events). Clears never ask, so the retained
+// events stay within FaultHistoryMax plus the clears of the faults still active.
+func (b *Broker) FaultRoom(n int) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.faults)-b.faultHead+n <= b.faultMax
+}
+
 // History returns the sample events of the ring whose t is within window of the newest one, oldest
 // first (seq order), together with the broker seq they are consistent with: every sample up to
 // that seq is in the result or older than the window. A window of 0 or less returns the whole
 // ring. The result is a copy and never nil.
 func (b *Broker) History(window time.Duration) (seq uint64, samples []Event) {
+	seq, samples, _, _, _ = b.HistoryWithFaults(window)
+	return seq, samples
+}
+
+// HistoryWithFaults is History plus the fault history of the same window, all consistent with the
+// returned seq (D-19): faults holds every fault event with t at or after from, in seq order;
+// atStart holds, for each fault active at from, its latest set or update event, sorted by seq; from
+// is the window start in microseconds of sim time, the newest sample's t minus window (the oldest
+// sample's t for a window of 0 or less, 0 while there is no sample). A window above FaultRetention
+// is served as FaultRetention, for the samples and the faults alike.
+//
+// Both lists are exact for every window start this method can produce: only events before the fold
+// cutoff were folded away, and the cutoff never exceeds a window start. The slices are copies and
+// never nil.
+func (b *Broker) HistoryWithFaults(window time.Duration) (seq uint64, samples, faults, atStart []Event, from int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	samples = []Event{}
+	if window > FaultRetention {
+		window = FaultRetention
+	}
+	samples, faults, atStart = []Event{}, []Event{}, []Event{}
 	if b.ringN == 0 {
-		return b.seq, samples
+		return b.seq, samples, faults, atStart, 0
 	}
 	newest := b.ring[(b.ringStart+b.ringN-1)%HistoryCap].T
+	if window > 0 {
+		from = newest - window.Microseconds()
+	} else {
+		from = b.ring[b.ringStart].T
+	}
 	for i := 0; i < b.ringN; i++ {
 		ev := b.ring[(b.ringStart+i)%HistoryCap]
-		if window > 0 && ev.T < newest-window.Microseconds() {
+		if window > 0 && ev.T < from {
 			continue
 		}
 		samples = append(samples, ev)
 	}
-	return b.seq, samples
+	active := make(map[faultKey]Event, len(b.faultBase))
+	for k, ev := range b.faultBase {
+		active[k] = ev
+	}
+	for _, ev := range b.faults[b.faultHead:] {
+		if ev.T >= from {
+			faults = append(faults, ev)
+			continue
+		}
+		foldFault(active, ev)
+	}
+	for _, ev := range active {
+		atStart = append(atStart, ev)
+	}
+	sort.Slice(atStart, func(i, j int) bool { return atStart[i].Seq < atStart[j].Seq })
+	return b.seq, samples, faults, atStart, from
 }
 
 // offer queues ev for s. The broker's lock is held. A subscription without kinds gets every kind

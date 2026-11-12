@@ -11,6 +11,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/clock"
 	"github.com/zeroflow/esphome-sil/internal/control"
 	"github.com/zeroflow/esphome-sil/internal/engine"
+	"github.com/zeroflow/esphome-sil/internal/events"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
@@ -316,5 +317,146 @@ func TestFaultLifecycleDownClears(t *testing.T) {
 	}
 	if err := <-w.done; err != nil {
 		t.Fatalf("Watch returned %v after the stop, want nil", err)
+	}
+}
+
+// lcHistory reads the history of window seconds and requires non-nil lists.
+func lcHistory(t *testing.T, s *supervisor, window float64) control.HistoryResult {
+	t.Helper()
+	res, err := s.History(context.Background(), control.HistoryRequest{WindowS: window})
+	if err != nil {
+		t.Fatalf("history %v s: %v", window, err)
+	}
+	if res.Samples == nil || res.Faults == nil || res.FaultsAtStart == nil {
+		t.Fatalf("history lists must never be nil: %+v", res)
+	}
+	return res
+}
+
+// lcEventIDs is "port/kind/action[/reason]" of each fault event.
+func lcEventIDs(evs []events.Event) []string {
+	out := []string{}
+	for _, ev := range evs {
+		id := fmt.Sprintf("%d/%s/%s", ev.Port, ev.ID, ev.Action)
+		if ev.Reason != "" {
+			id += "/" + ev.Reason
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+func lcSameList(got []string, want ...string) bool {
+	if len(want) == 0 {
+		return len(got) == 0
+	}
+	if len(got) != len(want) {
+		return false
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// The thinnest path of D-19: SetFault -> engine -> broker -> History -> JSON. After a stuck on port
+// 1 and 70 s of sim time, the 60 s window has the set at its start (faults_at_start) and the 300 s
+// window has it as an event; faults_from is the window start of each.
+func TestFaultLifecycleHistoryResult(t *testing.T) {
+	s := watchSup(t)
+	lcStuck(t, s)
+	for i := 0; i < 70; i++ {
+		advanceSim(t, s, time.Second)
+	}
+
+	r60 := lcHistory(t, s, 60)
+	if r60.T == 0 || len(r60.Samples) == 0 {
+		t.Fatalf("history has no samples: %+v", r60)
+	}
+	if got := lcEventIDs(r60.Faults); !lcSameList(got) {
+		t.Errorf("window 60: faults %v, want none (the set is before the window)", got)
+	}
+	if got := lcEventIDs(r60.FaultsAtStart); !lcSameList(got, "1/stuck/set") {
+		t.Errorf("window 60: faults_at_start %v, want the stuck set", got)
+	}
+	if want := r60.T - 60*1_000_000; r60.FaultsFrom != want {
+		t.Errorf("window 60: faults_from %d, want the newest sample t minus 60 s = %d", r60.FaultsFrom, want)
+	}
+
+	r300 := lcHistory(t, s, 300)
+	if got := lcEventIDs(r300.Faults); !lcSameList(got, "1/stuck/set") {
+		t.Errorf("window 300: faults %v, want the stuck set", got)
+	}
+	if got := lcEventIDs(r300.FaultsAtStart); !lcSameList(got) {
+		t.Errorf("window 300: faults_at_start %v, want none", got)
+	}
+	if want := r300.T - 300*1_000_000; r300.FaultsFrom != want {
+		t.Errorf("window 300: faults_from %d, want %d", r300.FaultsFrom, want)
+	}
+	if r300.Seq < r300.Faults[0].Seq {
+		t.Errorf("history seq %d is below the seq %d of an event in it", r300.Seq, r300.Faults[0].Seq)
+	}
+
+	raw, err := json.Marshal(r300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string]any
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if fs, ok := back["faults"].([]any); !ok || len(fs) != 1 {
+		t.Errorf("json faults = %#v, want an array of one event", back["faults"])
+	}
+	if fs, ok := back["faults_at_start"].([]any); !ok || len(fs) != 0 {
+		t.Errorf("json faults_at_start = %#v, want []", back["faults_at_start"])
+	}
+	if _, ok := back["faults_from"].(float64); !ok {
+		t.Errorf("json faults_from = %#v, want a number", back["faults_from"])
+	}
+}
+
+// A simulator restart's engine_stopped clears are in the history: a reloaded page draws the interval
+// closed and nothing open after it (FAULT-09 with D-19).
+func TestFaultLifecycleHistoryClosesIntervals(t *testing.T) {
+	s := watchSup(t)
+	lcStuck(t, s)
+	advanceSim(t, s, time.Second)
+	w := startWatch(t, s, "fault", "sim")
+	w.next(t) // snapshot
+	errc := lcRestart(t, s, 2, nil)
+	if clr := w.next(t); clr["k"] != "fault" || clr["action"] != "clear" || clr["reason"] != "engine_stopped" {
+		t.Fatalf("line %v, want the stuck clear with reason engine_stopped", clr)
+	}
+	s.clk.(*clock.Manual).BlockUntil(1)
+	s.clk.(*clock.Manual).Advance(2 * time.Second)
+	if next := w.next(t); next["k"] != "sim" || next["v"] != "restarted" {
+		t.Fatalf("line %v, want sim restarted", next)
+	}
+	select {
+	case err := <-errc:
+		if apperr.AsError(err).Code != "firmware_not_running" {
+			t.Fatalf("SimRestart returned %v, want firmware_not_running", err)
+		}
+	case <-realClock.NewTimer(5 * time.Second).C():
+		t.Fatal("SimRestart did not return")
+	}
+
+	res := lcHistory(t, s, 300)
+	if got := lcEventIDs(res.Faults); !lcSameList(got, "1/stuck/set", "1/stuck/clear/engine_stopped") {
+		t.Fatalf("faults %v, want the set and its engine_stopped clear", got)
+	}
+	if got := lcEventIDs(res.FaultsAtStart); !lcSameList(got) {
+		t.Fatalf("faults_at_start %v, want none", got)
+	}
+}
+
+// The broker keeps fault events at least as long as the longest window the API serves, or a reload
+// could miss marks the live page drew.
+func TestHistoryRetentionCoversTheAPI(t *testing.T) {
+	if events.FaultRetention < control.MaxHistoryWindow {
+		t.Fatalf("events.FaultRetention %v is below control.MaxHistoryWindow %v", events.FaultRetention, control.MaxHistoryWindow)
 	}
 }
