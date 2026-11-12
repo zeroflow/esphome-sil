@@ -255,6 +255,49 @@ func NewFaults(fs model.Faults) []Fault {
 	return out
 }
 
+// faultsWire returns fs with a nil list or a nil Params map made empty: the contract of the fault
+// replies is a list or an object, never null, whatever the Control returns. The input is not changed.
+func faultsWire(fs []Fault) []Fault {
+	out := make([]Fault, len(fs))
+	copy(out, fs)
+	for i := range out {
+		if out[i].Params == nil {
+			out[i].Params = map[string]float64{}
+		}
+	}
+	return out
+}
+
+// wire returns the result with every list the contract promises made non-nil.
+func (r FaultResult) wire() FaultResult {
+	ports := make([]PortFaults, 0, len(r.Ports))
+	for _, p := range r.Ports {
+		p.Faults = faultsWire(p.Faults)
+		if p.Changed == nil {
+			p.Changed = []FaultChange{}
+		}
+		ports = append(ports, p)
+	}
+	return FaultResult{Ports: ports}
+}
+
+// wire returns the result with every list the contract promises made non-nil.
+func (r FaultsResult) wire() FaultsResult {
+	kinds := make([]FaultKindInfo, 0, len(r.Kinds))
+	for _, k := range r.Kinds {
+		if k.Params == nil {
+			k.Params = []FaultParamInfo{}
+		}
+		kinds = append(kinds, k)
+	}
+	ports := make([]PortFaultList, 0, len(r.Ports))
+	for _, p := range r.Ports {
+		p.Faults = faultsWire(p.Faults)
+		ports = append(ports, p)
+	}
+	return FaultsResult{Kinds: kinds, Ports: ports}
+}
+
 // DownResult is the outcome of stopping an instance.
 type DownResult struct {
 	Instance string `json:"instance"`

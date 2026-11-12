@@ -293,7 +293,7 @@ func opFaultSet(c Control) http.HandlerFunc {
 			return
 		}
 		res, err := c.SetFault(r.Context(), req)
-		reply(w, res, err)
+		reply(w, res.wire(), err)
 	}
 }
 
@@ -316,14 +316,14 @@ func opFaultClear(c Control) http.HandlerFunc {
 			}
 		}
 		res, err := c.ClearFault(r.Context(), req)
-		reply(w, res, err)
+		reply(w, res.wire(), err)
 	}
 }
 
 func opFaults(c Control) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		res, err := c.Faults(r.Context())
-		reply(w, res, err)
+		reply(w, res.wire(), err)
 	}
 }
 

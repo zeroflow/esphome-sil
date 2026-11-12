@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -28,6 +29,29 @@ type fakeControl struct {
 	edgeID   string
 	downReqs []DownRequest // the DownRequest of each SetButton call
 	pressErr error
+
+	// The fault operations record their requests and answer faultRes / faultsRes (faultErr when set).
+	faultSets   []FaultSetRequest
+	faultClears []FaultClearRequest
+	faultReads  int
+	faultRes    FaultResult
+	faultsRes   FaultsResult
+	faultErr    error
+}
+
+func (f *fakeControl) SetFault(_ context.Context, r FaultSetRequest) (FaultResult, error) {
+	f.faultSets = append(f.faultSets, r)
+	return f.faultRes, f.faultErr
+}
+
+func (f *fakeControl) ClearFault(_ context.Context, r FaultClearRequest) (FaultResult, error) {
+	f.faultClears = append(f.faultClears, r)
+	return f.faultRes, f.faultErr
+}
+
+func (f *fakeControl) Faults(context.Context) (FaultsResult, error) {
+	f.faultReads++
+	return f.faultsRes, f.faultErr
 }
 
 func (f *fakeControl) Status(context.Context) (Status, error) { return Status{Phase: PhaseReady}, nil }
@@ -969,5 +993,285 @@ func TestNewFaultCatalog(t *testing.T) {
 	raw, err := json.Marshal(FaultsResult{Kinds: cat, Ports: []PortFaultList{{Port: 1, Faults: []Fault{}}}})
 	if err != nil || strings.Contains(string(raw), "null") {
 		t.Errorf("catalog JSON has a null: %s (%v)", raw, err)
+	}
+}
+
+func get(h http.Handler, path string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	return rec
+}
+
+// oneJSONValue fails unless body is exactly one JSON value.
+func oneJSONValue(t *testing.T, body []byte) {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("body %q is not a JSON value: %v", body, err)
+	}
+	if dec.More() {
+		t.Fatalf("body %q holds more than one JSON value", body)
+	}
+}
+
+// T-05-08: a malformed fault body is refused with invalid_argument before it reaches the Control; the
+// params travel unparsed; an empty clear body is the clear-every-port request; a reply never carries
+// null where the contract says a list.
+func TestFaultHandlers(t *testing.T) {
+	huge := strings.Repeat("a", 70000)
+	badSet := []struct{ name, body string }{
+		{"unknown top-level field", `{"port":1,"kind":"stuck","speed":3}`},
+		{"string port", `{"port":"1","kind":"stuck"}`},
+		{"fractional port", `{"port":1.5,"kind":"stuck"}`},
+		{"numeric kind", `{"port":1,"kind":5}`},
+		{"params array", `{"port":1,"kind":"stuck","params":[1]}`},
+		{"params string", `{"port":1,"kind":"stuck","params":"x"}`},
+		{"empty body", ``},
+		{"not json", `stuck`},
+		{"over 64 KiB", `{"port":1,"kind":"stuck","params":{"x":"` + huge + `"}}`},
+	}
+	for _, c := range badSet {
+		t.Run("set "+c.name, func(t *testing.T) {
+			fc := &fakeControl{}
+			rec := post(NewHandler(fc), "/api/v1/faults/set", c.body)
+			var eb struct{ Error *apperr.Error }
+			if rec.Code != 400 || json.Unmarshal(rec.Body.Bytes(), &eb) != nil || eb.Error == nil || eb.Error.Code != "invalid_argument" {
+				t.Fatalf("status %d body %s, want 400 invalid_argument", rec.Code, rec.Body)
+			}
+			if len(fc.faultSets) != 0 {
+				t.Fatalf("a malformed body reached the Control: %+v", fc.faultSets)
+			}
+		})
+	}
+	badClear := []struct{ name, body string }{
+		{"unknown field", `{"port":1,"kinds":"stuck"}`},
+		{"string port", `{"port":"2"}`},
+		{"numeric kind", `{"port":2,"kind":5}`},
+		{"not json", `all`},
+		{"over 64 KiB", `{"port":1,"kind":"` + huge + `"}`},
+	}
+	for _, c := range badClear {
+		t.Run("clear "+c.name, func(t *testing.T) {
+			fc := &fakeControl{}
+			rec := post(NewHandler(fc), "/api/v1/faults/clear", c.body)
+			var eb struct{ Error *apperr.Error }
+			if rec.Code != 400 || json.Unmarshal(rec.Body.Bytes(), &eb) != nil || eb.Error == nil || eb.Error.Code != "invalid_argument" {
+				t.Fatalf("status %d body %s, want 400 invalid_argument", rec.Code, rec.Body)
+			}
+			if len(fc.faultClears) != 0 {
+				t.Fatalf("a malformed body reached the Control: %+v", fc.faultClears)
+			}
+		})
+	}
+
+	t.Run("set params travel unparsed", func(t *testing.T) {
+		fc := &fakeControl{}
+		rec := post(NewHandler(fc), "/api/v1/faults/set", `{"port":1,"kind":"stuck","params":{"x":"1","y":0.5}}`)
+		if rec.Code != 200 || len(fc.faultSets) != 1 {
+			t.Fatalf("status %d body %s", rec.Code, rec.Body)
+		}
+		got := fc.faultSets[0]
+		if got.Port != 1 || got.Kind != "stuck" || string(got.Params["x"]) != `"1"` || string(got.Params["y"]) != `0.5` || len(got.Params) != 2 {
+			t.Errorf("forwarded %+v, want the params as typed", got)
+		}
+		oneJSONValue(t, rec.Body.Bytes())
+	})
+	t.Run("set without params", func(t *testing.T) {
+		fc := &fakeControl{}
+		if rec := post(NewHandler(fc), "/api/v1/faults/set", `{"port":3,"kind":"degraded"}`); rec.Code != 200 || len(fc.faultSets) != 1 || len(fc.faultSets[0].Params) != 0 {
+			t.Fatalf("status %d forwarded %+v", rec.Code, fc.faultSets)
+		}
+	})
+
+	for _, c := range []struct {
+		name, body string
+		port       *int
+		kind       string
+	}{
+		{"empty body", ``, nil, ""},
+		{"blank body", " \n", nil, ""},
+		{"empty object", `{}`, nil, ""},
+		{"null port", `{"port":null}`, nil, ""},
+		{"port only", `{"port":2}`, intPtr(2), ""},
+		{"port and kind", `{"port":2,"kind":"stuck"}`, intPtr(2), "stuck"},
+		{"port zero", `{"port":0}`, intPtr(0), ""},
+	} {
+		t.Run("clear "+c.name, func(t *testing.T) {
+			fc := &fakeControl{}
+			rec := post(NewHandler(fc), "/api/v1/faults/clear", c.body)
+			if rec.Code != 200 || len(fc.faultClears) != 1 {
+				t.Fatalf("status %d body %s", rec.Code, rec.Body)
+			}
+			got := fc.faultClears[0]
+			if (got.Port == nil) != (c.port == nil) || (c.port != nil && *got.Port != *c.port) || got.Kind != c.kind {
+				t.Errorf("forwarded port %v kind %q, want port %v kind %q", got.Port, got.Kind, c.port, c.kind)
+			}
+			oneJSONValue(t, rec.Body.Bytes())
+		})
+	}
+
+	t.Run("faults read", func(t *testing.T) {
+		fc := &fakeControl{}
+		rec := get(NewHandler(fc), "/api/v1/faults")
+		if rec.Code != 200 || fc.faultReads != 1 {
+			t.Fatalf("status %d reads %d body %s", rec.Code, fc.faultReads, rec.Body)
+		}
+		oneJSONValue(t, rec.Body.Bytes())
+	})
+
+	t.Run("replies never carry null for a list", func(t *testing.T) {
+		fc := &fakeControl{
+			faultRes: FaultResult{Ports: []PortFaults{{Port: 1}, {Port: 2, Faults: []Fault{{Kind: "stuck"}}}}},
+			faultsRes: FaultsResult{
+				Kinds: []FaultKindInfo{{Kind: "stuck", Label: "STUCK", Group: "mech"}},
+				Ports: []PortFaultList{{Port: 1}},
+			},
+		}
+		h := NewHandler(fc)
+		for _, rec := range []*httptest.ResponseRecorder{
+			post(h, "/api/v1/faults/set", `{"port":1,"kind":"stuck"}`),
+			post(h, "/api/v1/faults/clear", ``),
+			get(h, "/api/v1/faults"),
+		} {
+			if rec.Code != 200 || strings.Contains(rec.Body.String(), "null") {
+				t.Errorf("status %d body %s, want 200 and no null", rec.Code, rec.Body)
+			}
+			oneJSONValue(t, rec.Body.Bytes())
+		}
+		empty := &fakeControl{}
+		for _, rec := range []*httptest.ResponseRecorder{
+			post(NewHandler(empty), "/api/v1/faults/clear", ``),
+			get(NewHandler(empty), "/api/v1/faults"),
+		} {
+			if strings.Contains(rec.Body.String(), "null") {
+				t.Errorf("an empty result answers %s, want lists", rec.Body)
+			}
+		}
+	})
+
+	t.Run("errors keep their status class", func(t *testing.T) {
+		for _, c := range []struct {
+			err  error
+			code int
+		}{
+			{apperr.Failed("unknown_fault", "no", nil), 400},
+			{apperr.Failed("value_out_of_range", "no", nil), 400},
+			{apperr.Infra("engine_failed", "no", nil), 500},
+		} {
+			fc := &fakeControl{faultErr: c.err}
+			if rec := post(NewHandler(fc), "/api/v1/faults/set", `{"port":1,"kind":"stuck"}`); rec.Code != c.code {
+				t.Errorf("%v answered %d, want %d", c.err, rec.Code, c.code)
+			}
+		}
+	})
+}
+
+func intPtr(n int) *int { return &n }
+
+// serveHandler serves h on a fresh control socket and returns a client of it.
+func serveHandler(t *testing.T, h http.Handler) *Client {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "silctl-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	sock := filepath.Join(dir, "api.sock")
+	ln, err := Listen(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- ServeListener(ctx, ln, h) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return Dial(sock)
+}
+
+// The client sends the documented paths and bodies, decodes the replies and keeps the error class of
+// the server's answer.
+func TestFaultClientRoundTrip(t *testing.T) {
+	type seen struct{ method, path, body string }
+	var log []seen
+	fc := &fakeControl{
+		faultRes: FaultResult{Ports: []PortFaults{{Port: 1, Faults: []Fault{{Kind: "degraded", Params: map[string]float64{"max_rpm": 0.7, "tau": 2}}}, Changed: []FaultChange{{Kind: "degraded", Action: "set"}}}}},
+		faultsRes: FaultsResult{
+			Kinds: NewFaultCatalog(),
+			Ports: []PortFaultList{{Port: 1, Faults: []Fault{{Kind: "stuck", Params: map[string]float64{}}}}},
+		},
+	}
+	inner := NewHandler(fc)
+	c := serveHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		log = append(log, seen{r.Method, r.URL.Path, string(body)})
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		inner.ServeHTTP(w, r)
+	}))
+	ctx := context.Background()
+
+	res, err := c.SetFault(ctx, FaultSetRequest{Port: 1, Kind: "degraded", Params: map[string]json.RawMessage{"max_rpm": json.RawMessage(`"0.7"`)}})
+	if err != nil || len(res.Ports) != 1 || res.Ports[0].Faults[0].Params["max_rpm"] != 0.7 || res.Ports[0].Changed[0] != (FaultChange{Kind: "degraded", Action: "set"}) {
+		t.Fatalf("SetFault = %+v, %v", res, err)
+	}
+	if got := fc.faultSets[0]; got.Port != 1 || got.Kind != "degraded" || string(got.Params["max_rpm"]) != `"0.7"` {
+		t.Errorf("the Control received %+v", got)
+	}
+	if l := log[len(log)-1]; l.method != "POST" || l.path != "/api/v1/faults/set" || l.body != `{"port":1,"kind":"degraded","params":{"max_rpm":"0.7"}}` {
+		t.Errorf("SetFault sent %+v", l)
+	}
+
+	port := 2
+	if _, err := c.ClearFault(ctx, FaultClearRequest{Port: &port, Kind: "stuck"}); err != nil {
+		t.Fatal(err)
+	}
+	if l := log[len(log)-1]; l.method != "POST" || l.path != "/api/v1/faults/clear" || l.body != `{"port":2,"kind":"stuck"}` {
+		t.Errorf("ClearFault sent %+v", l)
+	}
+	if _, err := c.ClearFault(ctx, FaultClearRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if l := log[len(log)-1]; l.body != `{}` || fc.faultClears[1].Port != nil || fc.faultClears[1].Kind != "" {
+		t.Errorf("a clear of every port sent %+v and was received as %+v", l, fc.faultClears[1])
+	}
+	zero := 0
+	if _, err := c.ClearFault(ctx, FaultClearRequest{Port: &zero}); err != nil || fc.faultClears[2].Port == nil || *fc.faultClears[2].Port != 0 {
+		t.Errorf("clear port 0: %v, received %+v (port 0 must reach the server, which refuses it)", err, fc.faultClears[2])
+	}
+
+	fr, err := c.Faults(ctx)
+	if err != nil || len(fr.Kinds) != len(model.FaultKinds) || len(fr.Ports) != 1 || fr.Ports[0].Faults[0].Kind != "stuck" {
+		t.Fatalf("Faults = %+v, %v", fr, err)
+	}
+	if l := log[len(log)-1]; l.method != "GET" || l.path != "/api/v1/faults" || l.body != "" {
+		t.Errorf("Faults sent %+v", l)
+	}
+
+	// The lists are never null on the wire, even when the Control returns nil ones.
+	fc.faultRes = FaultResult{Ports: []PortFaults{{Port: 3}}}
+	res, err = c.SetFault(ctx, FaultSetRequest{Port: 3, Kind: "stuck"})
+	if err != nil || res.Ports[0].Faults == nil || res.Ports[0].Changed == nil {
+		t.Errorf("a reply without lists decoded as %+v, %v, want empty lists", res, err)
+	}
+
+	// Server errors keep their code and exit class.
+	for _, c2 := range []struct {
+		err  error
+		exit int
+	}{
+		{apperr.Failed("unknown_fault", "no", map[string]any{"kind": "x"}), apperr.ExitFailed},
+		{apperr.Failed("unknown_key", "no", nil), apperr.ExitFailed},
+		{apperr.Failed("value_out_of_range", "no", nil), apperr.ExitFailed},
+		{apperr.Infra("engine_failed", "no", map[string]any{"restarting": true}), apperr.ExitInfra},
+	} {
+		fc.faultErr = c2.err
+		_, err := c.SetFault(ctx, FaultSetRequest{Port: 1, Kind: "stuck"})
+		var ae *apperr.Error
+		if want := c2.err.(*apperr.Error); !errors.As(err, &ae) || ae.Code != want.Code || ae.Exit != c2.exit {
+			t.Errorf("SetFault with %v returned %v, want code %s exit %d", want.Code, err, want.Code, c2.exit)
+		}
 	}
 }

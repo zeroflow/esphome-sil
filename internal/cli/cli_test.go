@@ -122,6 +122,11 @@ type fakeControl struct {
 	logs       control.LogsResult
 	logsReqs   []control.LogsRequest
 	followLogs func(ctx context.Context, send func(any) error) error
+	// The fault operations record their requests and answer faultRes / faultsRes.
+	faultSets   []control.FaultSetRequest
+	faultClears []control.FaultClearRequest
+	faultRes    control.FaultResult
+	faultsRes   control.FaultsResult
 }
 
 func (f *fakeControl) record(call string) error {
@@ -229,6 +234,24 @@ func (f *fakeControl) FollowLogs(ctx context.Context, r control.LogsRequest, sen
 		return nil
 	}
 	return follow(ctx, send)
+}
+
+func (f *fakeControl) SetFault(_ context.Context, r control.FaultSetRequest) (control.FaultResult, error) {
+	f.mu.Lock()
+	f.faultSets = append(f.faultSets, r)
+	f.mu.Unlock()
+	return f.faultRes, f.record("fault.set")
+}
+
+func (f *fakeControl) ClearFault(_ context.Context, r control.FaultClearRequest) (control.FaultResult, error) {
+	f.mu.Lock()
+	f.faultClears = append(f.faultClears, r)
+	f.mu.Unlock()
+	return f.faultRes, f.record("fault.clear")
+}
+
+func (f *fakeControl) Faults(context.Context) (control.FaultsResult, error) {
+	return f.faultsRes, f.record("faults")
 }
 
 func (f *fakeControl) seen() []string {
@@ -1147,5 +1170,209 @@ func TestPressMaxHoldNeedsDown(t *testing.T) {
 	r := run(t, "press", "usr1", "--down", "--max-hold", "0s", "-i", "fan")
 	if r.exit != 1 || r.errCode(t) != "invalid_argument" || len(fc.downReqs) != 0 {
 		t.Fatalf("--max-hold 0s: exit %d, stdout %s, requests %v, want the server's invalid_argument", r.exit, r.stdout, fc.downReqs)
+	}
+}
+
+func faultFake() *fakeControl {
+	return &fakeControl{
+		status: readyStatus("fan"),
+		faultRes: control.FaultResult{Ports: []control.PortFaults{{
+			Port:    1,
+			Faults:  []control.Fault{{Kind: "degraded", Params: map[string]float64{"max_rpm": 0.7, "tau": 2}}},
+			Changed: []control.FaultChange{{Kind: "degraded", Action: "set"}},
+		}}},
+		faultsRes: control.FaultsResult{Kinds: control.NewFaultCatalog(), Ports: []control.PortFaultList{{Port: 1, Faults: []control.Fault{}}}},
+	}
+}
+
+// The parameters travel as JSON strings exactly as typed, split at the first '=', and the server's
+// reply is printed as the one JSON value.
+func TestFaultCmdSendsParamsAsTyped(t *testing.T) {
+	cliEnv(t)
+	fc := faultFake()
+	liveInstance(t, "fan", fc)
+	r := run(t, "fault", "set", "1", "degraded", "max_rpm=0.70", "tau=2", "-i", "fan")
+	if r.exit != 0 || len(fc.faultSets) != 1 {
+		t.Fatalf("exit %d, stdout %s, requests %+v", r.exit, r.stdout, fc.faultSets)
+	}
+	got := fc.faultSets[0]
+	params := map[string]string{}
+	for k, raw := range got.Params {
+		params[k] = string(raw)
+	}
+	if got.Port != 1 || got.Kind != "degraded" || !reflect.DeepEqual(params, map[string]string{"max_rpm": `"0.70"`, "tau": `"2"`}) {
+		t.Errorf("request %+v params %v, want port 1 degraded with the strings as typed", got, params)
+	}
+	res := r.object(t)
+	ports, _ := res["ports"].([]any)
+	if len(res) != 1 || len(ports) != 1 || ports[0].(map[string]any)["changed"] == nil {
+		t.Errorf("result %s, want the server's FaultResult", r.stdout)
+	}
+
+	// No params: none are sent, the server takes the defaults. A value with its own '=' is split at the first.
+	if r := run(t, "fault", "set", "2", "stuck", "-i", "fan"); r.exit != 0 || fc.faultSets[1].Port != 2 || fc.faultSets[1].Kind != "stuck" || len(fc.faultSets[1].Params) != 0 {
+		t.Errorf("fault set 2 stuck: exit %d, request %+v", r.exit, fc.faultSets[1])
+	}
+	if r := run(t, "fault", "set", "1", "degraded", "tau=1=2", "-i", "fan"); r.exit != 0 || string(fc.faultSets[2].Params["tau"]) != `"1=2"` {
+		t.Errorf("tau=1=2: exit %d, request %+v", r.exit, fc.faultSets[2])
+	}
+}
+
+// Misuse is refused before any request is sent.
+func TestFaultCmdMisuse(t *testing.T) {
+	cliEnv(t)
+	fc := faultFake()
+	liveInstance(t, "fan", fc)
+	for _, args := range [][]string{
+		{"fault", "set", "1", "degraded", "max_rpm"},
+		{"fault", "set", "1", "degraded", "=1"},
+		{"fault", "set", "1", "degraded", "max_rpm="},
+		{"fault", "set", "1", "degraded", "tau=1", "tau=2"},
+		{"fault", "set", "1", "degraded", "tau=1", "max_rpm"},
+		{"fault", "set", "x", "stuck"},
+		{"fault", "set", "1"},
+		{"fault", "set"},
+		{"fault", "clear", "x"},
+		{"fault", "clear", "1.5"},
+		{"fault", "clear", "1", "stuck", "extra"},
+	} {
+		r := run(t, append(args, "-i", "fan")...)
+		if r.exit != 1 || r.errCode(t) != "invalid_argument" {
+			t.Errorf("sil %v: exit %d, stdout %s, want exit 1 invalid_argument", args, r.exit, r.stdout)
+		}
+	}
+	if len(fc.faultSets) != 0 || len(fc.faultClears) != 0 || len(fc.seen()) != 0 {
+		t.Fatalf("misuse reached the control API: sets %+v clears %+v calls %v", fc.faultSets, fc.faultClears, fc.seen())
+	}
+}
+
+// The clear forms leave out what the command leaves out; port 0 reaches the server, which refuses it.
+func TestFaultCmdClearForms(t *testing.T) {
+	cliEnv(t)
+	fc := faultFake()
+	liveInstance(t, "fan", fc)
+	for _, c := range []struct {
+		args []string
+		port *int
+		kind string
+	}{
+		{[]string{"fault", "clear"}, nil, ""},
+		{[]string{"fault", "clear", "1"}, ptr(1), ""},
+		{[]string{"fault", "clear", "1", "stuck"}, ptr(1), "stuck"},
+		{[]string{"fault", "clear", "0"}, ptr(0), ""},
+	} {
+		n := len(fc.faultClears)
+		r := run(t, append(c.args, "-i", "fan")...)
+		if r.exit != 0 || len(fc.faultClears) != n+1 {
+			t.Errorf("sil %v: exit %d, stdout %s", c.args, r.exit, r.stdout)
+			continue
+		}
+		got := fc.faultClears[n]
+		if (got.Port == nil) != (c.port == nil) || (c.port != nil && *got.Port != *c.port) || got.Kind != c.kind {
+			t.Errorf("sil %v sent port %v kind %q, want port %v kind %q", c.args, got.Port, got.Kind, c.port, c.kind)
+		}
+	}
+}
+
+func ptr(n int) *int { return &n }
+
+func TestFaultCmdList(t *testing.T) {
+	cliEnv(t)
+	fc := faultFake()
+	liveInstance(t, "fan", fc)
+	r := run(t, "fault", "list", "-i", "fan")
+	res := r.object(t)
+	kinds, _ := res["kinds"].([]any)
+	ports, _ := res["ports"].([]any)
+	if r.exit != 0 || len(kinds) != len(model.FaultKinds) || len(ports) != 1 || len(res) != 2 {
+		t.Fatalf("exit %d, stdout %s, want kinds and ports in one object", r.exit, r.stdout)
+	}
+	if !reflect.DeepEqual(fc.seen(), []string{"faults"}) {
+		t.Errorf("calls %v, want one faults read", fc.seen())
+	}
+}
+
+// The help goes to stderr and is read from the table: every kind, its group, and every param with its
+// default and range.
+func TestFaultCmdHelpListsKinds(t *testing.T) {
+	cliEnv(t)
+	var so, se bytes.Buffer
+	if exit := Execute([]string{"fault", "set", "--help"}, &so, &se); exit != 0 || so.Len() != 0 {
+		t.Fatalf("exit %d, stdout %q", exit, so.String())
+	}
+	help := se.String()
+	for _, k := range model.FaultKinds {
+		if !strings.Contains(help, k.Kind) || !strings.Contains(help, strings.ToUpper(k.Group)) {
+			t.Errorf("help does not name kind %s of group %s", k.Kind, k.Group)
+		}
+		for _, p := range k.Params {
+			want := fmt.Sprintf("%s=%g (%g..%g", p.Name, p.Default, p.Min, p.Max)
+			if !strings.Contains(help, want) {
+				t.Errorf("help does not state %q for %s", want, k.Kind)
+			}
+		}
+	}
+	if !strings.Contains(help, "whole number") {
+		t.Error("help does not say ppr needs a whole number")
+	}
+}
+
+// Every event kind the stream knows, fault included, is named in the watch help.
+func TestWatchHelpNamesEveryEventKind(t *testing.T) {
+	var cli CLI
+	parser, err := kong.New(&cli, kong.Name("sil"), kong.Writers(io.Discard, io.Discard), kong.Exit(func(code int) { panic(exitSignal(code)) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range parser.Model.Children {
+		if c.Name != "watch" {
+			continue
+		}
+		for _, f := range c.Flags {
+			if f.Name != "kind" {
+				continue
+			}
+			for _, k := range events.Kinds {
+				if !strings.Contains(f.Help, k) {
+					t.Errorf("watch --kind help does not name %q", k)
+				}
+			}
+			return
+		}
+	}
+	t.Fatal("no watch --kind flag")
+}
+
+// A server error keeps its code, its exit class and its detail on the way to stdout.
+func TestFaultCmdServerErrorsPassThrough(t *testing.T) {
+	cliEnv(t)
+	fc := faultFake()
+	liveInstance(t, "fan", fc)
+	for _, c := range []struct {
+		err  *apperr.Error
+		exit int
+	}{
+		{apperr.Failed("unknown_fault", "no such kind", map[string]any{"kind": "x", "known": []string{"stuck"}}), 1},
+		{apperr.Failed("unknown_key", "no such key", map[string]any{"kind": "stuck", "key": "x", "known": []string{}}), 1},
+		{apperr.Failed("value_out_of_range", "too big", map[string]any{"kind": "degraded", "key": "tau", "value": 11, "min": 1, "max": 10}), 1},
+		{apperr.Infra("engine_failed", "restarting", map[string]any{"restarting": true}), 2},
+	} {
+		fc.mu.Lock()
+		fc.err = c.err
+		fc.mu.Unlock()
+		for _, args := range [][]string{
+			{"fault", "set", "1", "stuck"}, {"fault", "clear", "1"}, {"fault", "list"},
+		} {
+			r := run(t, append(args, "-i", "fan")...)
+			if r.exit != c.exit || r.errCode(t) != c.err.Code {
+				t.Errorf("sil %v with %s: exit %d, stdout %s, want exit %d", args, c.err.Code, r.exit, r.stdout, c.exit)
+				continue
+			}
+			for k := range c.err.Detail {
+				if _, ok := r.detail(t)[k]; !ok {
+					t.Errorf("sil %v with %s: detail %v lost %q", args, c.err.Code, r.detail(t), k)
+				}
+			}
+		}
 	}
 }
