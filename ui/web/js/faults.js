@@ -12,9 +12,21 @@ import { getState } from "./store.js";
 const ERROR_MS = 5000;
 
 // catalog is the list of kinds of the last GET /api/v1/faults ([{kind, label, group, description,
-// params}]): null before the first answer and after a failed fetch (the bank is then empty, a state
-// 05-10 gives its words), a list, possibly empty, otherwise.
+// params}]): null before the first answer and after a failed fetch, a list, possibly empty, otherwise.
+// catalogFailed tells the two nulls apart: before the first answer the bank is empty (it keeps its
+// height); after a failed fetch it says so.
 let catalog = null;
+let catalogFailed = false;
+
+// The words of a bank that has no keys: the catalog could not be loaded, or it has no kinds.
+const UNAVAILABLE = {
+  head: "FAULT KEYS UNAVAILABLE",
+  body: "The fault catalog could not be loaded. It is fetched again on the next reconnect.",
+};
+const NO_KINDS = {
+  head: "NO FAULT KINDS",
+  body: "The simulator reports no fault kinds. Nothing to do.",
+};
 
 // pending holds "port:kind" of every key whose fault.set is in flight; it survives a rebuild of the
 // keys.
@@ -31,6 +43,7 @@ let lastLink = "connecting";
 // onCatalog takes the catalog of a (re)connect; null when the fetch failed.
 export function onCatalog(res) {
   catalog = res && Array.isArray(res.kinds) ? res.kinds : null;
+  catalogFailed = catalog === null;
 }
 
 function pendKey(port, kind) {
@@ -93,9 +106,30 @@ async function press(key) {
   }
 }
 
-// signature identifies what the keys of a bank are built from: the port and the catalog.
+// signature identifies what a bank shows: the port and the catalog, or one of the three states without
+// keys (not answered yet, failed, no kinds).
 function signature(port) {
+  if (catalog === null) {
+    return catalogFailed ? "unavailable" : "";
+  }
+  if (catalog.length === 0) {
+    return "no-kinds";
+  }
   return JSON.stringify([port, catalog.map((k) => [k.kind, k.label, k.group, k.description])]);
+}
+
+// buildEmpty fills a bank with its words instead of keys.
+function buildEmpty(bank, words) {
+  const box = document.createElement("div");
+  box.className = "fempty";
+  const head = document.createElement("span");
+  head.className = "fempty-head";
+  head.textContent = words.head;
+  const body = document.createElement("span");
+  body.className = "fempty-body";
+  body.textContent = words.body;
+  box.append(head, body);
+  bank.replaceChildren(box);
 }
 
 // buildBank (re)creates the groups and keys of one bank. Groups follow the order of first appearance
@@ -146,8 +180,9 @@ function paintKey(key, linkState, lit) {
   key.classList.toggle("pending", busy);
 }
 
-// renderFaults paints every bank from the store state: keys rebuilt only when the catalog or the port
-// changed, then every key lit exactly when its kind is in ports[i].faults.
+// renderFaults paints every bank from the store state: keys (or the words of a bank without keys)
+// rebuilt only when the catalog or the port changed, then every key lit exactly when its kind is in
+// ports[i].faults and disabled (dimmed by the :disabled rule, lit state kept) unless the link is live.
 export function renderFaults(state, linkState) {
   lastLink = linkState;
   document.querySelectorAll("#ports .port").forEach((panel, i) => {
@@ -157,10 +192,16 @@ export function renderFaults(state, linkState) {
     }
     const port = state !== null && state.ports && state.ports[i] ? state.ports[i].port : i + 1;
     bank.setAttribute("aria-label", "Faults on port " + port);
-    const sig = catalog === null ? "" : signature(port);
+    const sig = signature(port);
     if (bank.dataset.sig !== sig) {
       if (catalog === null) {
-        bank.replaceChildren();
+        if (catalogFailed) {
+          buildEmpty(bank, UNAVAILABLE);
+        } else {
+          bank.replaceChildren();
+        }
+      } else if (catalog.length === 0) {
+        buildEmpty(bank, NO_KINDS);
       } else {
         buildBank(bank, port);
       }

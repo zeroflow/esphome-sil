@@ -534,3 +534,408 @@ func TestFaultKeyRefusalSurvivesRebuild(t *testing.T) {
 		}
 	}
 }
+
+// bankState is what one bank shows besides keys.
+type bankState struct {
+	H        float64 `json:"h"`
+	Keys     int     `json:"keys"`
+	Children int     `json:"children"`
+	Head     string  `json:"head"`
+	Body     string  `json:"body"`
+	HasHead  bool    `json:"hasHead"`
+}
+
+// bankStates reads every bank's height, key count and empty-state words.
+func bankStates(t *testing.T, p *cdptest.Page) []bankState {
+	t.Helper()
+	js := `[...document.querySelectorAll('#ports .bank')].map((b) => { const h = b.querySelector('.fempty-head'), d = b.querySelector('.fempty-body');
+	  return {h: b.getBoundingClientRect().height, keys: b.querySelectorAll('button.fkey').length, children: b.children.length,
+	    head: h ? h.textContent : '', body: d ? d.textContent : '', hasHead: h !== null}; })`
+	var out []bankState
+	if err := p.Eval(within(t, 10*time.Second), js, &out); err != nil {
+		t.Fatalf("reading the banks: %v", err)
+	}
+	return out
+}
+
+// waitBankHead waits until every bank (at least one) shows the empty-state heading head.
+func waitBankHead(t *testing.T, p *cdptest.Page, head string) {
+	t.Helper()
+	pred := fmt.Sprintf(`(() => { const bs = [...document.querySelectorAll('#ports .bank')];
+	  return bs.length > 0 && bs.every((b) => (b.querySelector('.fempty-head') || {}).textContent === %q); })()`, head)
+	if err := p.WaitFor(within(t, 15*time.Second), pred); err != nil {
+		t.Fatalf("the banks never showed %q (now %+v): %v", head, bankStates(t, p), err)
+	}
+}
+
+// wantEmptyBanks checks that every bank holds only the words head and body at its fixed 64 px.
+func wantEmptyBanks(t *testing.T, p *cdptest.Page, head, body string) {
+	t.Helper()
+	banks := bankStates(t, p)
+	if len(banks) == 0 {
+		t.Fatal("no banks on the page")
+	}
+	for i, b := range banks {
+		if b.Keys != 0 || b.Children != 1 || b.Head != head || b.Body != body || b.H != 64 {
+			t.Errorf("bank %d = %+v, want only %q / %q at 64 px", i, b, head, body)
+		}
+	}
+}
+
+const (
+	unavailableHead = "FAULT KEYS UNAVAILABLE"
+	unavailableBody = "The fault catalog could not be loaded. It is fetched again on the next reconnect."
+	noKindsHead     = "NO FAULT KINDS"
+	noKindsBody     = "The simulator reports no fault kinds. Nothing to do."
+)
+
+// TestFaultBankCatalogStates (FAULT-10, D-17): before the catalog answers each bank is present, empty and
+// 64 px high; a failed catalog fetch puts FAULT KEYS UNAVAILABLE and its body in every bank and the
+// server's text in the message line, and the next reconnect fetches again and builds the keys; a catalog
+// with no kinds shows NO FAULT KINDS; nothing is lit in any of these states.
+func TestFaultBankCatalogStates(t *testing.T) {
+	// Before the catalog answers: the snapshot is held, so nothing was fetched yet.
+	b0 := newBench(t)
+	b0.HoldSnapshot()
+	p0 := openPage(t, newSite(t, b0))
+	waitText(t, p0, "#link", "CONNECTING", 15*time.Second)
+	banks := bankStates(t, p0)
+	if len(banks) == 0 {
+		t.Fatal("no banks before the catalog answered")
+	}
+	for i, b := range banks {
+		if b.Keys != 0 || b.Children != 0 || b.H != 64 {
+			t.Errorf("bank %d before the catalog = %+v, want present, empty and 64 px high", i, b)
+		}
+	}
+	if got := len(b0.callsOf("Faults")); got != 0 {
+		t.Errorf("GET faults was called %d times before the first snapshot", got)
+	}
+	b0.ReleaseSnapshot()
+	waitFaultBanks(t, p0, len(control.NewFaultCatalog()))
+	for i, b := range bankStates(t, p0) {
+		if b.H != 64 {
+			t.Errorf("bank %d is %v px high once filled, want it to stay 64 (no jump)", i, b.H)
+		}
+	}
+
+	// A failed fetch: the words in every bank, the server's text in the message line.
+	b := newBench(t)
+	const msg = "cannot list the fault kinds: <b>boom</b>"
+	b.FailNext("faults", apperr.Infra("internal", msg, nil))
+	p := openPage(t, newSite(t, b))
+	waitText(t, p, "#link", "LIVE", 15*time.Second)
+	waitText(t, p, "#message", msg, 10*time.Second)
+	waitBankHead(t, p, unavailableHead)
+	wantEmptyBanks(t, p, unavailableHead, unavailableBody)
+	if n := len(litKinds(t, p, 1)); n != 0 {
+		t.Errorf("%d keys lit while the catalog is unavailable", n)
+	}
+
+	// The reconnect fetches again and builds the keys in place of the words.
+	b.DropStreams()
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	if got := len(b.callsOf("Faults")); got != 2 {
+		t.Errorf("GET faults was called %d times, want 2 (the failure, then the reconnect)", got)
+	}
+	if n := len(bankStates(t, p)); n != 4 {
+		t.Errorf("%d banks, want 4", n)
+	}
+
+	// A catalog with no kinds.
+	b.SetCatalog([]control.FaultKindInfo{})
+	b.DropStreams()
+	waitBankHead(t, p, noKindsHead)
+	wantEmptyBanks(t, p, noKindsHead, noKindsBody)
+
+	// And back: the next answer replaces the words with the keys.
+	b.SetCatalog(nil)
+	b.DropStreams()
+	waitFaultBanks(t, p, len(control.NewFaultCatalog()))
+	for i, bs := range bankStates(t, p) {
+		if bs.HasHead {
+			t.Errorf("bank %d still shows empty-state words next to its keys: %+v", i, bs)
+		}
+	}
+}
+
+// TestFaultKeysDisabledWhileStale (FAULT-10, D-17): while the WebSocket is lost every key is disabled at
+// opacity 0.4 and the lit key keeps its state, even when the server's state changed meanwhile; the fresh
+// snapshot after the reconnect enables the keys and re-derives every one. On first load, while LINK is
+// CONNECTING, nothing is lit and no key is enabled.
+func TestFaultKeysDisabledWhileStale(t *testing.T) {
+	b := newBench(t)
+	base := newSite(t, b)
+	p := livePage(t, base)
+	ctx := context.Background()
+
+	if _, err := b.SetFault(ctx, control.FaultSetRequest{Port: 1, Kind: "stuck"}); err != nil {
+		t.Fatal(err)
+	}
+	waitKeyPressed(t, p, 1, "stuck", "true")
+	enabledKeys := `[...document.querySelectorAll('#ports button.fkey')].filter((k) => !k.disabled).length`
+	var enabled int
+	if err := p.Eval(within(t, 5*time.Second), enabledKeys, &enabled); err != nil || enabled != 36 {
+		t.Fatalf("enabled keys while live = %d (%v), want 36", enabled, err)
+	}
+
+	// The WebSocket is lost and the next snapshot is held, so the page stays stale long enough to look.
+	b.HoldSnapshot()
+	b.DropStreams()
+	waitText(t, p, "#link", "DISCONNECTED, RETRYING", 5*time.Second)
+	b.waitCalls(t, "Watch", 2, 10*time.Second)
+	if err := p.WaitFor(within(t, 5*time.Second), `document.body.classList.contains('stale')`); err != nil {
+		t.Fatalf("the page never went stale: %v", err)
+	}
+	if err := p.Eval(within(t, 5*time.Second), enabledKeys, &enabled); err != nil || enabled != 0 {
+		t.Errorf("%d keys enabled while stale (%v), want none", enabled, err)
+	}
+	for _, kind := range []string{"stuck", "frozen"} {
+		if l := keyLookOf(t, p, 1, kind); l.Opacity != "0.4" {
+			t.Errorf("%s key opacity while stale = %s, want 0.4", kind, l.Opacity)
+		}
+	}
+	if k := faultKey(t, p, 1, "stuck"); k.Pressed != "true" || !k.Disabled {
+		t.Errorf("the lit key while stale = %+v, want disabled and still lit", k)
+	}
+
+	// The server's state moves on while the page is stale; the page shows its last report, never a guess.
+	b.Mutate(func(st *control.Status) {
+		st.Ports[0].Faults = control.NewFaults(model.Faults{{Kind: "frozen", Params: map[string]float64{}}})
+	})
+	settle(t, 500*time.Millisecond)
+	if got := litKinds(t, p, 1); strings.Join(got, ",") != "stuck" {
+		t.Errorf("lit keys while stale = %v, want the last report [stuck]", got)
+	}
+	before := len(b.callsOf("SetFault"))
+	clickFaultKey(t, p, 1, "degraded")
+	settle(t, 300*time.Millisecond)
+	if n := len(b.callsOf("SetFault")); n != before {
+		t.Errorf("a press on a disabled key sent a request")
+	}
+
+	// The reconnect: the fresh snapshot re-derives every key and the keys are enabled again.
+	b.ReleaseSnapshot()
+	waitText(t, p, "#link", "LIVE", 10*time.Second)
+	waitKeyPressed(t, p, 1, "frozen", "true")
+	waitKeyPressed(t, p, 1, "stuck", "false")
+	if err := p.Eval(within(t, 5*time.Second), enabledKeys, &enabled); err != nil || enabled != 36 {
+		t.Errorf("enabled keys after the reconnect = %d (%v), want 36", enabled, err)
+	}
+	if got := litKinds(t, p, 1); strings.Join(got, ",") != "frozen" {
+		t.Errorf("lit keys after the reconnect = %v, want [frozen]", got)
+	}
+
+	// First load: while the link is connecting nothing is lit and no key is enabled.
+	b2 := newBench(t)
+	if _, err := b2.SetFault(ctx, control.FaultSetRequest{Port: 1, Kind: "stuck"}); err != nil {
+		t.Fatal(err)
+	}
+	b2.HoldSnapshot()
+	p2 := openPage(t, newSite(t, b2))
+	waitText(t, p2, "#link", "CONNECTING", 15*time.Second)
+	settle(t, 300*time.Millisecond)
+	var first struct{ Lit, Enabled int }
+	if err := p2.Eval(within(t, 5*time.Second), `({lit: document.querySelectorAll('#ports button.fkey[aria-pressed="true"]').length, enabled: [...document.querySelectorAll('#ports button.fkey')].filter((k) => !k.disabled).length})`, &first); err != nil {
+		t.Fatal(err)
+	}
+	if first.Lit != 0 || first.Enabled != 0 {
+		t.Errorf("while CONNECTING %d keys are lit and %d enabled, want 0 and 0", first.Lit, first.Enabled)
+	}
+	b2.ReleaseSnapshot()
+	waitKeyPressed(t, p2, 1, "stuck", "true")
+	if err := p2.Eval(within(t, 5*time.Second), enabledKeys, &enabled); err != nil || enabled != 36 {
+		t.Errorf("enabled keys once live = %d (%v), want 36", enabled, err)
+	}
+}
+
+// TestFaultBankZeroOneMany (FAULT-10, D-17): one bank per entry of the status ports array, never a
+// hard-coded four; zero, one, two or three lit keys per port all render from ports[i].faults.
+func TestFaultBankZeroOneMany(t *testing.T) {
+	kinds := len(control.NewFaultCatalog())
+	for _, n := range []int{1, 2} {
+		b := newBench(t)
+		b.SetPorts(n)
+		p := livePage(t, newSite(t, b))
+		banks := faultBanks(t, p)
+		if len(banks) != n {
+			t.Fatalf("%d ports give %d banks", n, len(banks))
+		}
+		for i, bank := range banks {
+			if bank.Label != fmt.Sprintf("Faults on port %d", i+1) {
+				t.Errorf("%d ports: bank %d is labelled %q", n, i, bank.Label)
+			}
+			count := 0
+			for _, g := range bank.Groups {
+				count += len(g.Keys)
+			}
+			if count != kinds {
+				t.Errorf("%d ports: bank %d has %d keys, want %d", n, i, count, kinds)
+			}
+		}
+	}
+
+	// Zero, one, two and three active faults on the four default ports, from the first snapshot.
+	b := newBench(t)
+	set := func(port int, kinds ...string) {
+		var fs model.Faults
+		for _, k := range kinds {
+			fk, _ := model.FaultKindOf(k)
+			fs = append(fs, model.Fault{Kind: k, Params: fk.Defaults()})
+		}
+		b.Mutate(func(st *control.Status) { st.Ports[port-1].Faults = control.NewFaults(fs) })
+	}
+	set(2, "stuck")
+	set(3, "degraded", "intermittent")
+	set(4, "frozen", "tach_dead", "unplugged")
+	p := livePage(t, newSite(t, b))
+	want := map[int]string{1: "", 2: "stuck", 3: "degraded,intermittent", 4: "frozen,tach_dead,unplugged"}
+	for port, w := range want {
+		if got := strings.Join(litKinds(t, p, port), ","); got != w {
+			t.Errorf("port %d lights %q, want %q", port, got, w)
+		}
+	}
+
+	// Live: port 1 goes from zero to three lit keys by events, and back to one.
+	ctx := context.Background()
+	for _, k := range []string{"frozen", "intermittent", "unplugged"} {
+		if _, err := b.SetFault(ctx, control.FaultSetRequest{Port: 1, Kind: k}); err != nil {
+			t.Fatal(err)
+		}
+		waitKeyPressed(t, p, 1, k, "true")
+	}
+	if got := strings.Join(litKinds(t, p, 1), ","); got != "frozen,intermittent,unplugged" {
+		t.Errorf("port 1 lights %q after three sets, want frozen, intermittent and unplugged", got)
+	}
+	for _, k := range []string{"frozen", "unplugged"} {
+		if _, err := b.ClearFault(ctx, control.FaultClearRequest{Port: intp(1), Kind: k}); err != nil {
+			t.Fatal(err)
+		}
+		waitKeyPressed(t, p, 1, k, "false")
+	}
+	if got := strings.Join(litKinds(t, p, 1), ","); got != "intermittent" {
+		t.Errorf("port 1 lights %q after two clears, want intermittent", got)
+	}
+}
+
+// TestFaultKeyLongLabel (FAULT-10, T-05-29): a label longer than five characters is truncated with an
+// ellipsis in the 52 px key and never widens it; the description is the key's title literally, and its
+// markup creates no element.
+func TestFaultKeyLongLabel(t *testing.T) {
+	b := newBench(t)
+	const desc = `<b>x</b> & "quoted" <img src=x onerror=alert(1)>`
+	b.SetCatalog([]control.FaultKindInfo{
+		{Kind: "long_label", Label: "ABCDEFGHIJKL", Group: "mech", Description: desc, Params: []control.FaultParamInfo{}},
+		{Kind: "short_one", Label: "OK", Group: "mech", Description: "plain", Params: []control.FaultParamInfo{}},
+	})
+	p := livePage2(t, newSite(t, b), 2)
+
+	k := faultKey(t, p, 1, "long_label")
+	if k.Text != "ABCDEFGHIJKL" || k.Title != desc || k.W != 52 || k.H != 44 {
+		t.Errorf("long key = %+v, want the full text, the description literally as title and 52 x 44", k)
+	}
+	if o := faultKey(t, p, 1, "short_one"); o.W != 52 {
+		t.Errorf("short key is %v px wide, want 52", o.W)
+	}
+	var look struct {
+		Overflow   string `json:"overflow"`
+		TextOver   string `json:"textOver"`
+		WhiteSpace string `json:"whiteSpace"`
+		Clipped    bool   `json:"clipped"`
+		Injected   int    `json:"injected"`
+	}
+	js := fmt.Sprintf(`(() => { const k = document.querySelector(%q), cs = getComputedStyle(k);
+	  return {overflow: cs.overflowX, textOver: cs.textOverflow, whiteSpace: cs.whiteSpace, clipped: k.scrollWidth > k.clientWidth,
+	    injected: document.querySelectorAll('#ports .bank b, #ports .bank img, #ports .bank script').length}; })()`, selectorOf(1, "long_label"))
+	if err := p.Eval(within(t, 5*time.Second), js, &look); err != nil {
+		t.Fatal(err)
+	}
+	if look.Overflow != "hidden" || look.TextOver != "ellipsis" || look.WhiteSpace != "nowrap" || !look.Clipped {
+		t.Errorf("long key style = %+v, want hidden, ellipsis, nowrap and a truncated text", look)
+	}
+	if look.Injected != 0 {
+		t.Errorf("%d elements were created from the description's markup, want none", look.Injected)
+	}
+	if errs := p.ConsoleErrors(); len(errs) != 0 {
+		t.Errorf("console errors (an injected handler may have run): %v", errs)
+	}
+}
+
+// livePage2 is livePage for a catalog of n kinds.
+func livePage2(t *testing.T, base string, n int) *cdptest.Page {
+	t.Helper()
+	p := openPage(t, base)
+	waitText(t, p, "#link", "LIVE", 15*time.Second)
+	waitFaultBanks(t, p, n)
+	return p
+}
+
+// TestFaultGroupWraps (FAULT-10, D-17): a group is a wrapping flex row, so a catalog with more kinds than
+// Rev 3.3 puts the keys that do not fit onto a further line inside the group instead of clipping them or
+// pushing the group out of its bank. Eight kinds do not fit one line of the 356 px panel on a phone, and
+// fourteen do not fit one of the 610 px panel at 1280 px.
+func TestFaultGroupWraps(t *testing.T) {
+	cases := []struct {
+		name   string
+		n      int
+		phone  bool
+		wantNL int // at least this many lines
+	}{
+		{"eight kinds on a phone", 8, true, 2},
+		{"fourteen kinds on a desktop", 14, false, 2},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var kinds []control.FaultKindInfo
+			for i := 1; i <= c.n; i++ {
+				kinds = append(kinds, control.FaultKindInfo{Kind: fmt.Sprintf("kind_%d", i), Label: fmt.Sprintf("K%d", i), Group: "mech",
+					Description: fmt.Sprintf("kind %d", i), Params: []control.FaultParamInfo{}})
+			}
+			b := newBench(t)
+			b.SetCatalog(kinds)
+			base := newSite(t, b)
+			var p *cdptest.Page
+			if c.phone {
+				p = openSized(t, base, 390, 844, true)
+			} else {
+				p = openSized(t, base, 1280, 720, false)
+			}
+			waitText(t, p, "#link", "LIVE", 15*time.Second)
+			waitFaultBanks(t, p, c.n)
+
+			var geo struct {
+				Group struct{ L, R, T, B float64 }
+				Bank  struct{ L, R float64 }
+				Keys  []struct{ L, R, T, B, W float64 }
+			}
+			js := `(() => { const g = document.querySelector('#ports .port .fgroup'), gr = g.getBoundingClientRect(), br = g.parentElement.getBoundingClientRect();
+			  return {group: {l: gr.left, r: gr.right, t: gr.top, b: gr.bottom}, bank: {l: br.left, r: br.right},
+			    keys: [...g.querySelectorAll('button.fkey')].map((k) => { const r = k.getBoundingClientRect(); return {l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width}; })}; })()`
+			if err := p.Eval(within(t, 10*time.Second), js, &geo); err != nil {
+				t.Fatal(err)
+			}
+			if len(geo.Keys) != c.n {
+				t.Fatalf("%d keys in the group, want %d", len(geo.Keys), c.n)
+			}
+			tops := map[float64]bool{}
+			for i, k := range geo.Keys {
+				tops[k.T] = true
+				if k.W != 52 {
+					t.Errorf("key %d is %v px wide, want 52", i+1, k.W)
+				}
+				if k.L < geo.Group.L || k.R > geo.Group.R+0.5 || k.T < geo.Group.T || k.B > geo.Group.B+0.5 {
+					t.Errorf("key %d (%+v) is outside its group (%+v): clipped", i+1, k, geo.Group)
+				}
+			}
+			if len(tops) < c.wantNL {
+				t.Errorf("the keys sit on %d line(s), want at least %d (they must wrap inside the group)", len(tops), c.wantNL)
+			}
+			if geo.Group.R > geo.Bank.R+0.5 {
+				t.Errorf("the group ends at %v, beyond its bank at %v", geo.Group.R, geo.Bank.R)
+			}
+			if h := geo.Group.B - geo.Group.T; h <= 64 {
+				t.Errorf("the group is %v px high with %d lines of keys, want it to grow past 64", h, len(tops))
+			}
+		})
+	}
+}
