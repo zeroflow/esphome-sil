@@ -107,6 +107,24 @@ func fkMeanOver(t *testing.T, h *harness, d, skip time.Duration) float64 {
 	return fkMean(t, h, now-d+skip, now-150*time.Millisecond)
 }
 
+func fkTachRPM(t *testing.T, h *harness) float64 {
+	t.Helper()
+	p := h.eng.Snapshot().Ports[0]
+	if p.TachRPM == nil {
+		t.Fatalf("port 1 TachRPM is nil: %+v", p)
+	}
+	return *p.TachRPM
+}
+
+func fkLoad(t *testing.T, h *harness) (air, pow float64) {
+	t.Helper()
+	p := h.eng.Snapshot().Ports[0]
+	if p.AirflowM3h == nil || p.PowerW == nil {
+		t.Fatalf("port 1 airflow/power nil: %+v", p)
+	}
+	return *p.AirflowM3h, *p.PowerW
+}
+
 // TestEngineFaultKindsMech: each mechanical and plug fault applied through Engine.Do reaches the
 // snapshot and the rpm frames the firmware receives.
 func TestEngineFaultKindsMech(t *testing.T) {
@@ -161,5 +179,60 @@ func TestEngineFaultKindsMech(t *testing.T) {
 	h.advanceTo(10 * time.Second)
 	if rpm := h.eng.Snapshot().Ports[0].RPM; math.Abs(rpm-1700) > 1 {
 		t.Errorf("10 s after the replug: rpm %v, want 1700", rpm)
+	}
+}
+
+// TestEngineFaultKindsTach: each tach fault applied through Engine.Do changes the frames and the tach
+// reading of the snapshot while the shaft, airflow and power stay healthy.
+func TestEngineFaultKindsTach(t *testing.T) {
+	h := fkHarness(t)
+	healthyAir, healthyPow := fkLoad(t, h)
+
+	// tach_dead: the frames fall to 0 within 100 ms and the reading after the next full gate, the
+	// shaft runs on.
+	at := h.eng.Snapshot().SimTime
+	fkDo(t, h, model.FaultTachDead, false)
+	h.advanceTo(100 * time.Millisecond)
+	if f := fkWaitFrame(t, h, "a 0 frame after tach_dead", func(f fkFrame) bool { return f.at > at && f.v == 0 }); f.at > at+100*time.Millisecond {
+		t.Errorf("first 0 frame at %v, want within 100 ms of the fault at %v", f.at, at)
+	}
+	h.advanceTo(2100 * time.Millisecond)
+	if r := fkTachRPM(t, h); r != 0 {
+		t.Errorf("tach_dead: TachRPM %v after the next full gate, want 0", r)
+	}
+	if rpm := h.eng.Snapshot().Ports[0].RPM; math.Abs(rpm-1700) > 1 {
+		t.Errorf("tach_dead: shaft rpm %v, want it to stay 1700", rpm)
+	}
+	if a, p := fkLoad(t, h); math.Abs(a-healthyAir) > 0.01 || math.Abs(p-healthyPow) > 0.001 {
+		t.Errorf("tach_dead: airflow %v power %v, want the healthy %v %v", a, p, healthyAir, healthyPow)
+	}
+	if last := fkFrames(h); last[len(last)-1].v != 0 {
+		t.Errorf("tach_dead: last frame %v, want 0", last[len(last)-1].v)
+	}
+
+	// wrong_ppr{ppr 4}: twice the pulses, so the firmware reads 3400.
+	fkDo(t, h, model.FaultTachDead, true)
+	fkDo(t, h, model.FaultWrongPPR, false, "ppr", 4.0)
+	if got := fkMeanOver(t, h, 3*time.Second, time.Second); math.Abs(got-3400) > 30 {
+		t.Errorf("wrong_ppr 4: mean frames = %v, want 3400 within 30", got)
+	}
+	if r := fkTachRPM(t, h); math.Abs(r-3400) > 30 {
+		t.Errorf("wrong_ppr 4: TachRPM %v, want 3400 within 30", r)
+	}
+	if rpm := h.eng.Snapshot().Ports[0].RPM; math.Abs(rpm-1700) > 1 {
+		t.Errorf("wrong_ppr: shaft rpm %v, want it to stay 1700", rpm)
+	}
+
+	// intermittent{loss 0.5}: about half the pulses, so the firmware reads about 850, jittering.
+	fkDo(t, h, model.FaultWrongPPR, true)
+	fkDo(t, h, model.FaultIntermittent, false, "loss", 0.5)
+	if got := fkMeanOver(t, h, 11*time.Second, time.Second); math.Abs(got-850) > 85 {
+		t.Errorf("intermittent 0.5: mean frames over 10 s = %v, want 850 within 10 %%", got)
+	}
+	if rpm := h.eng.Snapshot().Ports[0].RPM; math.Abs(rpm-1700) > 1 {
+		t.Errorf("intermittent: shaft rpm %v, want it to stay 1700", rpm)
+	}
+	if a, p := fkLoad(t, h); math.Abs(a-healthyAir) > 0.01 || math.Abs(p-healthyPow) > 0.001 {
+		t.Errorf("intermittent: airflow %v power %v, want the healthy %v %v", a, p, healthyAir, healthyPow)
 	}
 }

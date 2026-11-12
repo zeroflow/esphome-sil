@@ -28,7 +28,12 @@ const (
 // are at whole seconds of plant time, and Reading is unavailable only until the
 // first gate has ended.
 type Tach struct {
-	phase       float64 // fractional pulses carried between steps
+	phase float64 // fractional pulses carried between steps
+	// ordinal counts every whole pulse the shaft produced since the plant was built, whether or not a
+	// tach fault is active, so a fault switched on later sees the same pulse sequence. The pulse loss
+	// of an intermittent fault is keyed on it (dropU), never on sim time, so it does not depend on the
+	// tick pattern.
+	ordinal     int64
 	pulses      int64   // whole pulses since the last Frame
 	gatePulses  int64   // whole pulses in the running gate (tach fan)
 	gateArea    float64 // rpm*s of the running gate (ideal tach)

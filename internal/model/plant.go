@@ -20,6 +20,11 @@ import (
 // seed and port key the noise of the tach path (noise.go): a stateless hash of
 // (seed, port, 100 ms bucket), so it does not depend on the tick timing.
 //
+// Tach faults (tach_dead, wrong_ppr, intermittent) act where pulses (or, for an ideal tach, the gate
+// area and the frame value) enter the accumulator, and only there: the shaft, Running, airflow and
+// power never see them. So the Frame stream, Current, Reading, the tach events and the samples all
+// agree under a tach fault (Pitfall 3).
+//
 // Faults are an overlay on the plant (SetFaults): the loaded params are never edited, so a plant
 // without faults, or one whose faults were all cleared, follows exactly the healthy path. eff holds
 // the parameters the healthy-path advance uses; it is the same value as params until a fault builds
@@ -117,6 +122,36 @@ func (pl *Plant) Step(duty float64, dt time.Duration) {
 	pl.stepTach(duty, dt)
 }
 
+// tachScale is the factor a tach fault puts on an ideal-tach fan's rpm area (and frame value) in the
+// gate with the given index (the first gate, ending at 1 s, is 1): 0 for tach_dead, ppr/BoardPPR for
+// wrong_ppr, and for intermittent the seeded kept fraction of that gate (keptFraction, gateJitterU). The
+// bool is false with no tach fault; callers then skip the scale altogether, not multiply by 1, so the
+// healthy path stays bit-identical. A fan with a pulse tach never calls it.
+func (pl *Plant) tachScale(gate int64) (float64, bool) {
+	f, ok := tachFault(pl.faults)
+	if !ok {
+		return 1, false
+	}
+	switch f.Kind {
+	case FaultTachDead:
+		return 0, true
+	case FaultWrongPPR:
+		return f.Params["ppr"] / BoardPPR, true
+	case FaultIntermittent:
+		return keptFraction(f.Params["loss"], gateJitterU(pl.seed, pl.port, gate)), true
+	}
+	return 1, false
+}
+
+// idealRPM is the rpm an ideal-tach fan's Frame and Current show: the shaft, times the running gate's
+// tach-fault factor when one is active.
+func (pl *Plant) idealRPM() float64 {
+	if f, ok := pl.tachScale(int64(pl.tach.gateEnd / TachGate)); ok {
+		return pl.state.RPM * f
+	}
+	return pl.state.RPM
+}
+
 // stepIdeal is the ideal-tach Step: exactly one advance call whose State becomes
 // the plant state (no split at gate edges, so the shaft is the v0.1.0 shaft bit
 // for bit). The 1 s gate reading is bookkeeping beside it: the step's rpm
@@ -124,6 +159,10 @@ func (pl *Plant) Step(duty float64, dt time.Duration) {
 // step, the area up to the edge comes from a second advance call on the step's
 // start state whose State is discarded. The rest of the step counts towards the
 // next gate.
+//
+// A tach fault scales the area each gate receives (tachScale): the part before a gate edge with
+// the ending gate's factor, the rest with the running gate's, so a fault set mid-gate gives a
+// time-weighted reading. With no tach fault the original expressions run unscaled.
 func (pl *Plant) stepIdeal(duty float64, dt time.Duration) {
 	t0, start := pl.t, pl.state
 	next, in := pl.advance(start, duty, dt)
@@ -134,21 +173,38 @@ func (pl *Plant) stepIdeal(duty float64, dt time.Duration) {
 	c := 0.0 // the part of this step's area already assigned to a gate
 	for g.gateEnd <= pl.t {
 		_, part := pl.advance(start, duty, g.gateEnd-t0)
-		g.reading = (g.gateArea + part.Area - c) / TachGate.Seconds()
+		if f, ok := pl.tachScale(int64(g.gateEnd / TachGate)); ok {
+			g.reading = (g.gateArea + (part.Area-c)*f) / TachGate.Seconds()
+		} else {
+			g.reading = (g.gateArea + part.Area - c) / TachGate.Seconds()
+		}
 		g.haveReading = true
 		g.gateArea, c = 0, part.Area
 		g.gateEnd += TachGate
 	}
-	g.gateArea += in.Area - c
+	if f, ok := pl.tachScale(int64(g.gateEnd / TachGate)); ok {
+		g.gateArea += (in.Area - c) * f
+	} else {
+		g.gateArea += in.Area - c
+	}
 }
 
 // stepTach is the Step of a fan with a pulse tach. It splits dt at the
 // NoiseBucket edges of plant time (every gate edge is a bucket edge) so that the
 // pulse count does not depend on how the ticks fall, advances the shaft over each
 // piece and counts the revolutions of its exact integral.
+//
+// A tach fault acts on the pulses the shaft produced (Tach.ordinal counts them all): tach_dead
+// loses every one, intermittent loses each with probability loss (dropU of the pulse ordinal), and
+// wrong_ppr makes the shaft produce the fault's ppr per revolution instead of the fan's. The phase
+// accumulator, the noise term and the shaft are untouched, so the fault is never shaft truth.
 func (pl *Plant) stepTach(duty float64, dt time.Duration) {
 	g := &pl.tach
 	ppr := float64(pl.params.Tach.PPR)
+	tf, hasTach := tachFault(pl.faults)
+	if hasTach && tf.Kind == FaultWrongPPR {
+		ppr = tf.Params["ppr"]
+	}
 	for rem := dt; rem > 0; {
 		bucket := int64(pl.t / NoiseBucket)
 		piece := min(rem, time.Duration(bucket+1)*NoiseBucket-pl.t)
@@ -166,8 +222,15 @@ func (pl *Plant) stepTach(duty float64, dt time.Duration) {
 		g.phase += max(area, 0) / 60 * ppr
 		n := math.Floor(g.phase + pulseEps)
 		g.phase -= n
-		g.pulses += int64(n)
-		g.gatePulses += int64(n)
+		whole := int64(n)
+		kept := whole
+		if hasTach {
+			kept = pl.keepPulses(tf, whole)
+		} else {
+			g.ordinal += whole
+		}
+		g.pulses += kept
+		g.gatePulses += kept
 
 		pl.t += piece
 		rem -= piece
@@ -178,6 +241,31 @@ func (pl *Plant) stepTach(duty float64, dt time.Duration) {
 			g.gateEnd += TachGate
 		}
 	}
+}
+
+// keepPulses numbers the whole pulses of a piece (Tach.ordinal) and returns how many of them the tach
+// path keeps under the tach fault f: none for tach_dead, each one unless dropU(seed, port, ordinal) is
+// below loss for intermittent, all of them for wrong_ppr (which acts on the pulse rate, not here). The
+// loop runs once per whole pulse: a few thousand hash calls per sim second at most.
+func (pl *Plant) keepPulses(f Fault, whole int64) int64 {
+	g := &pl.tach
+	switch f.Kind {
+	case FaultTachDead:
+		g.ordinal += whole
+		return 0
+	case FaultIntermittent:
+		loss := f.Params["loss"]
+		var kept int64
+		for i := int64(0); i < whole; i++ {
+			g.ordinal++
+			if dropU(pl.seed, pl.port, g.ordinal) >= loss {
+				kept++
+			}
+		}
+		return kept
+	}
+	g.ordinal += whole
+	return whole
 }
 
 // State is the dynamic state of the shaft.
@@ -196,7 +284,8 @@ func (pl *Plant) Params() Params { return pl.params.Clone() }
 
 // Frame is the value of the next port<N>.rpm bus frame, in rpm.
 //
-// For an ideal tach it is the shaft rpm, exactly as v0.1.0. For a tach fan it
+// For an ideal tach it is the shaft rpm, exactly as v0.1.0 (times the running gate's factor under a
+// tach fault, see tachScale). For a tach fan it
 // drains the whole pulses counted since the previous Frame and returns
 // pulses*60/(BoardPPR*elapsed), where elapsed is the plant time since that
 // Frame: at the 50 ms frame cadence and board ppr 2 one pulse is 600 rpm, and the
@@ -205,7 +294,7 @@ func (pl *Plant) Params() Params { return pl.params.Clone() }
 // down) a true mean pulse rate. With no time elapsed it returns the last value.
 func (pl *Plant) Frame() float64 {
 	if pl.params.Tach.PPR == 0 {
-		return pl.state.RPM
+		return pl.idealRPM()
 	}
 	g := &pl.tach
 	elapsed := pl.t - g.lastFrameT
@@ -219,11 +308,11 @@ func (pl *Plant) Frame() float64 {
 }
 
 // Current is the value of the rpm entry of a hello in-snapshot, in rpm: the shaft
-// rpm for an ideal tach, the last Frame value for a tach fan. It never drains
+// rpm (as Frame shows it under a tach fault) for an ideal tach, the last Frame value for a tach fan. It never drains
 // pulses, so a firmware reconnect does not steal them from the next Frame.
 func (pl *Plant) Current() float64 {
 	if pl.params.Tach.PPR == 0 {
-		return pl.state.RPM
+		return pl.idealRPM()
 	}
 	return pl.tach.last
 }

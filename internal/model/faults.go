@@ -389,12 +389,12 @@ func restFault(fs Faults) bool { return fs.Has(FaultStuck) || fs.Has(FaultUnplug
 // is active the shaft is at rest and nothing is held.
 func heldFault(fs Faults) bool { return fs.Has(FaultFrozen) && !restFault(fs) }
 
-// tachFault returns the active tach fault, if any. It is a copy; the plant reads its parameters once
-// per step.
+// tachFault returns the active tach fault, if any. The result shares its Params map with fs and is
+// read-only: the plant reads it on every step, so it is not copied.
 func tachFault(fs Faults) (Fault, bool) {
 	for _, f := range fs {
 		if f.Group() == GroupTach {
-			return f.Clone(), true
+			return f, true
 		}
 	}
 	return Fault{}, false
