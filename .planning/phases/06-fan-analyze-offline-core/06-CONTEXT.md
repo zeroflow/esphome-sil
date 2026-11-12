@@ -57,6 +57,12 @@ Not in this phase: the measuring firmware, the native API client, `sil fan-analy
 
   Each band is checked over several seeds on at least two synthetic fans: the shipped Arctic and a deliberately different fan.
 
+### Amendments after research (2026-11-12, confirmed by the user)
+- **D-23:** (amends D-22) The start-delay recovery band is relaxed to **0.2 s (two sample periods)**. The prototype met 0.1 s only on the high-signal fan.
+- **D-24:** (amends D-14) The verify metrics add **`steady_bias_up`, `steady_bias_down` and `start_latency`**, each with its own `max(floor, k × repeatability)` limit. Without them, up/down swap and start delay +1 s pass verify (D-17).
+- **D-25:** (refines D-22) The "deliberately different" synthetic fan is **fan2: ppr 4, noise 25, coast 8 s, start delay 0.9 s, start duty 0.18, stop duty 0.12**. A never-stops fan is added as a third fixture that asserts the `unobservable` path (D-10).
+- **D-26:** (amends D-01) The FakeBoard advances its **own virtual time** inside its `Board` methods (no goroutine). `clock.Manual` remains the clock of the SC2 engine equivalence test.
+
 ### Claude's Discretion
 - The exact NDJSON field names, the header layout and the plan TOML schema, within D-02..D-06.
 - The concrete step, dwell and settle values of the `default` and `holdout` plans, and the starting values of `DefaultTolerance`. They must satisfy D-17 and D-22, and the research proposals in FEATURES §Outputs and ARCHITECTURE §9 are the starting point.
