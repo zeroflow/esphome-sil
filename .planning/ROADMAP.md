@@ -151,12 +151,12 @@ Plans:
 - [ ] 06-01-PLAN.md — Tracer: `sil fan-analyze simulate` (FakeBoard on its own virtual time, default plan, versioned NDJSON recording) then `sil fan-analyze verify` (replay through model.Plant, shared estimator, rms_windowed with repeat-block repeatability, provisional tolerance, exit 0/1/2 contract); Plant.Pulses and exported cadence constants
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 06-02-PLAN.md — Strict recording reader (full refusal list, caps, seq gaps), holdout plan and strict plan files, recorded sample period, Board-seam invariant tests, fan2 fixture
+- [ ] 06-02-PLAN.md — Strict recording reader (full refusal list, caps in a fixed order, seq gaps), holdout plan and strict plan files, recorded sample period, Board-seam invariant tests, fan2 and pinned Noctua fixtures
 - [ ] 06-03-PLAN.md — SC2: replay equals the engine on the Manual clock (samples and rpm frames, both tach kinds); engine cadence aliases the model constants; replay and Pulses unit tests
 - [ ] 06-04-PLAN.md — Fit slice: fanlib.Marshal (template writer, round trip, [measured] in Params), fit core (dwell tails + isotonic, threshold scans, Nelder-Mead over replay, noise estimate, D-07 provenance, ppr warning), `sil fan-analyze fit` with the library-write guard
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 06-05-PLAN.md — Full verify metric set (steady points, bias, t90, start latency, start/stop duty RMS, windowed RMS), boundary and precision contracts, hold-out flag, `--tolerance` file, D-17 mutants and tolerance calibration
+- [ ] 06-05-PLAN.md — Full verify metric set (every steady point, threshold-adjacent ones relaxed per D-31, bias, t90, start latency, start/stop duty RMS, windowed RMS), boundary and precision contracts, hold-out flag, `--tolerance` file, D-17 mutants and tolerance calibration
 - [ ] 06-06-PLAN.md — Fit honesty and accuracy: flatness rule to `unobservable`, never-stops path, stop-duty profile, ramp-step tails, D-22/D-23 recovery bands on Arctic and fan2, Noctua unobservable path
 
 **Wave 4** *(blocked on Wave 3 completion)*
