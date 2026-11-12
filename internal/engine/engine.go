@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -77,12 +78,18 @@ type Change struct {
 	Fans map[int]PortConfig
 	// Faults are applied after Fans, in order, in the same inbox event (D-15, D-16). A port number
 	// the engine does not have is ignored, like Fans.
+	//
+	// Lifecycle clears are the engine's, not the caller's (FAULT-09): a replug in Fans clears the
+	// port's faults (reason fan_swap) and a stopping engine clears all of them (reason
+	// engine_stopped), each announced by a fault event; a replaced fault (one per conflict group)
+	// is announced with reason replaced.
 	Faults []FaultOp
 }
 
 // FaultOp is one fault operation on one port: set Kind with Params, clear Kind, or (Clear with an
 // empty Kind) clear every fault of the port. Params are complete; the supervisor's parser fills the
-// kind's defaults.
+// kind's defaults. A fault the engine clears by a lifecycle rule (reasons fan_swap, engine_stopped)
+// or by a replacement (reason replaced) is never a FaultOp of the caller's.
 type FaultOp struct {
 	Port   int
 	Kind   string
@@ -352,8 +359,25 @@ func New(cfg Config) *Engine {
 // Ready is closed once the engine listens on its bus socket.
 func (e *Engine) Ready() <-chan struct{} { return e.ready }
 
-// Snapshot returns the latest published state; safe from any goroutine.
-func (e *Engine) Snapshot() Snapshot { return *e.snap.Load() }
+// Snapshot returns the latest published state; safe from any goroutine. The fault lists in it are
+// the caller's own deep copies: every reader gets its own params maps, so two callers that edit
+// what they got never touch each other, the engine or the next snapshot (T-05-15). The copy is
+// made only for ports that have faults, so the healthy path allocates nothing.
+func (e *Engine) Snapshot() Snapshot {
+	s := *e.snap.Load()
+	cloned := false
+	for i := range s.Ports {
+		if len(s.Ports[i].Faults) == 0 {
+			continue
+		}
+		if !cloned {
+			s.Ports = slices.Clone(s.Ports)
+			cloned = true
+		}
+		s.Ports[i].Faults = s.Ports[i].Faults.Clone()
+	}
+	return s
+}
 
 func (e *Engine) publish() { e.snap.Store(e.build()) }
 
@@ -689,6 +713,10 @@ func (e *Engine) Run(ctx context.Context) error {
 // shows every button released. `sil watch`, `sil status` in a restart gap and the page then
 // agree with the firmware (CLI-03, UI-04), whichever way the engine stopped (restart,
 // shutdown or failure). No bus frame is sent: the bus is closed by now.
+//
+// A stopped engine holds no faults either: every active fault is cleared with a fault event
+// (reason engine_stopped) before the final publish, and the state and load events the clear
+// produced follow it. Sim restart, down and an engine that dies on its own share this path.
 func (e *Engine) stopped() {
 	if e.connected {
 		e.emit(events.Event{K: "firmware", V: false})
@@ -698,6 +726,22 @@ func (e *Engine) stopped() {
 			e.buttons[id] = false
 			e.emit(events.Event{K: "button", ID: id, V: false, Reason: "engine_stopped"})
 		}
+	}
+	// A stopped engine holds no faults either (FAULT-09): the next engine starts healthy, so every
+	// active fault is announced as cleared here (reason engine_stopped), before the final snapshot
+	// shows the ports healthy. Nothing about faults is carried over.
+	for i := range e.ports {
+		p := &e.ports[i]
+		_, cleared := p.plant.Faults().ClearAll()
+		if len(cleared) == 0 {
+			continue
+		}
+		p.plant.SetFaults(nil)
+		for _, c := range cleared {
+			e.emitFault(p, c, "engine_stopped")
+		}
+		e.emitState(p)
+		e.emitLoad(p, false)
 	}
 	e.holdUntil = map[string]time.Duration{}
 	e.connected, e.synced, e.proto = false, false, 0
@@ -904,6 +948,13 @@ func (e *Engine) handleApply(op applyOp) {
 		if pc, ok := op.change.Fans[p.cfg.Port]; ok {
 			pc.Port = p.cfg.Port
 			p.cfg = pc
+			// The old fan takes its faults with it (FAULT-09), also on a replug of the same fan id: a
+			// replug is a new plant. Each clear is announced, before the fan event, so no consumer keeps
+			// showing a fault that no longer acts. The new plant starts healthy by construction.
+			_, cleared := p.plant.Faults().ClearAll()
+			for _, c := range cleared {
+				e.emitFault(p, c, "fan_swap")
+			}
 			p.plant = model.NewPlant(pc.Fan, pc.Port, e.cfg.Seed)
 			e.emit(events.Event{K: "fan", Port: pc.Port, V: pc.FanID})
 			e.emitState(p)
