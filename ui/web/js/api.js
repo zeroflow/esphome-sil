@@ -5,6 +5,9 @@ export const OPS = {
   fans: ["GET", "/api/v1/fans"],
   set: ["POST", "/api/v1/set"],
   history: ["GET", "/api/v1/history"],
+  faults: ["GET", "/api/v1/faults"],
+  "fault.set": ["POST", "/api/v1/faults/set"],
+  "fault.clear": ["POST", "/api/v1/faults/clear"],
   "button.down": ["POST", "/api/v1/buttons/{id}/down"],
   "button.up": ["POST", "/api/v1/buttons/{id}/up"],
 };

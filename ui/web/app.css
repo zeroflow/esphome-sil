@@ -21,6 +21,8 @@
   --screen-edge: #3a4047;
   --led-off: #121416;
   --led-rim: #2a2e33;
+  --fault: #b48cff;
+  --fault-face: #2d2547;
 }
 
 html,
@@ -392,6 +394,70 @@ input.error {
 .readout .value.flow,
 .readout .value.watt {
   width: 6ch;
+}
+
+/* The fault bank (D-17): one bezel group per catalog group, grey softkeys inside, a lit key is violet.
+   Built by faults.js from the catalog, lit only from the store's ports[i].faults. */
+.bankwrap {
+  position: relative;
+  flex: none;
+}
+
+.bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 64px;
+}
+
+.fgroup {
+  position: relative;
+  box-sizing: border-box;
+  min-height: 64px;
+  padding: 12px 4px 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px;
+  border: 1px solid var(--edge);
+  border-radius: 2px;
+}
+
+.flegend {
+  position: absolute;
+  top: -8px;
+  left: 8px;
+  padding: 0 4px;
+  background: var(--bezel);
+  color: var(--text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+button.fkey {
+  min-width: 52px;
+  width: 52px;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Lit: the server reports the fault. Face, border, text, a 2 px bottom bar and the glow; the cue is
+   not colour alone (luminance, the bar and aria-pressed). */
+.fkey[aria-pressed="true"] {
+  background: var(--fault-face);
+  border-color: var(--fault);
+  border-bottom: 2px solid var(--fault);
+  color: var(--fault);
+  box-shadow: 0 0 8px 1px rgba(180, 140, 255, 0.6);
 }
 
 /* The scope screen: a screen-black well, filled by the plot. */

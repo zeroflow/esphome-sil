@@ -6,6 +6,7 @@
 // fake zero.
 
 import { renderButtons } from "./buttons.js";
+import { initFaultBank, renderFaults } from "./faults.js";
 import { initFanSelects, renderInputs } from "./inputs.js";
 import { initScopes, setLink as setScopeLink, setStale } from "./plot.js";
 
@@ -99,6 +100,7 @@ function buildPanels(n) {
       el.dataset.src = el.dataset.src.replace("{i}", String(i));
     }
     initFanSelects(frag);
+    initFaultBank(frag);
     host.appendChild(frag);
   }
   panelCount = n;
@@ -255,6 +257,7 @@ function paint(state, linkState) {
     }
   }
   renderInputs(state, linkState, (el) => shown(state, el));
+  renderFaults(state, linkState);
   renderButtons(state, linkState);
   paintRealTime(state);
   // Stale is a lost WebSocket after the page has been live once; before that CONNECTING rules.

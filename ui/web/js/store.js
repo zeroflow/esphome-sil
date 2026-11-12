@@ -2,6 +2,9 @@
 // frame after it changes the one field it names. The store holds what the API reported and
 // derives nothing: no connected or behind flags, no timing. A tach event sets the port's tach_rpm
 // and a load event its airflow_m3h and power_w exactly as the API reported them (null stays null).
+// A fault event changes the port's faults list the way the server changed it: set appends the kind (or
+// replaces its entry), update replaces the params of its entry, clear removes it. The store knows no
+// fault group: a replacement arrives as a clear and a set.
 
 let state = null;
 
@@ -10,6 +13,34 @@ function portAt(port) {
     return null;
   }
   return state.ports.find((p) => p.port === port) || null;
+}
+
+// foldFault applies one fault event to the faults list of port p. The server lists a port's faults
+// oldest first and a set of an active kind (not sent today) keeps its place, so the list equals the
+// status after any sequence of events.
+function foldFault(p, frame) {
+  if (!Array.isArray(p.faults)) {
+    p.faults = [];
+  }
+  const params = frame.v !== null && typeof frame.v === "object" ? frame.v : {};
+  const at = p.faults.findIndex((f) => f.kind === frame.id);
+  switch (frame.action) {
+    case "set":
+    case "update":
+      if (at >= 0) {
+        p.faults[at].params = params;
+      } else {
+        p.faults.push({ kind: frame.id, params });
+      }
+      break;
+    case "clear":
+      if (at >= 0) {
+        p.faults.splice(at, 1);
+      }
+      break;
+    default:
+      break;
+  }
 }
 
 // apply folds one frame (a parsed /ws message) into the state. It returns {resync: true} when the
@@ -57,6 +88,13 @@ export function apply(frame) {
       if (p && frame.v !== null && typeof frame.v === "object") {
         p.airflow_m3h = frame.v.airflow_m3h === undefined ? null : frame.v.airflow_m3h;
         p.power_w = frame.v.power_w === undefined ? null : frame.v.power_w;
+      }
+      return none;
+    }
+    case "fault": {
+      const p = portAt(frame.port);
+      if (p) {
+        foldFault(p, frame);
       }
       return none;
     }

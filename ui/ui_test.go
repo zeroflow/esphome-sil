@@ -14,7 +14,7 @@ import (
 
 // TestEmbedContents: the page files every test and the server rely on are in the embedded tree.
 func TestEmbedContents(t *testing.T) {
-	for _, name := range []string{"index.html", "app.css", "js/app.js", "js/store.js", "js/view.js", "js/api.js", "js/inputs.js", "js/message.js"} {
+	for _, name := range []string{"index.html", "app.css", "js/app.js", "js/store.js", "js/view.js", "js/api.js", "js/inputs.js", "js/message.js", "js/faults.js"} {
 		b, err := fs.ReadFile(FS(), name)
 		if err != nil {
 			t.Errorf("%s is not embedded: %v", name, err)

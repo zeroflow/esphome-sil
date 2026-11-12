@@ -17,6 +17,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/control"
 	"github.com/zeroflow/esphome-sil/internal/events"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
+	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
 // call is one recorded call on the bench: the operation, its arguments as text and when it came
@@ -51,6 +52,10 @@ type bench struct {
 
 	histHold chan struct{}                                      // non-nil while History answers are held
 	histFn   func(control.HistoryRequest) control.HistoryResult // replaces the broker's history when set
+
+	catalog    []control.FaultKindInfo // replaces the shipped fault catalog when set (SetCatalog)
+	muteFaults bool                    // fault changes mutate the status without events (MuteFaultEvents)
+	faultHold  chan struct{}           // non-nil while SetFault and ClearFault wait before they apply
 }
 
 // benchKey is a fixed 44-character base64 string standing in for the API key.
@@ -87,6 +92,7 @@ func newBench(t *testing.T) *bench {
 	for i := 1; i <= 4; i++ {
 		b.st.Ports = append(b.st.Ports, control.PortStatus{
 			Port: i, Fan: "arctic-p12-pwm-pst", Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
+			Faults: []control.Fault{},
 		})
 	}
 	// Port 1 reports a tach reading, airflow and power; the other ports report null for all three.
@@ -574,4 +580,259 @@ func (b *bench) FailWatchAfterSnapshot(err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.watchErr = err
+}
+
+// SetPorts trims or extends the bench status to n ports (a new port copies port 1's shape, with no
+// fault and null loads). Call it before the page loads.
+func (b *bench) SetPorts(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n < len(b.st.Ports) {
+		b.st.Ports = b.st.Ports[:n]
+	}
+	for len(b.st.Ports) < n {
+		i := len(b.st.Ports) + 1
+		b.st.Ports = append(b.st.Ports, control.PortStatus{
+			Port: i, Fan: "arctic-p12-pwm-pst", Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
+			Faults: []control.Fault{},
+		})
+	}
+}
+
+// SetCatalog makes Faults answer with kinds instead of the shipped catalog (nil restores it).
+func (b *bench) SetCatalog(kinds []control.FaultKindInfo) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.catalog = kinds
+}
+
+// MuteFaultEvents makes SetFault and ClearFault change the status without publishing events: what a page
+// sees only in its next snapshot, and never from a reply.
+func (b *bench) MuteFaultEvents(mute bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.muteFaults = mute
+}
+
+// HoldFaults makes SetFault and ClearFault wait (after they are recorded) until ReleaseFaults, so a test
+// can see what the page shows between a press and the server's report.
+func (b *bench) HoldFaults() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.faultHold == nil {
+		b.faultHold = make(chan struct{})
+	}
+}
+
+// ReleaseFaults lets the waiting SetFault and ClearFault calls (and later ones) go.
+func (b *bench) ReleaseFaults() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.faultHold != nil {
+		close(b.faultHold)
+		b.faultHold = nil
+	}
+}
+
+// Faults implements control.Control: the catalog (the shipped one unless SetCatalog gave another) and
+// the active faults per port of the bench status.
+func (b *bench) Faults(ctx context.Context) (control.FaultsResult, error) {
+	if err := b.enter("Faults"); err != nil {
+		return control.FaultsResult{}, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	kinds := b.catalog
+	if kinds == nil {
+		kinds = control.NewFaultCatalog()
+	}
+	res := control.FaultsResult{Kinds: append([]control.FaultKindInfo{}, kinds...), Ports: []control.PortFaultList{}}
+	for _, p := range clone(b.st).Ports {
+		res.Ports = append(res.Ports, control.PortFaultList{Port: p.Port, Faults: p.Faults})
+	}
+	return res, nil
+}
+
+// waitFaultHold blocks while the faults are held.
+func (b *bench) waitFaultHold(ctx context.Context) error {
+	b.mu.Lock()
+	hold := b.faultHold
+	b.mu.Unlock()
+	if hold == nil {
+		return nil
+	}
+	select {
+	case <-hold:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// modelFaults converts the wire faults of a bench port to the model's set.
+func modelFaults(fs []control.Fault) model.Faults {
+	out := make(model.Faults, 0, len(fs))
+	for _, f := range fs {
+		params := map[string]float64{}
+		for k, v := range f.Params {
+			params[k] = v
+		}
+		out = append(out, model.Fault{Kind: f.Kind, Params: params})
+	}
+	return out
+}
+
+// applyFaultChanges publishes one fault event per change (a replacement goes out as a clear with the
+// reason replaced) and mutates the port's faults to follow them one by one, then returns the reply
+// entry. With MuteFaultEvents the status is set to the result at once and nothing is published.
+func (b *bench) applyFaultChanges(port int, next model.Faults, changes []model.FaultChange) control.PortFaults {
+	b.mu.Lock()
+	mute := b.muteFaults
+	b.mu.Unlock()
+	reply := control.PortFaults{Port: port, Faults: control.NewFaults(next), Changed: []control.FaultChange{}}
+	for _, c := range changes {
+		reply.Changed = append(reply.Changed, control.FaultChange{Kind: c.Kind, Action: c.Action})
+	}
+	if mute {
+		b.Mutate(func(st *control.Status) { st.Ports[port-1].Faults = control.NewFaults(next) })
+		return reply
+	}
+	for _, c := range changes {
+		kind, _ := model.FaultKindOf(c.Kind)
+		ev := events.Event{K: "fault", Port: port, ID: c.Kind, Group: kind.Group, Action: c.Action, V: copyParams(c.Params)}
+		if c.Action == model.ActionReplaced {
+			ev.Action, ev.Reason = model.ActionClear, "replaced"
+		}
+		c := c
+		b.Emit(ev, func(st *control.Status) {
+			cur := modelFaults(st.Ports[port-1].Faults)
+			switch c.Action {
+			case model.ActionSet, model.ActionUpdate:
+				if i := indexKind(cur, c.Kind); i >= 0 {
+					cur[i].Params = copyParams(c.Params)
+				} else {
+					cur = append(cur, model.Fault{Kind: c.Kind, Params: copyParams(c.Params)})
+				}
+			default:
+				if i := indexKind(cur, c.Kind); i >= 0 {
+					cur = append(cur[:i], cur[i+1:]...)
+				}
+			}
+			st.Ports[port-1].Faults = control.NewFaults(cur)
+		})
+	}
+	return reply
+}
+
+func indexKind(fs model.Faults, kind string) int {
+	for i, f := range fs {
+		if f.Kind == kind {
+			return i
+		}
+	}
+	return -1
+}
+
+func copyParams(m map[string]float64) map[string]float64 {
+	out := make(map[string]float64, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// portFaults returns the current faults of a bench port (1-based) as the model's set.
+func (b *bench) portFaults(port int) model.Faults {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return modelFaults(b.st.Ports[port-1].Faults)
+}
+
+// badPort is the refusal of a port the bench does not have.
+func (b *bench) badPort(port int) error {
+	b.mu.Lock()
+	n := len(b.st.Ports)
+	b.mu.Unlock()
+	if port < 1 || port > n {
+		return apperr.Failed("invalid_argument", fmt.Sprintf("port %d is not one of 1..%d", port, n), map[string]any{"port": port, "known": fmt.Sprintf("1..%d", n)})
+	}
+	return nil
+}
+
+// SetFault implements control.Control the way the page needs it: the call is recorded with the request
+// as compact JSON, FailNext("SetFault") answers with the armed error, and otherwise the request is
+// validated (a port of the bench, a kind of model.FaultKinds, numeric params; no ranges) and applied by
+// the model's set rules, as one fault event per change.
+func (b *bench) SetFault(ctx context.Context, r control.FaultSetRequest) (control.FaultResult, error) {
+	raw, _ := json.Marshal(r)
+	if err := b.enter("SetFault", string(raw)); err != nil {
+		return control.FaultResult{}, err
+	}
+	if err := b.waitFaultHold(ctx); err != nil {
+		return control.FaultResult{}, err
+	}
+	if err := b.badPort(r.Port); err != nil {
+		return control.FaultResult{}, err
+	}
+	kind, ok := model.FaultKindOf(r.Kind)
+	if !ok {
+		return control.FaultResult{}, apperr.Failed("unknown_fault", fmt.Sprintf("unknown fault %q", r.Kind), map[string]any{"kind": r.Kind})
+	}
+	params := kind.Defaults()
+	for name, v := range r.Params {
+		text := strings.TrimSpace(string(v))
+		var s string
+		if json.Unmarshal([]byte(text), &s) == nil {
+			text = s
+		}
+		f, err := strconv.ParseFloat(text, 64)
+		if err != nil {
+			return control.FaultResult{}, apperr.Failed("invalid_argument", fmt.Sprintf("%s needs a finite number, got %s", name, text), map[string]any{"key": name, "value": text})
+		}
+		params[name] = f
+	}
+	next, changes := b.portFaults(r.Port).Set(model.Fault{Kind: r.Kind, Params: params})
+	return control.FaultResult{Ports: []control.PortFaults{b.applyFaultChanges(r.Port, next, changes)}}, nil
+}
+
+// ClearFault implements control.Control the way the page needs it: recorded as compact JSON, FailNext
+// ("ClearFault") answers with the armed error, and otherwise one kind of a port, a whole port or (no
+// port) every port is cleared by the model's rules, as one fault event per change.
+func (b *bench) ClearFault(ctx context.Context, r control.FaultClearRequest) (control.FaultResult, error) {
+	raw, _ := json.Marshal(r)
+	if err := b.enter("ClearFault", string(raw)); err != nil {
+		return control.FaultResult{}, err
+	}
+	if err := b.waitFaultHold(ctx); err != nil {
+		return control.FaultResult{}, err
+	}
+	var ports []int
+	if r.Port == nil {
+		b.mu.Lock()
+		for _, p := range b.st.Ports {
+			ports = append(ports, p.Port)
+		}
+		b.mu.Unlock()
+	} else {
+		if err := b.badPort(*r.Port); err != nil {
+			return control.FaultResult{}, err
+		}
+		ports = []int{*r.Port}
+	}
+	res := control.FaultResult{Ports: []control.PortFaults{}}
+	for _, port := range ports {
+		cur := b.portFaults(port)
+		var next model.Faults
+		var changes []model.FaultChange
+		if r.Kind != "" {
+			if _, ok := model.FaultKindOf(r.Kind); !ok {
+				return control.FaultResult{}, apperr.Failed("unknown_fault", fmt.Sprintf("unknown fault %q", r.Kind), map[string]any{"kind": r.Kind})
+			}
+			next, changes = cur.Clear(r.Kind)
+		} else {
+			next, changes = cur.ClearAll()
+		}
+		res.Ports = append(res.Ports, b.applyFaultChanges(port, next, changes))
+	}
+	return res, nil
 }

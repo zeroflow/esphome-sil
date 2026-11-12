@@ -2,6 +2,7 @@
 // `sil watch` lines; store.js folds them into the status mirror.
 import { ApiError, call } from "./api.js";
 import { initButtons, onHeld, onReleased } from "./buttons.js";
+import { onCatalog } from "./faults.js";
 import { initEnv, onFans } from "./inputs.js";
 import { showError } from "./message.js";
 import { loadHistory, pushSample, resetScopes, setFanMax } from "./plot.js";
@@ -12,7 +13,7 @@ const RETRY_MIN_MS = 500;
 const RETRY_MAX_MS = 5000;
 
 // The kinds of `sil watch`, plus the opt-in plot samples.
-const KINDS = "duty,rpm,tach,state,fan,load,button,env,leds,firmware,sim,sample";
+const KINDS = "duty,rpm,tach,state,fan,load,fault,button,env,leds,firmware,sim,sample";
 // The history to fetch on every (re)connect: the 60 s window plus a 2 s margin.
 const HISTORY_WINDOW_S = 62;
 // The most sample frames held back while the history request is out (5 minutes at 10 Hz, the
@@ -56,6 +57,21 @@ async function loadFans() {
     }
   }
   syncFanMax();
+  refresh();
+}
+
+// loadFaults fetches the fault catalog once per connection, next to the fan list; every port's key
+// bank is built from it. A failed fetch leaves the banks unavailable and the server's words in the
+// message line.
+async function loadFaults() {
+  try {
+    onCatalog(await call("faults"));
+  } catch (err) {
+    onCatalog(null);
+    if (err instanceof ApiError) {
+      showError(err.message);
+    }
+  }
   refresh();
 }
 
@@ -195,6 +211,7 @@ function onFrame(ws, data) {
     startJoin(ws);
     syncFanMax();
     loadFans();
+    loadFaults();
   }
   if (res.resync) {
     lost(ws);
