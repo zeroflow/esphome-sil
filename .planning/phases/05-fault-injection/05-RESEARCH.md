@@ -118,7 +118,7 @@ No new dependencies. Everything is stdlib plus what `go.mod` already holds. [VER
 
 | Instead of | Could Use | Tradeoff |
 |------------|-----------|----------|
-| Faults recorded in `supervisor.fans` (ARCHITECTURE.md §3 sketch) | engine-only | The sketch had faults surviving a sim restart; FAULT-09 reverses that, so a supervisor record would have to be cleared on every restart and would add a second source of truth. Engine-only is simpler and is what FAULT-09 means. See Open Question 1. |
+| Faults recorded in `supervisor.fans` (ARCHITECTURE.md §3 sketch) | engine-only | The sketch had faults surviving a sim restart; FAULT-09 reverses that, so a supervisor record would have to be cleared on every restart and would add a second source of truth. Engine-only is simpler and is what FAULT-09 means. Resolved: engine-only (Open Question 1, CONTEXT D-20). |
 | Path-parameter rows (`POST /api/v1/ports/{port}/faults/{kind}`) | body-parameter rows (`POST /api/v1/faults/set`, `POST /api/v1/faults/clear`) | The CSRF test substitutes only `{id}` in `op.Path`; body rows need no test change and match `set`. Recommended: body rows. |
 | Per-pulse stateful RNG for `intermittent` | stateless hash of (seed, port, pulse ordinal) | Stateless is the rule (MODEL-10, no `math/rand`) and is tick-timing independent |
 
@@ -224,7 +224,7 @@ Because the wrapper is a pure function of its arguments, the gate-edge partial a
 - `wrong_ppr{ppr}`: use `ppr` from the fault instead of `float64(pl.params.Tach.PPR)`. Board ppr stays `BoardPPR`; the reading scales by `ppr/BoardPPR` exactly as required. [VERIFIED: internal/model/tach.go: `BoardPPR = 2`]
 - `tach_dead`: still run the phase accumulator (so clearing resumes cleanly) but add 0 to `pulses`/`gatePulses`.
 - `intermittent{loss}`: for each of the `n` whole pulses, increment a **pulse ordinal** on `Tach` (new field, always incremented, whether or not the fault is active) and drop the pulse when `unit(dropHash(seed, port, ordinal)) < loss`. The hash is a new function in `noise.go` with its own domain constant mixed into the key, so `z(seed, port, bucket)` values never move (D-09 "one stream per purpose"). Ordinal-keyed (not sim-time keyed) makes the drop pattern independent of tick timing, the same property the bucket split gives the noise.
-- **Ideal-tach fans** (`Params.Tach.PPR == 0`, every schema 1 fan) have no pulses. `Frame()`, `Current()` and the gate area of `stepIdeal` must apply one scale helper: `tach_dead` → 0, `wrong_ppr` → `ppr/BoardPPR`, `intermittent` → `1-loss` (expected value; a documented limit, ideal fans have no pulse train to thin). Scale `in.Area` and `part.Area` where they enter `g.gateArea` (not the shaft state) so the reading is time-weighted when a fault is set mid-gate. With no tach fault active the scale is exactly 1 and the schema 1 bit-identity guarantee in the `Plant` doc comment is preserved: **skip the multiply when the scale is 1**, do not multiply by 1.0 (that is bit-identical anyway, but the explicit branch keeps the property obviously true).
+- **Ideal-tach fans** (`Params.Tach.PPR == 0`, every schema 1 fan) have no pulses. `Frame()`, `Current()` and the gate area of `stepIdeal` must apply one scale helper: `tach_dead` → 0, `wrong_ppr` → `ppr/BoardPPR`, `intermittent` → `1-loss` (expected value; a documented limit, ideal fans have no pulse train to thin; *superseded 2026-11-12 by the CONTEXT D-09 amendment: a seeded per-gate jitter factor with mean 1-loss, see plan 05-02*). Scale `in.Area` and `part.Area` where they enter `g.gateArea` (not the shaft state) so the reading is time-weighted when a fault is set mid-gate. With no tach fault active the scale is exactly 1 and the schema 1 bit-identity guarantee in the `Plant` doc comment is preserved: **skip the multiply when the scale is 1**, do not multiply by 1.0 (that is bit-identical anyway, but the explicit branch keeps the property obviously true).
 
 ### Pattern 3: Faults live in the plant; the engine is the only writer; events at the engine
 
@@ -238,8 +238,8 @@ Because the wrapper is a pure function of its arguments, the gate-edge partial a
 `Broker.History` returns `(seq, samples)` from a 3000-slot sample ring filled inside `Publish` under `mu`, the same critical section that assigns `seq`. [VERIFIED: internal/events/events.go: `HistoryCap = 3000`, `if ev.K == SampleKind { b.record(ev) }`]. Add, in the same critical section:
 
 - `fault` appended to `Kinds` (so `sil watch` default and `kind=fault` work). `UnknownKind` and `WatchRequest.Validate` read `Kinds`, so nothing else changes. [VERIFIED: events.go:24 `var Kinds = []string{"duty", "rpm", "tach", "load", "state", "fan", "button", "env", "leds", "firmware", "sim"}`]
-- A bounded fault ring (recommend 1024 events) plus a `base` map `(port,kind) → last set/update event` into which **evicted** events are folded. `History(window)` then returns: the fault events with `t >= t0` (t0 = newest sample t − window; whole ring when there are no samples or window ≤ 0), and `active_at_start` = `base` folded forward with ring events having `t < t0`. This stays exact however long a fault has been active, and memory stays bounded. A fault set 10 minutes ago and never changed still appears (it was folded into `base` when its set event fell off the ring), so the page draws its open band from the left edge.
-- `HistoryResult` gains `Faults []events.Event` and `FaultsActive []…` (never null, same rule as `Samples`; `opHistory` already normalises `Samples`). `seq` stays consistent with both because both are recorded under `mu`.
+- *(Superseded 2026-11-12 by the CONTEXT D-19 amendment: fault events are retained by time, not in a 1024-event ring, and the cut is always the window start; see plan 05-09.)* A bounded fault ring (recommend 1024 events) plus a `base` map `(port,kind) → last set/update event` into which **evicted** events are folded, plus the largest t of any evicted event (the horizon). `History(window)` cuts the fault events at `faults_from` = max(t0, horizon + 1 µs), where t0 = newest sample t − window (no lower bound when there are no samples or window ≤ 0; the horizon term is absent while nothing was evicted). It returns the fault events with `t >= faults_from` and `active_at_start` = `base` folded forward with the ring events having `t < faults_from`. Fault events are published by one engine at a time on a clock that never goes back, so t never decreases with seq and every evicted event has `t < faults_from`. Both lists are therefore exact for the instant `faults_from`, however long a fault has been active, and memory stays bounded. `faults_from` equals t0 unless more than 1024 fault events were published after t0 (A9). A fault set 10 minutes ago and never changed still appears (it was folded into `base` when its set event fell off the ring), so the page draws its open band from the left edge.
+- `HistoryResult` gains `Faults []events.Event`, `FaultsAtStart []events.Event` (never null, same rule as `Samples`; `opHistory` already normalises `Samples`) and `FaultsFrom int64` (`faults_from`, µs of sim time). `seq` stays consistent with all three because they are recorded under `mu`.
 
 ### Pattern 5: Operation rows, request types, error mapping
 
@@ -332,7 +332,7 @@ See Pattern 5. Also: a registered code that nothing uses fails the scan, so add 
 `app.js` holds `sample` frames in `join.held` until `GET /api/v1/history` answers, then replays those with `seq > res.seq`. `fault` frames that arrive during the join must be held the same way (UI-SPEC: "Live fault events that arrive in between … are drawn once history is in"), and `loadHistory` must **replace** the marks as it replaces the rings. `HELD_MAX` (3000) counts both. `failJoin` must also clear marks.
 
 ### Pitfall 13: `Set` during a restart gap vs a fault op during a restart gap
-`Set` in a gap "stands" because the recorded inputs/fans seed the next engine. A fault op has nothing recorded and sim restart clears faults, so in a gap it must fail rather than answer success for a change that vanishes (Pattern 7). Recommended answers: set → `engine_failed` message "the simulator engine is not running; nothing was applied" with `detail.restarting=true`; clear → success with empty `changed` (the restart already cleared everything; teardown idempotence, D-04). See Open Question 2.
+`Set` in a gap "stands" because the recorded inputs/fans seed the next engine. A fault op has nothing recorded and sim restart clears faults, so in a gap it must fail rather than answer success for a change that vanishes (Pattern 7). Recommended answers: set → `engine_failed` message "the simulator engine is not running; nothing was applied" with `detail.restarting=true`; clear → success with empty `changed` (the restart already cleared everything; teardown idempotence, D-04). Resolved as recommended (Open Question 2, CONTEXT D-21).
 
 ### Pitfall 14: Layout test baselines
 UI-SPEC moves `TestLayoutDesktop` from 1280x720 to 1278x1308 and 2560x1305 and keeps a 1280x720 "scrolls but scope >= 128" assertion. The `uitest` Chrome is launched once at 1280x720 in `TestMain` [VERIFIED: uitest/harness_test.go `Width: 1280, Height: 720`], so the planner must resize per test (CDP device metrics) or launch a second browser; do not change the global size for the other uitests.
@@ -416,11 +416,13 @@ Recommended initial rows (all `[ASSUMED]`, Assumptions Log A1): `stuck`, `frozen
 
 ```go
 // recordFault runs inside Publish under b.mu. When the ring is full the evicted event is folded
-// into base, so "active at window start" stays exact for a fault older than the ring.
+// into base and its t raises the horizon, so the faults active at the cut (faults_from, A9) stay
+// exact for a fault older than the ring.
 func (b *Broker) recordFault(ev Event) {
 	if b.faultN == FaultHistoryCap {
 		old := b.faultRing[b.faultStart]
 		foldActive(b.base, old) // set/update: base[port,kind]=old; clear: delete
+		b.horizon, b.evicted = max(b.horizon, old.T), true
 		b.faultStart = (b.faultStart + 1) % FaultHistoryCap
 		b.faultN--
 	}
@@ -479,23 +481,26 @@ Probe output: `fault clear` parsed with `Port == nil`; `fault clear 0` parsed wi
 | A1 | Param names, defaults and ranges: `late_start{start_duty 0.15 [0,0.9], delay_s 3 [0,30]}`, `degraded{max_rpm 0.7 [0.1,1], tau 2 [1,10]}`, `wrong_ppr{ppr 4 [1,16], integer}`, `intermittent{loss 0.3 [0.01,0.95]}` | Code Examples | Part of the CLI/JSON surface agents script against (D-08 "costly"); confirm before the plan locks them |
 | A2 | An omitted param on a repeat `set` takes its **default** (not its current value) | Pattern 3 | `sil fault set 1 degraded tau=3` resets `max_rpm` to 0.7; a user might expect "keep current" |
 | A3 | Re-setting an active kind with identical params is a silent no-op (no event, `changed: []`) | Pattern 3 | A test expecting an `update` event on every set would hang; D-03 says "new params" |
-| A4 | `intermittent` on an ideal-tach fan scales by `1-loss` (expected value) | Pattern 2 | Ideal fans have no pulse train; a deterministic thinning differs from the pulse-drop behaviour on tach fans |
+| A4 | `intermittent` on an ideal-tach fan scales by `1-loss` (expected value). **Superseded 2026-11-12 (maintainer, CONTEXT D-09 amendment):** a seeded per-gate keyed-hash jitter in its own domain, mean 1-loss, never above 1; no documented limit | Pattern 2 | Ideal fans have no pulse train; a deterministic thinning differs from the pulse-drop behaviour on tach fans |
 | A5 | `late_start` clamps the effective start duty at 1; `degraded` freezes the coast tau | Pattern 1 | Behavioural details D-08 does not state |
 | A6 | New code `unknown_fault` (ExitFailed) rather than reusing `invalid_argument` | Pattern 5 | Discretion item; costs one registry line and a test |
-| A7 | A fault `set` in a SimRestart gap answers `engine_failed` (exit class 2) and a `clear` there succeeds with no change | Pitfall 13 | A transient condition reported as an infra error; alternative is waiting for the next engine (more code) |
+| A7 | A fault `set` in a SimRestart gap answers `engine_failed` (exit class 2) and a `clear` there succeeds with no change. **Confirmed by the maintainer 2026-11-12 (CONTEXT D-21).** | Pitfall 13 | A transient condition reported as an infra error; alternative is waiting for the next engine (more code) |
 | A8 | One reply type `{"results":[{port,faults,changed}]}` for set, clear and clear-all | Pattern 5 | Deviates from the literal single-object example of D-16 (allowed: "shape at Claude's discretion") |
-| A9 | Fault ring size 1024 events and fault events carrying `ID`=kind, flat `Action`/`Params`/`Reason` fields on `events.Event` | Pattern 4 | A toggle loop of more than 1024 events inside the window loses the oldest events of the window (active-at-start stays exact) |
+| A9 | Fault ring size 1024 events and fault events carrying `ID`=kind, flat `Action`/`Params`/`Reason` fields on `events.Event` | Pattern 4 | When more than 1024 fault events were published after a window's start, the window reaches events evicted from the ring. The fault part of the reply then starts at `faults_from` (1 µs after the largest evicted t) instead of at the window start, and `faults` and `faults_at_start` are exact for that instant. `faults_from` equals the window start whenever nothing inside the window was evicted. (An earlier version of this row said active-at-start stays exact at the window start in that case. It does not, because the base then already holds events at or after the window start.) **Superseded 2026-11-12 (maintainer, CONTEXT D-19 amendment "Always exact"):** retention is by time (300 s, the sample history and the longest API window), never by count; `faults_from` always equals the window start; a `FaultHistoryMax` safety valve refuses new sets with `fault_history_full` instead of dropping history (plan 05-09) |
 | A10 | `stuck` locked-rotor power uses `Datasheet.PowerW` (the value at `RefRPM`) as "datasheet max" | Pattern 1 | D-11 calls it "an approximation" already; confirm acceptable |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Supervisor-side fault record: yes or no?**
-   - What we know: CONTEXT code_context says "Fault state is recorded here [supervisor]"; FAULT-09 clears faults on sim restart and leaves them across fw restart (which never touches the engine). The only engine replacement is `SimRestart`.
-   - What's unclear: whether the maintainer wants a supervisor record for some reason not visible in the lifecycle rules.
-   - Recommendation: engine-only. It removes a second source of truth and makes `applyChange` need no fault recording. Flag it in the plan as a deliberate refinement of the code_context hint.
+   - What we know: CONTEXT code_context said "Fault state is recorded here [supervisor]" (since corrected). FAULT-09 clears faults on sim restart and keeps them across fw restart, which never touches the engine. The only engine replacement is `SimRestart`.
+   - What was unclear: whether the maintainer wanted a supervisor record for some reason not visible in the lifecycle rules.
+   - Recommendation: engine-only. It removes a second source of truth, and `applyChange` then needs no fault recording.
+   - **RESOLVED (maintainer, 2026-11-12): engine only.** Faults live in the engine's plants and the supervisor keeps no record. Recorded as CONTEXT D-20; 05-01 builds it.
 2. **Gap behaviour for fault `set`.**
-   - Recommendation: refuse (A7). Alternative (wait for the new engine in `s.slot`, bounded) costs a poll loop and an extra timeout path; not worth it for a case only reachable by concurrent callers.
-3. **Should `sil fault list` and `status` also show the instance-level catalog version?** Not needed; skip.
+   - Recommendation: refuse (A7). The alternative (wait, bounded, for the new engine in `s.slot`) costs a poll loop and an extra timeout path. That is not worth it for a case only concurrent callers can reach.
+   - **RESOLVED (maintainer, 2026-11-12): refuse set, no-op clear.** In a SimRestart gap, `fault set` answers `engine_failed` with detail `{restarting: true}`, and `fault clear` succeeds with nothing changed (`faults: []`, `changed: []` per covered port). Recorded as CONTEXT D-21. 05-01 implements set, 05-08 implements clear, and 05-03 tests both.
+3. **Should `sil fault list` and `status` also show the instance-level catalog version?** Not needed.
+   - **RESOLVED: skip.** No plan adds a catalog version, and the catalog is read from `model.FaultKinds` on every call.
 
 ## Environment Availability
 
@@ -536,7 +541,7 @@ Probe output: `fault clear` parsed with `Port == nil`; `fault clear 0` parsed wi
 | FAULT-09 (3.1 invariants) | Set/SimRestart concurrency intact after `applyChange` extraction | unit, race | `go test -race -count=50 -run 'TestSet(RollbackDoesNotRaceSet|InTheShutdownWindowIsStopping|CancelledByShutdownRollsBack|AndSimRestartKeepRecordAndEngineEqual|InARestartGapIsKept)' ./internal/supervisor/` | ✅ existing |
 | FAULT-10 | key bank built from catalog; lit iff in `ports[i].faults`; press sets with defaults; menu applies/clears; all calls are LAN rows | browser | `make test-ui UI_RUN='Fault'` ; `make test-pkg PKG=./ui RUN='TestJSOpsInOperations'` | ❌ Wave 0 `uitest/faults_test.go`; `ui_test.go` ✅ |
 | FAULT-11 | bands/lanes/flags drawn from history + live events; marks equal before and after reload; pruned at 62 s | browser | `make test-ui UI_RUN='Fault|Plot|Layout'` | ❌ Wave 0 |
-| History | fault events in window + active-at-window-start exact beyond ring eviction | unit | `make test-pkg PKG=./internal/events RUN='Fault'` | ❌ Wave 0 |
+| History | fault events and active-at-start exact at `faults_from`, which equals the window start unless the window reaches evicted events (A9) | unit | `make test-pkg PKG=./internal/events RUN='Fault'` | ❌ Wave 0 |
 | Firmware-visible | real firmware sees stuck/dead/wrong ppr via `portN.rpm` | e2e | `make e2e E2E_RUN='TestFault'` | ❌ Wave 0 `e2e/faults_test.go` |
 
 ### Sampling Rate

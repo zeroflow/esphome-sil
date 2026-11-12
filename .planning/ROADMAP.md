@@ -101,7 +101,32 @@ Plans:
   4. Faults follow the fixed lifecycle: kept across `sil fw restart`, cleared by `sil sim restart` and `sil down`, and cleared with a `fault` event when that port's fan is swapped.
   5. On the web page the developer sets and clears faults per port through the same API the CLI uses, and each port's uPlot scope marks the intervals in which a fault was active on that port.
 
-**Plans**: TBD
+**Plans**: 11 plans (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
+
+Plans:
+**Wave 1**
+- [ ] 05-01-PLAN.md — Tracer: `sil fault set 1 stuck` end to end to the real firmware (FaultKinds table, Plant overlay, engine fault op and `fault` events, status faults, the `fault.set` LAN row, `applyChange` extracted from Set as its own no-behaviour-change commit; faults engine-only, set refused in a restart gap; 13 files accepted by the maintainer as the first tracer)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 05-02-PLAN.md — Model behaviour of frozen, no_start, late_start, degraded, unplugged (D-11 airflow/power) and tach_dead, wrong_ppr, intermittent (own hash domains; seeded per-gate jitter on ideal-tach fans), checked through Engine.Do to the firmware's frames
+- [ ] 05-04-PLAN.md — Lifecycle: fan swap, sim restart, down and engine death clear faults with reasoned events; fw restart keeps them
+- [ ] 05-08-PLAN.md — `sil fault clear` (kind/port/all, no-op in a restart gap) and `sil fault list` (catalog plus active faults) with their LAN rows, on the 05-01 path
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 05-03-PLAN.md — Refused input and edge cases of the fault API: registered codes, param boundaries from the table, set/update/replace/no-op replies, clear forms, restart gap, shutdown, concurrency with Set/SimRestart, JSON bodies, CLI grammar and help
+- [ ] 05-05-PLAN.md — Page key bank (Tek front panel): catalog-built keys lit only from server state, unlit press sets with defaults, every key-state style, 1278x1308 and 2560x1305 layout baselines, parity
+- [ ] 05-09-PLAN.md — Exact fault history: `faults`, `faults_at_start` and `faults_from` (the window start) in `sil history` for every window, fault events kept by time (300 s) with a base fold, `fault_history_full` safety valve
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 05-10-PLAN.md — The key bank's E1 states: pending, refused, catalog unavailable/empty, stale, zero-one-many, long labels, wrapping groups
+- [ ] 05-11-PLAN.md — Scope fault marks (wash, lanes, flags) from live events and the exact history, equal after a reload, independent of the menu
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 05-06-PLAN.md — Parameter side menu (Apply in place, Clear) on a lit key
+
+**Wave 6** *(blocked on Wave 5 completion)*
+- [ ] 05-07-PLAN.md — Acceptance through the real firmware for every kind, lifecycle through real restarts, real-page check, README, all gates
+
 **UI hint**: yes
 
 ### Phase 6: fan-analyze Offline Core
@@ -165,7 +190,7 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
-| 5. Fault Injection | v0.2.0 | 0/TBD | Not started | - |
+| 5. Fault Injection | v0.2.0 | 0/11 | Planned | - |
 | 6. fan-analyze Offline Core | v0.2.0 | 0/TBD | Not started | - |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
