@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 05
 current_phase_name: Fault Injection
 status: executing
-stopped_at: Completed 05-04-PLAN.md
-last_updated: "2026-11-12T14:45:38.846Z"
+stopped_at: Completed 05-08-PLAN.md
+last_updated: "2026-11-12T14:50:40.885Z"
 last_activity: 2026-11-12
 last_activity_desc: Phase 05 execution started
-state_head: 7985a2d55cc77515f43e16abaa043c884eb2e5ca
+state_head: c25ea3f12847a52f3439146c7a058d71f8ca137e
 progress:
   total_phases: 5
   completed_phases: 1
   total_plans: 21
-  completed_plans: 13
+  completed_plans: 14
   percent: 20
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-11)
 ## Current Position
 
 Phase: 05 (Fault Injection) — EXECUTING
-Plan: 4 of 11
+Plan: 5 of 11
 Status: Ready to execute
 Last activity: 2026-11-12 — Phase 05 execution started
 
@@ -111,6 +111,7 @@ Progress: [██░░░░░░░░] 20%
 | Phase 05 P01 | 15 min | 1 tasks | 15 files |
 | Phase 05 P02 | 9 min | 2 tasks | 8 files |
 | Phase 05 P04 | 5 min | 1 tasks | 3 files |
+| Phase 05 P08 | 20 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -233,6 +234,8 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-02: ideal-tach intermittent is a seeded per-gate kept fraction (1-loss)+min(loss,1-loss)(2u-1), clamped to [0,1], from gateJitterU in its own hash domain; pulse tach drops per pulse ordinal via dropU; z untouched
 - [Phase 05]: 05-02: effectiveParams returns the loaded params value itself when no param-editing fault is active; no_start is StartDuty 2, late_start clamps at 1, degraded keeps the healthy coast tau
 - [Phase 05]: 05-04: Engine.Snapshot() deep-copies fault lists per call (T-05-15); lifecycle clears (fan_swap, engine_stopped) are engine events with reasons, nothing recorded in the supervisor
+- [Phase 05]: 05-08: a fault clear in a SimRestart gap succeeds with faults [] and changed [] per covered port (the restart clears every fault, D-21); stopping wins
+- [Phase 05]: 05-08: parseFaultSet and parseFaultClear share badFaultPort; fault.clear and faults are LAN rows, faults is a reviewed CSRF read
 
 ### Pending Todos
 
@@ -271,8 +274,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T14:45:38.800Z
-Stopped at: Completed 05-04-PLAN.md
+Last session: 2026-11-12T14:50:40.841Z
+Stopped at: Completed 05-08-PLAN.md
 Resume file: None
 
 ## Needs Human
