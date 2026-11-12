@@ -19,16 +19,16 @@
 
 ### Fault Injection (FAULT)
 
-- [ ] **FAULT-02**: Developer can make a fan stuck/blocked (RPM 0 at any duty) or frozen at its current RPM
-- [ ] **FAULT-03**: Developer can give a fan a late start (raised start duty, longer start delay) or no start at all from standstill
-- [ ] **FAULT-04**: Developer can inject tach faults: dead tach while the fan spins, wrong ppr (firmware RPM scaled by ppr/2), intermittent pulse loss
-- [ ] **FAULT-05**: Developer can unplug a fan (no RPM, no load) and replug it at runtime
-- [ ] **FAULT-06**: Developer can degrade a fan (lower max RPM, slower response) with parameters
-- [ ] **FAULT-07**: Developer can set, clear and list faults per port with `sil fault set/clear/list` and the JSON API (new `control.Operations` rows); refused input gets a registered error code
-- [ ] **FAULT-08**: Active faults appear in `sil status`, and every fault change emits a `fault` event in `sil watch`
-- [ ] **FAULT-09**: Faults follow fixed lifecycle rules: cleared by `sil sim restart` and `sil down`, kept across a firmware restart, cleared (with an event) when that port's fan is swapped
-- [ ] **FAULT-10**: Developer can switch faults per port from the web page, which stays a pure client of the same API
-- [ ] **FAULT-11**: The page's uPlot scopes mark when a fault was active on that port
+- [x] **FAULT-02**: Developer can make a fan stuck/blocked (RPM 0 at any duty) or frozen at its current RPM
+- [x] **FAULT-03**: Developer can give a fan a late start (raised start duty, longer start delay) or no start at all from standstill
+- [x] **FAULT-04**: Developer can inject tach faults: dead tach while the fan spins, wrong ppr (firmware RPM scaled by ppr/2), intermittent pulse loss
+- [x] **FAULT-05**: Developer can unplug a fan (no RPM, no load) and replug it at runtime
+- [x] **FAULT-06**: Developer can degrade a fan (lower max RPM, slower response) with parameters
+- [x] **FAULT-07**: Developer can set, clear and list faults per port with `sil fault set/clear/list` and the JSON API (new `control.Operations` rows); refused input gets a registered error code
+- [x] **FAULT-08**: Active faults appear in `sil status`, and every fault change emits a `fault` event in `sil watch`
+- [x] **FAULT-09**: Faults follow fixed lifecycle rules: cleared by `sil sim restart` and `sil down`, kept across a firmware restart, cleared (with an event) when that port's fan is swapped
+- [x] **FAULT-10**: Developer can switch faults per port from the web page, which stays a pure client of the same API
+- [x] **FAULT-11**: The page's uPlot scopes mark when a fault was active on that port
 
 ### fan-analyze Core (ANLZ)
 
@@ -90,16 +90,16 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MODEL-10 | Phase 4 | Complete |
 | MODEL-11 | Phase 4 | Complete |
 | MODEL-12 | Phase 4 | Complete |
-| FAULT-02 | Phase 5 | Pending |
-| FAULT-03 | Phase 5 | Pending |
-| FAULT-04 | Phase 5 | Pending |
-| FAULT-05 | Phase 5 | Pending |
-| FAULT-06 | Phase 5 | Pending |
-| FAULT-07 | Phase 5 | Pending |
-| FAULT-08 | Phase 5 | Pending |
-| FAULT-09 | Phase 5 | Pending |
-| FAULT-10 | Phase 5 | Pending |
-| FAULT-11 | Phase 5 | Pending |
+| FAULT-02 | Phase 5 | Complete |
+| FAULT-03 | Phase 5 | Complete |
+| FAULT-04 | Phase 5 | Complete |
+| FAULT-05 | Phase 5 | Complete |
+| FAULT-06 | Phase 5 | Complete |
+| FAULT-07 | Phase 5 | Complete |
+| FAULT-08 | Phase 5 | Complete |
+| FAULT-09 | Phase 5 | Complete |
+| FAULT-10 | Phase 5 | Complete |
+| FAULT-11 | Phase 5 | Complete |
 | ANLZ-02 | Phase 6 | Pending |
 | ANLZ-03 | Phase 6 | Pending |
 | ANLZ-04 | Phase 6 | Pending |

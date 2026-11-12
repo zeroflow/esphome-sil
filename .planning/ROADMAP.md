@@ -101,7 +101,7 @@ Plans:
   4. Faults follow the fixed lifecycle: kept across `sil fw restart`, cleared by `sil sim restart` and `sil down`, and cleared with a `fault` event when that port's fan is swapped.
   5. On the web page the developer sets and clears faults per port through the same API the CLI uses, and each port's uPlot scope marks the intervals in which a fault was active on that port.
 
-**Plans**: 10/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
+**Plans**: 11/11 plans executed (6 waves: 01 → 02 ∥ 04 ∥ 08 → 03 ∥ 05 ∥ 09 → 10 ∥ 11 → 06 → 07)
 
 Plans:
 **Wave 1**
@@ -125,7 +125,7 @@ Plans:
 - [x] 05-06-PLAN.md — Parameter side menu (Apply in place, Clear) on a lit key
 
 **Wave 6** *(blocked on Wave 5 completion)*
-- [ ] 05-07-PLAN.md — Acceptance through the real firmware for every kind, lifecycle through real restarts, real-page check, README, all gates
+- [x] 05-07-PLAN.md — Acceptance through the real firmware for every kind, lifecycle through real restarts, real-page check, README, all gates
 
 **UI hint**: yes
 
@@ -190,7 +190,7 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | Phase | Milestone | Plans Complete | Status | Completed |
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
-| 5. Fault Injection | v0.2.0 | 10/11 | In Progress|  |
+| 5. Fault Injection | v0.2.0 | 11/11 | In Progress|  |
 | 6. fan-analyze Offline Core | v0.2.0 | 0/TBD | Not started | - |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
