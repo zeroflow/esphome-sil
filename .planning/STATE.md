@@ -265,7 +265,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- [Phase 5] Code review 05-REVIEW.md: 7 findings still `open` in 05-REVIEW-DISPOSITION.md (WR-01 fault flags 60–62 s old pinned to the plot's left edge; WR-02 `fault.clear` accepts `null`/`{}`/trailing junk as clear-all; IN-01..05). Not blocking; fix or disposition before milestone close
+- [Phase 5] Code review 05-REVIEW.md: WR-01 and WR-02 fixed (49ba4c1, 9d67407; `{}` still clears every port because `sil fault clear` sends it). IN-01..05 (info) still `open` in 05-REVIEW-DISPOSITION.md; fix with `/gsd-code-review 5 --fix --all` or disposition before milestone close. `TestFaultBankCatalogStates` flaked twice in full `make test-ui` runs (passes alone); watch for recurrence
 - [Phase 1] RESOLVED: Go toolchain installed; static encrypted build with hermetic toolcache (01-08); Noise ready check (01-09)
 - [Phase 2] RESOLVED in 02-02: `partition` + `pulse` (and `addressable_rainbow`) on the sim addressable light verified at runtime; boot pulse 12 frames/s, rainbow 11 to 15 frames/s, idle 0 frames in 5 s
 - [Phase 2] Live HA behaviour with the stable-MAC scheme is unverified (aioesphomeapi identity proxy passes; no live HA run) — see Needs Human
