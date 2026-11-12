@@ -5,10 +5,10 @@ milestone_name: Real Fans
 current_phase: 5
 current_phase_name: Fault Injection
 status: "Phase 4 shipped — PR #1"
-stopped_at: Phase 5 context gathered
-last_updated: "2026-11-12T07:38:28.157Z"
+stopped_at: Phase 5 UI-SPEC approved
+last_updated: "2026-11-12T08:03:49.613Z"
 last_activity: 2026-11-11
-state_head: 52d85305f29a4481a7e5e3e3b6d206ae8ee46df3
+state_head: c4cf65aa769426e9f50e5f544772be514c05f82f
 progress:
   total_phases: 5
   completed_phases: 1
@@ -261,9 +261,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T07:38:28.117Z
-Stopped at: Phase 5 context gathered
-Resume file: .planning/phases/05-fault-injection/05-CONTEXT.md
+Last session: 2026-11-12T08:03:49.575Z
+Stopped at: Phase 5 UI-SPEC approved
+Resume file: .planning/phases/05-fault-injection/05-UI-SPEC.md
 
 ## Needs Human
 
