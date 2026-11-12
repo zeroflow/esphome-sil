@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"path/filepath"
 	"reflect"
@@ -285,6 +286,290 @@ func TestFaultStuckTracer(t *testing.T) {
 	if code != 1 || jget(out, "error", "code") != "unknown_fault" {
 		t.Errorf("sil fault clear 1 nope: exit %d, %v, want exit 1 with unknown_fault", code, out)
 	}
+}
+
+// fkInst is the instance of TestFaultKinds and TestFaultLifecycle: the load-test fan on every port.
+type fkInst struct {
+	env  *Env
+	name string
+	api  int
+	key  string
+}
+
+// fkUp brings up one instance with the load-test fixture fan (pulse tach ppr 2, noise 0, start duty
+// 0.10, no start delay, tau_up 0.5 s, tau_down 0.8 s, 100 m3/h and 2.0 W at 1700 rpm).
+func fkUp(t *testing.T, name string) *fkInst {
+	t.Helper()
+	env := newEnv(t)
+	env.Extra = append(env.Extra, "SIL_FAN_DIR="+filepath.Join(repoRoot(t), "testdata", "fans-v2"))
+	api, key := modelAPI(t, env.Up(t, name, "--fan", "load-test"))
+	return &fkInst{env: env, name: name, api: api, key: key}
+}
+
+// fault runs `sil fault args... -i name`.
+func (in *fkInst) fault(t *testing.T, args ...string) (map[string]any, int, string) {
+	t.Helper()
+	return in.env.Sil(t, append(append([]string{"fault"}, args...), "-i", in.name)...)
+}
+
+// mustFault is fault requiring exit 0.
+func (in *fkInst) mustFault(t *testing.T, args ...string) map[string]any {
+	t.Helper()
+	out, code, stderr := in.fault(t, args...)
+	if code != 0 {
+		t.Fatalf("sil fault %v: exit %d: %v\nstderr: %s", args, code, out, stderr)
+	}
+	return out
+}
+
+// setFan drives Fan n through the firmware's native API.
+func (in *fkInst) setFan(t *testing.T, fan, speed int) {
+	modelSetFan(t, in.env, in.api, in.key, fan, speed)
+}
+
+// fw is the firmware's current Fan n Speed.
+func (in *fkInst) fw(t *testing.T, fan int) (float64, bool) {
+	return firmwareFanSpeed(t, in.env, in.api, in.key, fmt.Sprintf("Fan %d Speed", fan))
+}
+
+// waitFW polls the firmware's Fan n Speed until pred holds (budget d) and returns the value.
+func (in *fkInst) waitFW(t *testing.T, fan int, d time.Duration, what string, pred func(v float64) bool) float64 {
+	t.Helper()
+	var last float64
+	if !pollUntil(t, d, func() bool {
+		v, ok := in.fw(t, fan)
+		last = v
+		return ok && pred(v)
+	}) {
+		t.Fatalf("the firmware's Fan %d Speed is %v after %s, want %s", fan, last, d, what)
+	}
+	return last
+}
+
+// rpmWithin is a status predicate: port i's shaft rpm within tol of want.
+func rpmWithin(i int, want, tol float64) func(map[string]any) bool {
+	return func(st map[string]any) bool { return math.Abs(tracerPortValue(st, i, "rpm")-want) <= tol }
+}
+
+// nullable is ports[i].field of a status when it is a number (null gives ok false).
+func nullable(st map[string]any, i int, field string) (float64, bool) {
+	f, ok := jget(st, "ports", i, field).(float64)
+	return f, ok
+}
+
+// faultKinds is the kind list of ports[i].faults of a status.
+func faultKinds(st map[string]any, i int) []string {
+	kinds := []string{}
+	for _, f := range jgetSlice(st, "ports", i, "faults") {
+		kinds = append(kinds, fmt.Sprint(jget(f, "kind")))
+	}
+	return kinds
+}
+
+// TestFaultKinds is roadmap criteria 1 to 3 against the real firmware: every kind of the catalog
+// as the firmware's Fan N Speed entity and the status read it, and every refusal with its code. One
+// instance, one port per group of subtests; each subtest clears what it set.
+func TestFaultKinds(t *testing.T) {
+	in := fkUp(t, "e2e-faultkinds")
+
+	t.Run("tach", func(t *testing.T) {
+		in.setFan(t, 1, 60)
+		in.env.WaitStatus(t, in.name, 20*time.Second, rpmWithin(0, 1300, 2))
+		in.waitFW(t, 1, 20*time.Second, "above 1200 before the faults", func(v float64) bool { return v > 1200 })
+
+		// tach_dead: the shaft and its derived values are untouched, the tach path reads 0.
+		in.mustFault(t, "set", "1", "tach_dead")
+		st := in.env.WaitStatus(t, in.name, 5*time.Second, func(st map[string]any) bool {
+			v, ok := nullable(st, 0, "tach_rpm")
+			return ok && v == 0
+		})
+		air, _ := nullable(st, 0, "airflow_m3h")
+		pow, _ := nullable(st, 0, "power_w")
+		if rpm := tracerPortValue(st, 0, "rpm"); math.Abs(rpm-1300) > 2 || air <= 0 || pow <= 0 {
+			t.Errorf("tach_dead: status rpm %v airflow %v power %v, want rpm 1300 and both derived values above 0", rpm, air, pow)
+		}
+		v := in.waitFW(t, 1, 20*time.Second, "0", func(v float64) bool { return v == 0 })
+		t.Logf("tach_dead: status rpm %.1f airflow %.2f m3/h power %.3f W, tach_rpm 0, firmware Fan 1 Speed %v", tracerPortValue(st, 0, "rpm"), air, pow, v)
+		in.mustFault(t, "clear", "1", "tach_dead")
+		in.waitFW(t, 1, 20*time.Second, "above 1200 after the clear", func(v float64) bool { return v > 1200 })
+
+		// wrong_ppr ppr=4: twice the pulses per revolution, twice the reading.
+		in.mustFault(t, "set", "1", "wrong_ppr", "ppr=4")
+		st = in.env.WaitStatus(t, in.name, 5*time.Second, func(st map[string]any) bool {
+			v, ok := nullable(st, 0, "tach_rpm")
+			return ok && math.Abs(v-2600) <= 30
+		})
+		v = in.waitFW(t, 1, 20*time.Second, "within 60 of 2600", func(v float64) bool { return math.Abs(v-2600) <= 60 })
+		tach, _ := nullable(st, 0, "tach_rpm")
+		if rpm := tracerPortValue(st, 0, "rpm"); math.Abs(rpm-1300) > 2 {
+			t.Errorf("wrong_ppr: status rpm %v, want 1300 (the shaft is untouched)", rpm)
+		}
+		t.Logf("wrong_ppr ppr=4: status rpm %.1f tach_rpm %.1f, firmware Fan 1 Speed %v", tracerPortValue(st, 0, "rpm"), tach, v)
+		in.mustFault(t, "clear", "1", "wrong_ppr")
+		in.waitFW(t, 1, 20*time.Second, "back within 60 of 1300", func(v float64) bool { return math.Abs(v-1300) <= 60 })
+
+		// intermittent loss=0.5: about half of the pulses are lost, so about half the reading; the
+		// loss only ever lowers a gate's count, so no reading exceeds the healthy one.
+		in.mustFault(t, "set", "1", "intermittent", "loss=0.5")
+		in.waitFW(t, 1, 20*time.Second, "below 1000", func(v float64) bool { return v < 1000 })
+		series := ioSamples(t, ioWatch(t, in.api, in.key, 8), "Fan 1 Speed")
+		if len(series) < 4 {
+			t.Fatalf("intermittent: only %d Fan 1 Speed readings in 8 s: %v", len(series), series)
+		}
+		var sum, peak float64
+		for _, s := range series {
+			sum += s[1]
+			peak = math.Max(peak, s[1])
+		}
+		mean := sum / float64(len(series))
+		if math.Abs(mean-650) > 0.15*650 || peak >= 1300+60 {
+			t.Errorf("intermittent loss=0.5: Fan 1 Speed mean %.0f over %d readings (peak %.0f), want within 15%% of 650 and below 1360", mean, len(series), peak)
+		}
+		if rpm := tracerPortValue(in.env.Status(t, in.name), 0, "rpm"); math.Abs(rpm-1300) > 2 {
+			t.Errorf("intermittent: status rpm %v, want 1300", rpm)
+		}
+		t.Logf("intermittent loss=0.5: firmware Fan 1 Speed mean %.0f over %d readings, peak %.0f (healthy 1300)", mean, len(series), peak)
+		in.mustFault(t, "clear", "1")
+	})
+
+	t.Run("degraded_frozen", func(t *testing.T) {
+		in.setFan(t, 2, 100)
+		in.env.WaitStatus(t, in.name, 20*time.Second, rpmWithin(1, 1700, 2))
+
+		in.mustFault(t, "set", "2", "degraded", "max_rpm=0.5", "tau=2")
+		st := in.env.WaitStatus(t, in.name, 30*time.Second, rpmWithin(1, 850, 2))
+		air, _ := nullable(st, 1, "airflow_m3h")
+		pow, _ := nullable(st, 1, "power_w")
+		if math.Abs(air-50) > 1 || math.Abs(pow-0.25) > 0.01 {
+			t.Errorf("degraded: airflow %v power %v, want 50 +-1 and 0.25 +-0.01", air, pow)
+		}
+		v := in.waitFW(t, 2, 20*time.Second, "within 60 of 850", func(v float64) bool { return math.Abs(v-850) <= 60 })
+		t.Logf("degraded max_rpm=0.5 tau=2 at speed 100: status rpm %.1f airflow %.2f power %.3f, firmware Fan 2 Speed %v", tracerPortValue(st, 1, "rpm"), air, pow, v)
+
+		// frozen replaces degraded (one fault per group) and holds the shaft where it is.
+		out := in.mustFault(t, "set", "2", "frozen")
+		wantChanged := []any{
+			map[string]any{"kind": "degraded", "action": "replaced"},
+			map[string]any{"kind": "frozen", "action": "set"},
+		}
+		if got := jget(out, "ports", 0, "changed"); !reflect.DeepEqual(got, wantChanged) {
+			t.Fatalf("frozen over degraded: changed %v, want %v", got, wantChanged)
+		}
+		held := tracerPortValue(in.env.Status(t, in.name), 1, "rpm")
+		in.setFan(t, 2, 20)
+		var lo, hi = held, held
+		n := modelObserve(t, in.env, in.name, 5*time.Second, func(st map[string]any) {
+			r := tracerPortValue(st, 1, "rpm")
+			lo, hi = math.Min(lo, r), math.Max(hi, r)
+			if math.Abs(r-held) > 1 {
+				t.Errorf("frozen: rpm %v, want within 1 of %v while the duty changes", r, held)
+			}
+		})
+		duty := tracerPortValue(in.env.Status(t, in.name), 1, "duty")
+		if n < 3 || duty != 0.2 {
+			t.Errorf("frozen: %d samples, duty %v at the end, want at least 3 and the duty at 0.2", n, duty)
+		}
+		t.Logf("frozen: rpm held at %.2f (min %.2f max %.2f) over %d samples while the duty went 1.0 -> %v", held, lo, hi, n, duty)
+		in.mustFault(t, "clear", "2", "frozen")
+		st = in.env.WaitStatus(t, in.name, 10*time.Second, func(st map[string]any) bool { return tracerPortValue(st, 1, "rpm") < held-200 })
+		t.Logf("frozen cleared: rpm falls towards 520, now %.1f", tracerPortValue(st, 1, "rpm"))
+	})
+
+	t.Run("start", func(t *testing.T) {
+		if s := modelPortState(in.env.Status(t, in.name), 2); s != "stopped" {
+			t.Fatalf("port 3 state %q before the start faults, want stopped", s)
+		}
+		in.mustFault(t, "set", "3", "no_start")
+		in.setFan(t, 3, 60)
+		n := modelObserve(t, in.env, in.name, 5*time.Second, func(st map[string]any) {
+			if r, s := tracerPortValue(st, 2, "rpm"), modelPortState(st, 2); r != 0 || s != "stopped" {
+				t.Errorf("no_start at speed 60: rpm %v state %q, want 0 and stopped", r, s)
+			}
+		})
+		t.Logf("no_start: port 3 stayed stopped at 0 rpm over %d samples at duty 0.60", n)
+		in.setFan(t, 3, 0)
+		in.env.WaitStatus(t, in.name, 10*time.Second, func(st map[string]any) bool { return tracerPortValue(st, 2, "duty") == 0 })
+
+		// late_start replaces no_start: the effective start duty is 0.10 + 0.5 = 0.6 and the delay 2 s.
+		out := in.mustFault(t, "set", "3", "late_start", "start_duty=0.5", "delay_s=2")
+		if got := jget(out, "ports", 0, "changed", 0); !reflect.DeepEqual(got, map[string]any{"kind": "no_start", "action": "replaced"}) {
+			t.Errorf("late_start over no_start: first change %v, want no_start replaced", got)
+		}
+		in.setFan(t, 3, 50)
+		n = modelObserve(t, in.env, in.name, 5*time.Second, func(st map[string]any) {
+			if r, s := tracerPortValue(st, 2, "rpm"), modelPortState(st, 2); r != 0 || s != "stopped" {
+				t.Errorf("late_start at speed 50: rpm %v state %q, want 0 and stopped (below 0.6)", r, s)
+			}
+		})
+		t.Logf("late_start start_duty=0.5: port 3 stayed stopped at duty 0.50 over %d samples", n)
+		in.setFan(t, 3, 60)
+		at := in.env.WaitStatus(t, in.name, 10*time.Second, func(st map[string]any) bool { return tracerPortValue(st, 2, "duty") == 0.6 })
+		t0 := modelSimTime(at)
+		st := in.env.WaitStatus(t, in.name, 10*time.Second, func(st map[string]any) bool { return modelSimTime(st) >= t0+1 })
+		if r, s := tracerPortValue(st, 2, "rpm"), modelPortState(st, 2); r != 0 || s != "stopped" {
+			t.Errorf("late_start: rpm %v state %q at sim %.2f s (duty set at %.2f s), want still 0 and stopped within the 2 s delay", r, s, modelSimTime(st), t0)
+		}
+		st = in.env.WaitStatus(t, in.name, 6*time.Second, func(st map[string]any) bool { return modelPortState(st, 2) == "running" })
+		t.Logf("late_start delay_s=2: stopped at sim %.2f s, running at sim %.2f s (duty set at %.2f s), rpm %.1f", t0+1, modelSimTime(st), t0, tracerPortValue(st, 2, "rpm"))
+		in.mustFault(t, "clear", "3")
+	})
+
+	t.Run("unplugged", func(t *testing.T) {
+		in.setFan(t, 4, 60)
+		in.mustFault(t, "set", "4", "degraded", "max_rpm=0.5")
+		in.env.WaitStatus(t, in.name, 30*time.Second, rpmWithin(3, 650, 2))
+		in.mustFault(t, "set", "4", "unplugged")
+		st := in.env.Status(t, in.name)
+		if got := faultKinds(st, 3); !reflect.DeepEqual(got, []string{"degraded", "unplugged"}) {
+			t.Errorf("port 4 faults %v, want [degraded unplugged] in activation order", got)
+		}
+		for _, f := range []string{"rpm", "airflow_m3h", "power_w"} {
+			if v, ok := nullable(st, 3, f); !ok || v != 0 {
+				t.Errorf("unplugged: port 4 %s = %v (a number: %v), want 0", f, jget(st, "ports", 3, f), ok)
+			}
+		}
+		v := in.waitFW(t, 4, 20*time.Second, "0", func(v float64) bool { return v == 0 })
+		t.Logf("unplugged over degraded: faults %v, status rpm/airflow/power 0, firmware Fan 4 Speed %v", faultKinds(st, 3), v)
+
+		in.mustFault(t, "clear", "4", "unplugged")
+		st = in.env.WaitStatus(t, in.name, 20*time.Second, rpmWithin(3, 650, 2))
+		if got := faultKinds(st, 3); !reflect.DeepEqual(got, []string{"degraded"}) {
+			t.Errorf("port 4 faults %v after the replug, want [degraded]", got)
+		}
+		t.Logf("replug: rpm %.1f, degraded still applies", tracerPortValue(st, 3, "rpm"))
+		in.mustFault(t, "clear", "4")
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		before := in.env.Status(t, in.name)
+		cases := []struct {
+			args []string
+			code string
+		}{
+			{[]string{"set", "1", "nope"}, "unknown_fault"},
+			{[]string{"set", "9", "stuck"}, "invalid_argument"},
+			{[]string{"set", "1", "degraded", "tau=11"}, "value_out_of_range"},
+			{[]string{"set", "1", "degraded", "speed=1"}, "unknown_key"},
+		}
+		for _, c := range cases {
+			out, code, _ := in.fault(t, c.args...)
+			if code != 1 || jget(out, "error", "code") != c.code {
+				t.Errorf("sil fault %v: exit %d, %v, want exit 1 with %s", c.args, code, out, c.code)
+			}
+		}
+		after := in.env.Status(t, in.name)
+		for i := 0; i < 4; i++ {
+			if !reflect.DeepEqual(jget(before, "ports", i, "faults"), jget(after, "ports", i, "faults")) {
+				t.Errorf("port %d faults changed by refused input: %v -> %v", i+1, jget(before, "ports", i, "faults"), jget(after, "ports", i, "faults"))
+			}
+		}
+		for i := 0; i < 2; i++ {
+			if out, code, _ := in.fault(t, "clear"); code != 0 {
+				t.Errorf("sil fault clear (run %d): exit %d, %v, want 0", i+1, code, out)
+			}
+		}
+		t.Logf("refused: unknown_fault, invalid_argument, value_out_of_range and unknown_key all exit 1 and leave the faults as they were; clear exits 0 twice")
+	})
 }
 
 // pollUntil calls pred every 200 ms of real time until it holds or d has passed.
