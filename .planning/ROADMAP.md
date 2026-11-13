@@ -144,7 +144,7 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 8/12 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08; gap closure from 06-VERIFICATION.md and 06-REVIEW.md, 3 waves: 09 ∥ 10 → 11 → 12)
+**Plans**: 9/12 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08; gap closure from 06-VERIFICATION.md and 06-REVIEW.md, 3 waves: 09 ∥ 10 → 11 → 12)
 
 Plans:
 **Wave 1**
@@ -166,7 +166,7 @@ Plans:
 - [x] 06-08-PLAN.md — Chain acceptance through the CLI on Arctic, fan2 and Noctua, fitted-fan tolerance calibration, README, built-binary smoke run, all gates
 
 **Gap closure wave 1**
-- [ ] 06-09-PLAN.md — Recording reader: a first line without "k" is a located recording_invalid instead of a panic for verify, fit and report (CR-01, SC1); a cmd duty that disagrees with its plan segment is refused (WR-02)
+- [x] 06-09-PLAN.md — Recording reader: a first line without "k" is a located recording_invalid instead of a panic for verify, fit and report (CR-01, SC1); a cmd duty that disagrees with its plan segment is refused (WR-02)
 - [ ] 06-10-PLAN.md — Fit: the stop duty's flatness is judged by a whole-recording profile, so the plan's stop is measured on every Arctic and fan2 seed 21..40 with no fitted value changed (W1)
 
 **Gap closure wave 2** *(blocked on 06-10)*
@@ -221,6 +221,6 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
-| 6. fan-analyze Offline Core | v0.2.0 | 8/8 | In Progress|  |
+| 6. fan-analyze Offline Core | v0.2.0 | 9/12 | In Progress|  |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

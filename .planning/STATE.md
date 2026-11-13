@@ -4,17 +4,17 @@ milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
-status: verifying
-stopped_at: Completed 06-08-PLAN.md
-last_updated: "2026-11-13T12:05:43.269Z"
+status: executing
+stopped_at: Completed 06-09-PLAN.md
+last_updated: "2026-11-13T21:37:08.817Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: e42d2d234a3a08074020d50d389dc7ec64bd7549
+state_head: f09a2c7b8207b9838ac3cd8c5da1a0f3d61549a8
 progress:
   total_phases: 5
   completed_phases: 2
-  total_plans: 29
-  completed_plans: 29
+  total_plans: 33
+  completed_plans: 30
   percent: 40
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 8 of 8
-Status: Phase complete — ready for verification
+Plan: 2 of 12
+Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
 Progress: [████░░░░░░] 40%
@@ -128,6 +128,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P06 | 195 min | 2 tasks | 8 files |
 | Phase 06 P07 | 15 min | 3 tasks | 12 files |
 | Phase 06 P08 | 90 min | 2 tasks | 10 files |
+| Phase 06 P09 | 4 min | 3 tasks | 3 files |
 
 ## Accumulated Context
 
@@ -287,6 +288,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-07: report plot decimation takes min/max buckets on the measured series and applies the same indexes to every series — keeps one shared x array per plot (D-20)
 - [Phase 06]: 06-08: DefaultTolerance tuned in one pass on seeds 1..20 (steady floor_rpm 30 to 60, near_floor_rpm 60 to 70, steady_bias floor_rel 0.02 to 0.03), still provisional — A fitted fan is judged by the difference of two noisy readings; fitted fan2 failed 7 of 20 tuning seeds on low steady points; acceptance seeds 21..40 green after tuning
 - [Phase 06]: 06-08: seed 26 low-end curve flake left open: 2 of 440 fan2 curve points miss the strict band at 20 seeds, 0 of 520 Arctic; band or plan change is a maintainer design choice — Data in 06-08-SUMMARY.md and deferred-items.md
+- [Phase 06]: 06-09: cmdDutyTol = 0.005 (+1e-9) bounds a cmd line's duty against its plan segment; range check stays first — Half the 0.01 ramp step of the built-in plans; wider than 10-bit PWM quantisation; loosening later accepts every file accepted now
 
 ### Pending Todos
 
@@ -328,8 +330,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T12:05:43.210Z
-Stopped at: Completed 06-08-PLAN.md
+Last session: 2026-11-13T21:37:08.753Z
+Stopped at: Completed 06-09-PLAN.md
 Resume file: None
 
 ## Needs Human
