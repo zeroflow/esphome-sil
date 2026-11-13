@@ -15,7 +15,7 @@ import (
 // FitCmd is `sil fan-analyze fit`.
 type FitCmd struct {
 	Recording    string `arg:"" name:"recording" help:"Recording (NDJSON) to fit."`
-	Out          string `required:"" name:"out" help:"Fan file to write. It is refused (library_write_refused) when it resolves inside the shipped fan library or the active SIL_FAN_DIR (D-09): a fitted file is promoted by a reviewed change."`
+	Out          string `required:"" name:"out" help:"Fan file to write. It is refused (library_write_refused) when it resolves inside the shipped fan library or the active SIL_FAN_DIR (D-09): a fitted file is promoted by a reviewed change. It is also refused (input_write_refused) when it is the recording or the --base file."`
 	Base         string `name:"base" help:"Fan file whose ppr and datasheet values are copied with their provenance (the recording cannot observe them). Without it the fitted file has no [datasheet] table (D-27) and ppr 2 is assumed."`
 	ForceLibrary bool   `name:"force-library" help:"Allow --out inside the fan library (the result reports force_library true). Promotion stays a human step after the report has been reviewed (D-09)."`
 }
@@ -27,6 +27,9 @@ func (c *FitCmd) Run(env *runEnv) error {
 		if err := checkLibraryPath(c.Out); err != nil {
 			return err
 		}
+	}
+	if err := checkOutNotInput(c.Out, outInput{"recording", c.Recording}, outInput{"base", c.Base}); err != nil {
+		return err
 	}
 	rec, err := recording.ReadFile(c.Recording)
 	if err != nil {

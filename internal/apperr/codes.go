@@ -23,6 +23,7 @@ var Registry = map[string]int{
 	"host_rejected":          ExitFailed,
 	"instance_ambiguous":     ExitFailed,
 	"input_not_available":    ExitFailed,
+	"input_write_refused":    ExitFailed, // a fan-analyze verb refuses to write over one of its own inputs, as library_write_refused refuses the library
 	"instance_busy":          ExitFailed,
 	"invalid_argument":       ExitFailed,
 	"invalid_name":           ExitFailed,

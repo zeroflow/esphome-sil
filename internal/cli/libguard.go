@@ -104,3 +104,43 @@ func checkLibraryPath(out string) error {
 	}
 	return nil
 }
+
+// outInput names one file a command reads, by the role it plays (for example "recording" or "base"), so a
+// refusal can say which input --out collided with.
+type outInput struct {
+	role string
+	path string
+}
+
+// checkOutNotInput refuses out when it is the same file as one of the command's own inputs (W4, WR-01). A
+// recording is the evidence a fitted file's recording_sha256 points to and from Phase 7 on it costs bench
+// time, so `fit rec.ndjson --out rec.ndjson` must never replace it: writeFileAtomic renames over whatever is
+// at out. The comparison is os.SameFile on os.Stat of both paths, so a symlink to the input, a hard link to
+// it and another spelling of its path (dir/./rec.ndjson) are all refused. An out that does not exist yet
+// cannot be an input and passes; an input with an empty path (an option not given) or one that cannot be
+// stat'ed is skipped, its own read fails later with its own code. The check runs before any input is read,
+// and --force-library does not bypass it (D-09 only lifts the library guard).
+//
+// The window between this check and the rename is accepted (T-06-30): a local single-user tool, and whoever
+// can swap files in the user's directory can already overwrite them.
+func checkOutNotInput(out string, inputs ...outInput) error {
+	outInfo, err := os.Stat(out)
+	if err != nil {
+		return nil // out does not exist (or cannot be read): it is not an input
+	}
+	for _, in := range inputs {
+		if in.path == "" {
+			continue
+		}
+		inInfo, err := os.Stat(in.path)
+		if err != nil {
+			continue
+		}
+		if os.SameFile(outInfo, inInfo) {
+			return apperr.Failed("input_write_refused",
+				"refusing to write --out "+out+": it is the "+in.role+" file this command reads ("+in.path+"); choose another path",
+				map[string]any{"out": out, "input": in.path, "role": in.role})
+		}
+	}
+	return nil
+}
