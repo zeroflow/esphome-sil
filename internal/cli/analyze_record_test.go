@@ -42,6 +42,25 @@ func TestFanAnalyzeRecordingRefused(t *testing.T) {
 		}
 	})
 
+	t.Run("a first line without k is recording_invalid at line 1", func(t *testing.T) {
+		bad := filepath.Join(dir, "nok.ndjson")
+		edited := append([]string(nil), lines...)
+		edited[0] = "{}"
+		if err := os.WriteFile(bad, []byte(strings.Join(edited, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", arcticFan, bad)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if d := r.detail(t); d["line"] != float64(1) || d["file"] != bad {
+			t.Errorf("detail = %v, want line 1 of %s", d, bad)
+		}
+		if !strings.Contains(r.stderr, bad+":1:") {
+			t.Errorf("stderr %q lacks %s:1:", r.stderr, bad)
+		}
+	})
+
 	t.Run("a truncated recording is recording_invalid at its last line", func(t *testing.T) {
 		bad := filepath.Join(dir, "cut.ndjson")
 		if err := os.WriteFile(bad, []byte(strings.Join(lines[:200], "\n")+"\n"), 0o644); err != nil {

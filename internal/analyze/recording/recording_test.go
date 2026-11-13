@@ -126,6 +126,7 @@ func TestReadRefuses(t *testing.T) {
 		{name: "empty file", raw: new(string), line: 0, want: "empty"},
 		{name: "blank line", lines: func(testing.TB) []string { return set(ok, s1L+1, "") }, line: s1L + 2, want: "blank"},
 		{name: "first line is a cmd", lines: func(testing.TB) []string { return ok[cmd0L:] }, line: 1, want: "header"},
+		{name: "line 1 is {}", lines: func(testing.TB) []string { return set(ok, hdrL, "{}") }, line: 1, want: `no "k"`},
 		{name: "second header", lines: func(testing.TB) []string {
 			return append(append([]string{ok[0]}, ok[0]), ok[1:]...)
 		}, line: 2, want: "second header"},
