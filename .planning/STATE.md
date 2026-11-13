@@ -302,7 +302,7 @@ None yet.
 - [Phase 8] Arctic P12 SKU mismatch: repo cites ACFAN00120A, research fetched ACFAN00170A; record the real SKU at bench setup. PST daisy-chain topology: measure a single fan
 - [Phase 8] Tolerance numbers (`floor`, `k`) are the maintainer's call, frozen after the repeatability pass and before the held-out recording
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
-- 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes; maintainer to decide band or plan change
+- 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes. Maintainer decision 2026-11-13: accept as known 8-seed flake, continue; revisit in 06-08 seed calibration
 
 ### Roadmap Evolution
 
