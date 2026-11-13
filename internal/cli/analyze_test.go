@@ -196,6 +196,117 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		}
 	})
 
+	t.Run("verify passes the true fan against its own recording", func(t *testing.T) {
+		sim := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--out", filepath.Join(dir, "sha.ndjson"))
+		r := run(t, "fan-analyze", "verify", arcticFan, a)
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		o := r.object(t)
+		if o["pass"] != true {
+			t.Fatalf("pass = %v: %s", o["pass"], r.stdout)
+		}
+		if o["recording_sha256"] != sim.object(t)["recording_sha256"] {
+			t.Errorf("recording_sha256 = %v, want simulate's %v", o["recording_sha256"], sim.object(t)["recording_sha256"])
+		}
+		ms := o["metrics"].([]any)
+		m := ms[0].(map[string]any)
+		if m["name"] != "rms_windowed" || m["unit"] != "rpm" || m["pass"] != true {
+			t.Errorf("metrics[0] = %v", m)
+		}
+		if rep, _ := m["repeatability"].(float64); rep <= 0 {
+			t.Errorf("repeatability = %v, want > 0 (pooled over the three pass pairs)", m["repeatability"])
+		}
+		tol := o["tolerance"].(map[string]any)
+		if tol["source"] != "builtin" || tol["sha256"] != nil || tol["provisional"] != true {
+			t.Errorf("tolerance = %v, want builtin, null sha256, provisional", tol)
+		}
+		if w := o["window"].(map[string]any); w["offset_s"] != float64(0) || w["len_s"] != float64(1) || w["stride_s"] != 0.5 {
+			t.Errorf("window = %v", w)
+		}
+		if s, _ := o["fan_sha256"].(string); len(s) != 64 {
+			t.Errorf("fan_sha256 = %q", s)
+		}
+	})
+
+	t.Run("verify of a wrong-ppr fan prints the verdict and exits 1", func(t *testing.T) {
+		wrong := filepath.Join(dir, "ppr4.toml")
+		src := string(readFile(t, arcticFan))
+		if !strings.Contains(src, "ppr = 2 ") {
+			t.Fatal("fixture has no `ppr = 2 `")
+		}
+		if err := os.WriteFile(wrong, []byte(strings.Replace(src, "ppr = 2 ", "ppr = 4 ", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", wrong, a)
+		if r.exit != 1 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		o := r.object(t)
+		if o["pass"] != false || o["code"] != "tolerance_exceeded" {
+			t.Errorf("verdict = %s", r.stdout)
+		}
+		if _, isErr := o["error"]; isErr {
+			t.Error("stdout is an {error} object, want the verdict")
+		}
+		if !strings.Contains(r.stderr, "sil: tolerance_exceeded:") {
+			t.Errorf("stderr %q lacks the tolerance_exceeded line", r.stderr)
+		}
+	})
+
+	t.Run("a recording with rec_schema 2 is recording_invalid at line 1", func(t *testing.T) {
+		bad := filepath.Join(dir, "v2.ndjson")
+		src := string(readFile(t, a))
+		if err := os.WriteFile(bad, []byte(strings.Replace(src, `"rec_schema":1`, `"rec_schema":2`, 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", arcticFan, bad)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if d := r.detail(t); d["line"] != float64(1) || d["file"] != bad {
+			t.Errorf("detail = %v", d)
+		}
+		if !strings.Contains(r.stderr, bad+":1:") {
+			t.Errorf("stderr %q lacks %s:1:", r.stderr, bad)
+		}
+	})
+
+	t.Run("a malformed line is recording_invalid at that line", func(t *testing.T) {
+		bad := filepath.Join(dir, "broken.ndjson")
+		lines := strings.Split(string(readFile(t, a)), "\n")
+		lines[4] = "{not json"
+		if err := os.WriteFile(bad, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", arcticFan, bad)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if d := r.detail(t); d["line"] != float64(5) {
+			t.Errorf("detail = %v, want line 5", d)
+		}
+	})
+
+	t.Run("a missing recording is recording_unreadable", func(t *testing.T) {
+		r := run(t, "fan-analyze", "verify", arcticFan, filepath.Join(dir, "nope.ndjson"))
+		if r.exit != 2 || r.errCode(t) != "recording_unreadable" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+	})
+
+	t.Run("a fan file the loader rejects is fan_toml_invalid for verify too", func(t *testing.T) {
+		bad := filepath.Join(dir, "badverify.toml")
+		src := string(readFile(t, arcticFan))
+		if err := os.WriteFile(bad, []byte(strings.Replace(src, "[tach]", "[tach]\nbogus_key = 1", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", bad, a)
+		if r.exit != 1 || r.errCode(t) != "fan_toml_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+	})
+
 	t.Run("fan-analyze --help prints to stderr only", func(t *testing.T) {
 		var so, se bytes.Buffer
 		if exit := Execute([]string{"fan-analyze", "--help"}, &so, &se); exit != 0 {
@@ -204,8 +315,10 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		if so.Len() != 0 {
 			t.Errorf("stdout %q, want empty", so.String())
 		}
-		if !strings.Contains(se.String(), "simulate") {
-			t.Errorf("stderr %q does not list simulate", se.String())
+		for _, verb := range []string{"simulate", "verify"} {
+			if !strings.Contains(se.String(), verb) {
+				t.Errorf("stderr %q does not list %s", se.String(), verb)
+			}
 		}
 	})
 }
