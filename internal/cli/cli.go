@@ -7,7 +7,8 @@
 // user-fixable and 2 for infrastructure errors; kong parse errors are
 // invalid_argument (exit 1) in the same shape. Human text (progress lines,
 // slog, the one-line error echo, --help) goes to stderr only; the global
-// --quiet drops progress and slog. The hidden `serve` command is the detached
+// --quiet drops progress and slog. `fan-analyze verify` prints its verdict on a failed verdict too (exit 1,
+// code tolerance_exceeded). The hidden `serve` command is the detached
 // supervisor; its stdout is sil.log, so it prints nothing.
 //
 // Instance commands (status, down, sim restart, fw restart) resolve the
@@ -231,6 +232,13 @@ type runEnv struct {
 	context context.Context
 }
 
+// resultError is a command failure whose result is still printed: Execute writes env.result as the one
+// stdout value instead of an {error} object, then the stderr line and the exit class of err.
+type resultError struct{ err *apperr.Error }
+
+func (e *resultError) Error() string { return e.err.Error() }
+func (e *resultError) Unwrap() error { return e.err }
+
 // exitSignal unwinds out of kong when it wants to exit (help, version).
 type exitSignal int
 
@@ -272,6 +280,15 @@ func Execute(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	env.context = ctx
 	if err := kctx.Run(); err != nil {
+		var re *resultError
+		if errors.As(err, &re) && env.result != nil {
+			// A failed verdict is still a result: the verdict is the one stdout value.
+			if werr := writeJSON(stdout, env.result); werr != nil {
+				return fail(stdout, stderr, apperr.Infra("internal", "cannot write the result: "+werr.Error(), nil))
+			}
+			fmt.Fprintf(stderr, "sil: %s: %s\n", re.err.Code, re.err.Message)
+			return apperr.ExitCode(re.err)
+		}
 		return fail(stdout, stderr, err)
 	}
 	if env.silent {

@@ -9,9 +9,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"strings"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
@@ -20,6 +23,7 @@ import (
 // a run directory or a socket.
 type FanAnalyzeCmd struct {
 	Simulate SimulateCmd `cmd:"" help:"Measure a fan file on the simulated board with a plan and write the recording (NDJSON)."`
+	Verify   VerifyCmd   `cmd:"" help:"Judge a fan file against a recording: replay it through the model and print the verdict (exit 1 and code tolerance_exceeded when it fails)."`
 }
 
 // SimulateCmd is `sil fan-analyze simulate`.
@@ -77,6 +81,76 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 	fmt.Fprintf(env.stderr, "simulate: wrote %s (%s plan, %d segments, %d samples, %g s, seed %d)\n",
 		c.Out, plan.Name, sum.Segments, sum.Samples, secs, *c.Seed)
 	return nil
+}
+
+// VerifyCmd is `sil fan-analyze verify`.
+type VerifyCmd struct {
+	Fan       string `arg:"" name:"fan.toml" help:"Fan file (schema 2 with a [tach] table)."`
+	Recording string `arg:"" name:"recording" help:"Recording (NDJSON) to judge the fan against."`
+}
+
+// Run implements `sil fan-analyze verify`. A failing verdict is still the result: it is printed on stdout
+// with code tolerance_exceeded and the exit is 1 (see resultError).
+func (c *VerifyCmd) Run(env *runEnv) error {
+	params, fanBytes, err := fanlib.LoadFile(c.Fan)
+	if err != nil {
+		return fanFileError(c.Fan, err)
+	}
+	rec, err := recording.ReadFile(c.Recording)
+	if err != nil {
+		return recordingError(c.Recording, err)
+	}
+	fanSum := sha256.Sum256(fanBytes)
+	verdict, err := compare.Verify(rec, params, hex.EncodeToString(fanSum[:]), compare.DefaultTolerance)
+	if err != nil {
+		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
+	}
+	env.result = verdict
+	fmt.Fprintln(env.stderr, verdictLine(verdict))
+	if !verdict.Pass {
+		failed := 0
+		for _, m := range verdict.Metrics {
+			if !m.Pass {
+				failed++
+			}
+		}
+		return &resultError{apperr.Failed("tolerance_exceeded",
+			fmt.Sprintf("%d of %d metrics exceed their limit", failed, len(verdict.Metrics)), nil)}
+	}
+	return nil
+}
+
+// verdictLine is the one human summary line of a verdict: PASS or FAIL, each failing metric with its value
+// and limit, and the tolerance it was judged against.
+func verdictLine(v compare.Verdict) string {
+	var b strings.Builder
+	if v.Pass {
+		b.WriteString("verify: PASS")
+	} else {
+		b.WriteString("verify: FAIL")
+		for _, m := range v.Metrics {
+			if !m.Pass {
+				fmt.Fprintf(&b, " %s", m)
+			}
+		}
+	}
+	fmt.Fprintf(&b, " (tolerance %s", v.Tolerance.Source)
+	if v.Tolerance.Provisional {
+		b.WriteString(", provisional")
+	}
+	b.WriteString(")")
+	return b.String()
+}
+
+// recordingError maps a recording problem to its CLI error: a located *recording.Error is
+// recording_invalid (file:line in the message), anything else (missing, unreadable) is
+// recording_unreadable. Both are exit 2: a recording is a machine-written file.
+func recordingError(path string, err error) error {
+	var re *recording.Error
+	if errors.As(err, &re) {
+		return apperr.Infra("recording_invalid", re.Error(), map[string]any{"file": re.File, "line": re.Line})
+	}
+	return apperr.Infra("recording_unreadable", "cannot read recording: "+err.Error(), map[string]any{"file": path})
 }
 
 // toolVersion is the tool string of a recording header: "sil " and the module version of the binary
