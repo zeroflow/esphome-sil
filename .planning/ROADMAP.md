@@ -144,7 +144,7 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 8/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
+**Plans**: 8/12 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08; gap closure from 06-VERIFICATION.md and 06-REVIEW.md, 3 waves: 09 ∥ 10 → 11 → 12)
 
 Plans:
 **Wave 1**
@@ -164,6 +164,16 @@ Plans:
 
 **Wave 5** *(blocked on Wave 4 completion)*
 - [x] 06-08-PLAN.md — Chain acceptance through the CLI on Arctic, fan2 and Noctua, fitted-fan tolerance calibration, README, built-binary smoke run, all gates
+
+**Gap closure wave 1**
+- [ ] 06-09-PLAN.md — Recording reader: a first line without "k" is a located recording_invalid instead of a panic for verify, fit and report (CR-01, SC1); a cmd duty that disagrees with its plan segment is refused (WR-02)
+- [ ] 06-10-PLAN.md — Fit: the stop duty's flatness is judged by a whole-recording profile, so the plan's stop is measured on every Arctic and fan2 seed 21..40 with no fitted value changed (W1)
+
+**Gap closure wave 2** *(blocked on 06-10)*
+- [ ] 06-11-PLAN.md — Verdict and report: no-scorable-segment is recording_invalid (WR-04), start_latency has its own repeatability of 0 and a tolerance file cannot give it a k (WR-03, golden regenerated for that one cell), honest report text for unobservable values (W1)
+
+**Gap closure wave 3** *(blocked on 06-09, 06-10, 06-11)*
+- [ ] 06-12-PLAN.md — --out may never be one of the command's inputs (input_write_refused, WR-01/W4); README; ANLZ-02..06 restored to Complete, review dispositions and deferred items recorded; all gates
 
 **UI hint**: no
 
