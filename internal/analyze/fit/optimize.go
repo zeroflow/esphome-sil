@@ -132,6 +132,9 @@ func NelderMead(f func([]float64) float64, x0 []float64, scale float64, maxEval 
 // replayed pulse-count increment.
 type problem struct {
 	measured estimate.Counts
+	spans    []recording.Span
+	upPts    []point // the sweeps' points, before the ramp tails of shape
+	downPts  []point
 	script   replay.Script
 	origin   int64
 	port     int
@@ -158,7 +161,7 @@ func newProblem(rec *recording.Recording, tick time.Duration, ppr int) *problem 
 		tick = model.Tick
 	}
 	return &problem{
-		measured: estimate.FromSamples(rec.Samples), script: rec.Script(), origin: rec.Origin(),
+		measured: estimate.FromSamples(rec.Samples), spans: rec.Spans(), script: rec.Script(), origin: rec.Origin(),
 		port: rec.Header.Port, ppr: ppr, tick: tick, windows: map[[2]int64]*windowSet{},
 	}
 }
@@ -190,6 +193,21 @@ func (pr *problem) windowsOf(from, to int64) *windowSet {
 	return ws
 }
 
+// replayed is the noise-free counts of p over the whole recording, resampled at the recording's sample times.
+func (pr *problem) replayed(p model.Params) estimate.Counts {
+	_, to := pr.full()
+	return pr.replayedTo(p, to)
+}
+
+// replayedTo replays p (a clone with the fit's ppr and no noise) from the first command to device time to.
+func (pr *problem) replayedTo(p model.Params, to int64) estimate.Counts {
+	p.Tach = model.TachParams{PPR: pr.ppr}
+	tr := replay.Run(p, pr.script, replay.Options{
+		Port: pr.port, Tick: pr.tick, End: time.Duration(to-pr.origin) * time.Microsecond, CountsOnly: true,
+	})
+	return estimate.FromPulses(tr.Pulses, tr.Tick, pr.origin).Resample(pr.measured.T)
+}
+
 // sse is the objective of candidate p over [from, to] (device time): p is replayed noise-free (a clone
 // with the fit's ppr and no noise, never the recording's seed) from the first command to `to`, at the
 // problem's replay tick. That tick is the integration step of the replay and not a sample period: the
@@ -197,11 +215,7 @@ func (pr *problem) windowsOf(from, to int64) *windowSet {
 // read at the same 0.5 s windows, so a recording of any sample period goes through the same code.
 func (pr *problem) sse(p model.Params, from, to int64) float64 {
 	pr.evals.Add(1)
-	p.Tach = model.TachParams{PPR: pr.ppr}
-	tr := replay.Run(p, pr.script, replay.Options{
-		Port: pr.port, Tick: pr.tick, End: time.Duration(to-pr.origin) * time.Microsecond, CountsOnly: true,
-	})
-	replayed := estimate.FromPulses(tr.Pulses, tr.Tick, pr.origin).Resample(pr.measured.T)
+	replayed := pr.replayedTo(p, to)
 	ws := pr.windowsOf(from, to)
 	var sum float64
 	for i, w := range ws.wins {

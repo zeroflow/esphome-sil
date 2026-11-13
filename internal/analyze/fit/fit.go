@@ -1,18 +1,25 @@
 // Package fit turns a recording into a schema 2 parameter set (ANLZ-04). It is a pipeline of identifiable
 // stages (RESEARCH Pattern 2), each separately testable:
 //
-//  1. curves: one point per sweep dwell (D-11), the rate over the dwell's own tail (estimate.Tail), made
-//     monotone by isotonic regression;
+//  1. curves: one point per sweep dwell (D-11), the rate over the dwell's own tail (estimate.Tail); a fan
+//     that is still turning at the end of a rest never stops (D-10) and gets the floor rpm as the point at
+//     duty 0;
 //  2. thresholds: the start duty and the stop duty by grid scans over the ramp steps (the objective is
-//     piecewise constant between steps, so never a simplex search);
+//     piecewise constant between steps, so never a simplex search); none for a fan that never stops;
 //  3. dynamics: tau_up, tau_down, coast_tau and the start delay by Nelder-Mead in log space, three starts,
 //     through noise-free replay.Run, on 0.5 s count increments;
 //  4. the thresholds again with the fitted dynamics, then one more simplex from the best point;
-//  5. the noise of a 1 s reading from the steady dwells, and the assembly of the result with the D-07
-//     provenance.
+//  5. the noise of a 1 s reading from the steady dwells against the fitted model, and the assembly of the
+//     result with the D-07 provenance;
+//  6. the stop duty profiled: tau_down and coast_tau are fitted again for each ramp_down candidate near the
+//     scan's best, because a slow coast can mimic a wrong stop duty;
+//  7. the low ends of both curves from the ramp steps (D-11, decision A5), with the scans and the dynamics
+//     run again under the new curves;
+//  8. the flatness test of D-10 (Identify): what the recording does not pin down is written unobservable
+//     with the base's value (the template's without a base) and a reason, never measured.
 //
-// The later stages of plan 06-06 (the stop-duty profile, ramp-step tails for the low ends, the flatness test
-// of D-10 and the never-stops path) hook into this pipeline without changing its shape. There is no
+// In the code stages 7 and 6 run in that order: the ramp steps that count as tails depend on the thresholds,
+// the profile on the final curves, and a stop duty the profile moves reads the tails again. There is no
 // randomness and no clock: a fit of one recording is always the same result.
 //
 // fit imports only model, replay and the other analyze packages; never engine or supervisor.
@@ -64,13 +71,13 @@ type Result struct {
 
 // Priors are the generic starting values of the fit and the stand-ins for what a recording cannot tell.
 type Priors struct {
-	StartDuty, StartDelayS, TauUp, TauDown, CoastTau float64
-	PPR                                              int
+	StopDuty, StartDuty, StartDelayS, TauUp, TauDown, CoastTau float64
+	PPR                                                        int
 }
 
 // Template holds the generic priors: the simplex starts around them and ppr 2 stands in when nothing else
 // names one.
-var Template = Priors{StartDuty: 0.10, StartDelayS: 0.3, TauUp: 1.0, TauDown: 2.5, CoastTau: 5.0, PPR: 2}
+var Template = Priors{StopDuty: 0.05, StartDuty: 0.10, StartDelayS: 0.3, TauUp: 1.0, TauDown: 2.5, CoastTau: 5.0, PPR: 2}
 
 // ErrPlan says the recording's plan cannot be fitted: roles it lacks (Missing), or one dwell too short to
 // read a value from (Segment, 1-based, with its Role and Dwell), or a curve left with fewer than two points
@@ -110,6 +117,24 @@ const (
 	firstScale  = 0.5
 	refineScale = 0.15
 	simplexTol  = 1e-6
+	// looseTol is the relative tolerance of the later stages (6 and 7), which only rank candidates and polish:
+	// 1e-4 of an objective near 1000 is 0.1 count^2, far below one noise variance.
+	looseTol = 1e-4
+	// profileTol ranks stop candidates: 1e-3 of an objective near 1000 is about 1 count^2, still below the 20
+	// noise variances (about 9 count^2) the flatness rule asks of a candidate.
+	profileTol = 1e-3
+
+	// Stage 6: the stop-duty profile looks at ramp_down duties within profileWindow of the scan's best, each
+	// with one simplex run of profileEvals evaluations (T-06-14). Stage 7 refits the dynamics once with
+	// tailEvals.
+	profileWindow = 0.05
+	profileEvals  = 200
+	tailEvals     = 400
+	// thresholdPasses bounds the repeats of the profile, tails and scans of stages 6 and 7.
+	thresholdPasses = 3
+
+	// neverStopsRPM: a rest that still turns faster than this at its end belongs to a fan that never stops.
+	neverStopsRPM = 50
 )
 
 // startMultipliers scale the Template priors of the three starts.
@@ -144,40 +169,38 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	// A fan that is still turning at the end of a rest never stops (D-10): its curves start at duty 0 with
+	// the floor rpm and the replay holds that floor below the stop duty.
+	floor, hold := neverStops(pr.measured, spans, ppr)
+	if hold {
+		upPts, downPts = withFloor(upPts, floor), withFloor(downPts, floor)
+	}
+	pr.upPts, pr.downPts = upPts, downPts
 	w := working{
 		start: Template.StartDuty, delay: Template.StartDelayS,
 		tauUp: Template.TauUp, tauDown: Template.TauDown, coast: Template.CoastTau,
-		up: curveOf(upPts), down: curveOf(downPts),
+		up: curveOf(upPts), down: curveOf(downPts), hold: hold,
 	}
 	if len(w.up) < 2 || len(w.down) < 2 {
 		return Result{}, &ErrPlan{Msg: fmt.Sprintf("the sweeps give %d up and %d down points above %d rpm; a curve needs 2", len(w.up), len(w.down), minRunningRPM)}
 	}
 
-	// Stage 2: thresholds with the template dynamics.
-	if err := scanThresholds(pr, &w, spans); err != nil {
-		return Result{}, err
+	// Stage 2: thresholds with the template dynamics (a fan that never stops has none).
+	var startScan scan
+	if !hold {
+		if startScan, _, err = scanThresholds(pr, &w, spans); err != nil {
+			return Result{}, err
+		}
 	}
 
 	// Stage 3: dynamics.
 	from, to := pr.full()
-	objective := func(w working) func([]float64) float64 {
-		return func(x []float64) float64 {
-			t := [4]float64{math.Exp(x[0]), math.Exp(x[1]), math.Exp(x[2]), math.Exp(x[3])}
-			if t[0] < tauMin || t[0] > tauMax || t[1] < tauMin || t[1] > tauMax || t[2] < tauMin || t[2] > tauMax ||
-				t[3] < delayMin || t[3] > delayMax {
-				return outOfBox
-			}
-			c := w
-			c.tauUp, c.tauDown, c.coast, c.delay = t[0], t[1], t[2], t[3]
-			return pr.sse(c.params(), from, to)
-		}
-	}
 	apply := func(x []float64) {
 		w.tauUp, w.tauDown, w.coast, w.delay = math.Exp(x[0]), math.Exp(x[1]), math.Exp(x[2]), math.Exp(x[3])
 	}
 	// The three starts are independent, so they run concurrently; each writes its own slot and the best is
 	// picked in start order, so the result never depends on scheduling.
-	f := objective(w)
+	f := pr.dynamics(w, from, to)
 	type outcome struct {
 		x []float64
 		f float64
@@ -206,39 +229,342 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 	apply(bestX)
 
 	// Stage 4: thresholds with the fitted dynamics, then one more simplex.
-	if err := scanThresholds(pr, &w, spans); err != nil {
-		return Result{}, err
+	var stopScan scan
+	if !hold {
+		if startScan, stopScan, err = scanThresholds(pr, &w, spans); err != nil {
+			return Result{}, err
+		}
 	}
-	f = objective(w)
+	f = pr.dynamics(w, from, to)
 	bestF = f(bestX) // the best start's value under the rescanned thresholds
 	if x, fx, _ := NelderMead(f, bestX, refineScale, evalBudget, simplexTol); fx < bestF {
 		bestX, bestF = x, fx
 	}
 	apply(bestX)
 
-	noise, noiseOK := noiseRPM(pr.measured, spans, ppr)
-	res := assemble(rec, o, w, ppr, pprFromBase, noise, noiseOK)
+	if !hold {
+		// Stage 7: the low ends of both curves from the ramp steps (D-11, decision A5), then the dynamics are
+		// fitted once more so the taus match the final curves. The steps that count depend on the thresholds
+		// and the thresholds on the curves, so the grid scans are run again under the new curves; when they
+		// move, the pass is repeated (at most thresholdPasses in all).
+		refit := func() {
+			f = pr.dynamics(w, from, to)
+			bestF = f(bestX)
+			if x, fx, _ := NelderMead(f, bestX, refineScale, tailEvals, looseTol); fx < bestF {
+				bestX, bestF = x, fx
+			}
+			apply(bestX)
+		}
+		tails := func() bool {
+			nw := pr.shape(w)
+			if slices.Equal(nw.up, w.up) && slices.Equal(nw.down, w.down) {
+				return false
+			}
+			w = nw
+			refit()
+			return true
+		}
+		scanStart, scanStop := w.start, w.stop
+		for pass := 1; tails() && pass < thresholdPasses; pass++ {
+			c := w
+			sS, sP, err := scanThresholds(pr, &c, spans)
+			startScan, stopScan = sS, sP
+			if err != nil || (c.start == scanStart && c.stop == scanStop) {
+				break
+			}
+			w.start, w.stop = c.start, c.stop
+			scanStart, scanStop = c.start, c.stop
+		}
+
+		// Stage 6: the stop duty profiled. A wrong stop duty can hide in the taus (a slow coast mimics a low
+		// regulated target), so tau_down and coast_tau are fitted again for each ramp_down candidate near the
+		// scan's best; the scan's result stands unless a candidate has a lower objective. A moved stop duty
+		// moves the ramp steps that count as tails, so those are read again.
+		var cands scan
+		var moved bool
+		w, bestX, moved, cands = pr.profileStop(w, spans, bestX)
+		if !math.IsInf(cands.SecondV, 1) {
+			stopScan = cands
+		}
+		if moved {
+			apply(bestX)
+			if !tails() {
+				refit()
+			}
+		}
+	}
+
+	// Stage 5: the noise of a 1 s reading from the steady dwells, against the fitted model.
+	noise, noiseOK := noiseRPM(pr.measured, pr.replayed(w.params()), spans, ppr)
+
+	// Stage 8: what the recording cannot tell is unobservable (D-10).
+	unobs := map[string]string{}
+	if hold {
+		const why = "a fan that never stops has no start or coast to observe"
+		for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
+			unobs[path] = why
+		}
+	}
+	// A flat value is replaced by its stand-in, and the fit is tested again at the stand-ins: a coast that
+	// only mattered because of a stop duty the recording cannot see is not observed either, and a start duty
+	// that looked untestable only because that stop duty sat next to it is. So the flat set is recomputed
+	// from scratch at every round (never-stops values stay) until it repeats; if it oscillates the union of
+	// the last two rounds is used, the conservative answer.
+	fixed := maps.Clone(unobs)
+	var res Result
+	var ids []Ident
+	prev := ""
+	for round := 0; round < len(model.ValuePaths); round++ {
+		res = assemble(rec, o, w.standIn(o, unobs), ppr, pprFromBase, noise, noiseOK, unobs)
+		var sigma2 float64
+		ids, sigma2 = identify(pr, res.Params)
+		for i, id := range ids {
+			switch {
+			case id.Path == "start.duty" && !hold:
+				ids[i] = scanFlat(id, startScan, sigma2)
+			case id.Path == "stop.duty" && !hold:
+				ids[i] = scanFlat(id, stopScan, sigma2)
+			}
+		}
+		next := maps.Clone(fixed)
+		for _, id := range ids {
+			if id.Flat {
+				if _, ok := next[id.Path]; !ok {
+					next[id.Path] = id.Reason
+				}
+			}
+		}
+		key := fmt.Sprint(slices.Sorted(maps.Keys(next)))
+		if key == prev {
+			break
+		}
+		if round == len(model.ValuePaths)-1 { // oscillating: keep everything flagged so far
+			maps.Copy(next, unobs)
+		}
+		prev, unobs = key, next
+		if round == 0 && len(next) == len(fixed) {
+			break // nothing was flat: no stand-in changes the fit
+		}
+	}
+	res = assemble(rec, o, w.standIn(o, unobs), ppr, pprFromBase, noise, noiseOK, unobs)
+	for i, id := range ids { // a value that is unobservable is flat, whatever its entry at the stand-in said
+		if reason, ok := unobs[id.Path]; ok && !id.Flat {
+			ids[i].Flat, ids[i].Reason = true, reason
+		}
+	}
+	res.Identifiability = ids
 	res.Objective, res.Evaluations = bestF, int(pr.evals.Load())
 	return res, nil
 }
 
-// scanThresholds runs the two grid scans of stage 2: the start duty, then the stop duty under it.
-func scanThresholds(pr *problem, w *working, spans []recording.Span) error {
-	w.stop = 0
-	w.start = pr.scanStart(*w, spans)
-	stop, ok := pr.scanStop(*w, spans)
-	if !ok {
-		return &ErrPlan{Msg: fmt.Sprintf("no ramp_down duty in (0, %g] leaves a down curve of 2 points; the stop duty cannot be fitted", w.start)}
+// dynamics is the objective of stage 3 over [from, to]: the four dynamics values in log space (tau_up,
+// tau_down, coast_tau, start delay) with everything else of w fixed. A point outside the box is worth
+// outOfBox (T-06-09).
+func (pr *problem) dynamics(w working, from, to int64) func([]float64) float64 {
+	return func(x []float64) float64 {
+		t := [4]float64{math.Exp(x[0]), math.Exp(x[1]), math.Exp(x[2]), math.Exp(x[3])}
+		if t[0] < tauMin || t[0] > tauMax || t[1] < tauMin || t[1] > tauMax || t[2] < tauMin || t[2] > tauMax ||
+			t[3] < delayMin || t[3] > delayMax {
+			return outOfBox
+		}
+		c := w
+		c.tauUp, c.tauDown, c.coast, c.delay = t[0], t[1], t[2], t[3]
+		return pr.sse(c.params(), from, to)
 	}
-	w.stop = stop
-	return nil
 }
 
-// noiseRPM is the standard deviation of the noise in a 1 s reading (A10): over the spans of at least 14 s
-// whose last 8 s average at least 100 rpm, the eight non-overlapping 1 s window rates of those 8 s; the
-// variance pooled about each span's mean (sum of squared deviations over sum of n-1), less the variance of
-// the count quantisation q^2/6 with q = 60/ppr, rounded to 0.1 rpm. ok is false without such a span.
-func noiseRPM(c estimate.Counts, spans []recording.Span, ppr int) (rpm float64, ok bool) {
+// profileStop is stage 6: for every ramp_down duty within profileWindow of w.stop (and above 0), tau_down
+// and coast_tau are fitted again by one simplex run of profileEvals evaluations from x with that duty as
+// the stop duty, over the range the stop duty is judged over (stopRange), where the candidates differ. The
+// candidates run concurrently into index-ordered slots, so scheduling never changes the result. The scan's
+// result is kept unless a candidate has a lower objective than the scan's own under x; then the new stop
+// duty and taus are returned and moved reports true (the caller fits the dynamics over the whole recording
+// again). The returned scan holds the profiled objective of every candidate (the best and the next) for the
+// flatness rule.
+func (pr *problem) profileStop(w working, spans []recording.Span, x []float64) (out working, bx []float64, moved bool, sc scan) {
+	from, to := pr.stopRange(spans)
+	var duties []float64
+	for _, d := range rampDuties(spans, recording.RoleRampDown) {
+		c := w
+		c.stop = d
+		if d > 0 && d <= w.start && math.Abs(d-w.stop) <= profileWindow+1e-9 && c.validDown() {
+			duties = append(duties, d)
+		}
+	}
+	type cand struct {
+		x []float64
+		f float64
+	}
+	outs := make([]cand, len(duties))
+	var wg sync.WaitGroup
+	for i, d := range duties {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := w
+			c.stop = d
+			// Only tau_down and coast_tau trade against a stop duty (the decay below it); tau_up and the
+			// delay stay where the fit put them, which halves the dimension and the evaluations.
+			full := pr.dynamics(c, from, to)
+			with := func(y []float64) []float64 { return []float64{x[0], y[0], y[1], x[3]} }
+			y, fi, _ := NelderMead(func(y []float64) float64 { return full(with(y)) }, []float64{x[1], x[2]}, refineScale, profileEvals, profileTol)
+			outs[i] = cand{with(y), fi}
+		}()
+	}
+	wg.Wait()
+	sc = newScan()
+	best := -1
+	for i, d := range duties {
+		if sc.offer(d, outs[i].f) {
+			best = i
+		}
+	}
+	if best >= 0 && duties[best] != w.stop && outs[best].f < pr.dynamics(w, from, to)(x) {
+		w.stop = duties[best]
+		return w, outs[best].x, true, sc
+	}
+	return w, x, false, sc
+}
+
+// scanFlat folds the grid-scan rule of D-10 into the one-at-a-time entry of a threshold: when the best
+// candidate beats the next by less than FlatDelta noise variances, the ramp cannot separate the two and the
+// threshold is flat.
+func scanFlat(id Ident, sc scan, sigma2 float64) Ident {
+	if id.Flat || math.IsInf(sc.SecondV, 1) || sc.SecondV-sc.BestV >= FlatDelta*sigma2 {
+		return id
+	}
+	id.Flat = true
+	id.Reason = fmt.Sprintf("the ramp cannot separate duty %g from %g: the fit objective differs by %.3g noise variances (< %d)",
+		sc.BestDuty, sc.SecondDuty, (sc.SecondV-sc.BestV)/sigma2, FlatDelta)
+	return id
+}
+
+// scanThresholds runs the two grid scans of stage 2: the start duty, then the stop duty under it.
+func scanThresholds(pr *problem, w *working, spans []recording.Span) (startScan, stopScan scan, err error) {
+	w.stop = 0
+	w.start, startScan = pr.scanStart(*w, spans)
+	stop, ok, stopScan := pr.scanStop(*w, spans)
+	if !ok {
+		return startScan, stopScan, &ErrPlan{Msg: fmt.Sprintf("no ramp_down duty in (0, %g] leaves a down curve of 2 points; the stop duty cannot be fitted", w.start)}
+	}
+	w.stop = stop
+	return startScan, stopScan, nil
+}
+
+// neverStops reports whether the fan was still turning at the end of the first rest after the last sweep_down
+// dwell: the rate over the last 10 s of that rest (as far as the dwell allows) is above 50 rpm and not
+// decaying, so a long coast that is merely not over yet is not taken for a floor. floor is the rate over
+// the last 5 s of the rest.
+func neverStops(c estimate.Counts, spans []recording.Span, ppr int) (floor float64, ok bool) {
+	last := -1
+	for i, s := range spans {
+		if s.Role == recording.RoleSweepDown {
+			last = i
+		}
+	}
+	for i := last + 1; last >= 0 && i < len(spans); i++ {
+		s := spans[i]
+		if s.Role != recording.RoleRest {
+			continue
+		}
+		win, okw := estimate.Tail(s.From, s.To, 10*time.Second)
+		if !okw {
+			return 0, false
+		}
+		mid := win.From + (win.To-win.From)/2
+		all, ok0 := estimate.Rate(c, win.From, win.To, ppr)
+		first, ok1 := estimate.Rate(c, win.From, mid, ppr)
+		second, ok2 := estimate.Rate(c, mid, win.To, ppr)
+		if !ok0 || !ok1 || !ok2 || all <= neverStopsRPM || second < 0.9*first {
+			return 0, false
+		}
+		tail, okt := estimate.Tail(s.From, s.To, tailNominal)
+		if !okt {
+			return 0, false
+		}
+		floor, ok = estimate.Rate(c, tail.From, tail.To, ppr)
+		return floor, ok && floor > 0
+	}
+	return 0, false
+}
+
+// withFloor adds the floor rpm as the point at duty 0, replacing a point there, and keeps the list sorted.
+func withFloor(pts []point, rpm float64) []point {
+	out := []point{{0, rpm}}
+	for _, p := range pts {
+		if p.duty > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// standIn is w with the value of every path of unobs replaced by the stand-in a copy of the base (or, without
+// one, the template) gives: an unobservable value keeps the base's number and is never a guess presented as
+// a measurement. The start duty stays at or above the stop duty, as the loader demands.
+func (w working) standIn(o Options, unobs map[string]string) working {
+	b := o.Base
+	pick := func(base, tmpl float64) float64 {
+		if b != nil && base > 0 {
+			return base
+		}
+		return tmpl
+	}
+	for path := range unobs {
+		switch path {
+		case "stop.duty":
+			w.stop = Template.StopDuty
+			if b != nil {
+				w.stop = b.MinDuty
+			}
+		case "start.duty":
+			w.start = Template.StartDuty
+			if b != nil {
+				w.start = b.StartDuty
+			}
+		case "start.delay_s":
+			w.delay = Template.StartDelayS
+			if b != nil {
+				w.delay = b.StartDelay.Seconds()
+			}
+		case "dynamics.tau_up_s":
+			w.tauUp = pick(bTau(b, func(p *model.Params) float64 { return p.TauUp }), Template.TauUp)
+		case "dynamics.tau_down_s":
+			w.tauDown = pick(bTau(b, func(p *model.Params) float64 { return p.TauDown }), Template.TauDown)
+		case "dynamics.coast_tau_s":
+			base := bTau(b, func(p *model.Params) float64 { return p.CoastTau })
+			if base <= 0 {
+				base = bTau(b, func(p *model.Params) float64 { return p.TauDown }) // schema 1: coast follows tau_down
+			}
+			w.coast = pick(base, Template.CoastTau)
+		}
+	}
+	if w.start < w.stop {
+		if _, stopFixed := unobs["stop.duty"]; stopFixed {
+			w.stop = w.start
+		} else {
+			w.start = w.stop
+		}
+	}
+	return w
+}
+
+func bTau(b *model.Params, get func(*model.Params) float64) float64 {
+	if b == nil {
+		return 0
+	}
+	return get(b)
+}
+
+// noiseRPM is the standard deviation of the noise in a 1 s reading (A10). Over the spans of at least 14 s
+// whose last 8 s average at least 100 rpm, it takes the eight non-overlapping 1 s window rates of those 8 s
+// and subtracts the rates the fitted model replays over the same windows, which removes the slow settling
+// of the fan after the step into the dwell (a tau of 4 s is still moving 7 s later); the variance of what is
+// left is pooled about each span's mean (sum of squared deviations over sum of n-1), less the variance of
+// the count quantisation of the two series, q^2/3 with q = 60/ppr (each count carries a rounding of
+// variance 1/12 pulse^2, a window difference has two of them, the measured and the replayed series are
+// independent), and rounded to 0.1 rpm. ok is false without such a span.
+func noiseRPM(measured, replayed estimate.Counts, spans []recording.Span, ppr int) (rpm float64, ok bool) {
 	const minDwell, tail = 14 * time.Second, 8 * time.Second
 	var ss, dof float64
 	for _, s := range spans {
@@ -246,27 +572,34 @@ func noiseRPM(c estimate.Counts, spans []recording.Span, ppr int) (rpm float64, 
 			continue
 		}
 		start := s.To - tail.Microseconds()
-		if mean, okm := estimate.Rate(c, start, s.To, ppr); !okm || mean < 100 {
+		if mean, okm := estimate.Rate(measured, start, s.To, ppr); !okm || mean < 100 {
 			continue
 		}
-		rates := estimate.Series(c, estimate.Grid(start, s.To, time.Second, time.Second), ppr)
-		if len(rates) < 2 || slices.ContainsFunc(rates, math.IsNaN) {
+		grid := estimate.Grid(start, s.To, time.Second, time.Second)
+		got, want := estimate.Series(measured, grid, ppr), estimate.Series(replayed, grid, ppr)
+		var d []float64
+		for i := range got {
+			if !math.IsNaN(got[i]) && !math.IsNaN(want[i]) {
+				d = append(d, got[i]-want[i])
+			}
+		}
+		if len(d) < 2 {
 			continue
 		}
 		var m float64
-		for _, r := range rates {
-			m += r / float64(len(rates))
+		for _, x := range d {
+			m += x / float64(len(d))
 		}
-		for _, r := range rates {
-			ss += (r - m) * (r - m)
+		for _, x := range d {
+			ss += (x - m) * (x - m)
 		}
-		dof += float64(len(rates) - 1)
+		dof += float64(len(d) - 1)
 	}
 	if dof == 0 {
 		return 0, false
 	}
 	q := 60 / float64(ppr)
-	v := math.Max(ss/dof-q*q/6, 0)
+	v := math.Max(ss/dof-q*q/3, 0)
 	return roundTo(math.Sqrt(v), 1), true
 }
 
@@ -291,13 +624,17 @@ func pprWarning(maxRPM, refRPM float64) (Warning, bool) {
 // assemble builds the Result from the working values: the rounding contract (rpm to whole, taus and delay
 // to 0.001 s, noise to 0.1 rpm, duties exact), the D-07 provenance, D-27 (no base: no [datasheet]), the
 // [measured] record of the recording and the D-08 warning.
-func assemble(rec *recording.Recording, o Options, w working, ppr int, pprFromBase bool, noise float64, noiseOK bool) Result {
+func assemble(rec *recording.Recording, o Options, w working, ppr int, pprFromBase bool, noise float64, noiseOK bool, unobs map[string]string) Result {
 	base := o.Base
+	down := downAbove(w.down, w.stop)
+	if len(down) < 2 { // a stand-in stop duty can sit above the measured down points
+		down = slices.Clone(w.down)
+	}
 	p := model.Params{
-		Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: "stop",
+		Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: w.belowMin(),
 		TauUp: roundTo(w.tauUp, 3), TauDown: roundTo(w.tauDown, 3), CoastTau: roundTo(w.coast, 3),
 		StartDelay: time.Duration(math.Round(roundTo(w.delay, 3) * 1e9)),
-		Curve:      model.Curves{Up: slices.Clone(w.up), Down: downAbove(w.down, w.stop)},
+		Curve:      model.Curves{Up: slices.Clone(w.up), Down: down},
 		Tach:       model.TachParams{PPR: ppr, NoiseRPM: roundTo(noise, 1)},
 		Measured: &model.Measured{
 			Date: rec.Header.Date, Board: rec.Header.Board, ESPHome: rec.Header.ESPHome,
@@ -327,6 +664,11 @@ func assemble(rec *recording.Recording, o Options, w working, ppr int, pprFromBa
 	var res Result
 	for _, path := range []string{"stop.duty", "start.duty", "start.delay_s", "dynamics.tau_up_s", "dynamics.tau_down_s",
 		"dynamics.coast_tau_s", "curve.up", "curve.down"} {
+		if reason, flat := unobs[path]; flat {
+			prov[path] = model.ProvEntry{Path: path, Kind: model.KindUnobservable}
+			res.Unobservable = append(res.Unobservable, Finding{path, reason})
+			continue
+		}
 		prov[path] = model.ProvEntry{Path: path, Kind: model.KindMeasured}
 	}
 	switch {

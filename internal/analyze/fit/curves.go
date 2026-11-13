@@ -122,6 +122,7 @@ type working struct {
 	stop, start                  float64
 	delay, tauUp, tauDown, coast float64 // seconds
 	up, down                     model.Curve
+	hold                         bool // a fan that never stops: it replays with below_min "hold" and has no thresholds
 }
 
 // downAbove is the down curve without its points below duty.
@@ -133,7 +134,7 @@ func downAbove(c model.Curve, duty float64) model.Curve {
 func (w working) params() model.Params {
 	down := downAbove(w.down, w.stop)
 	p := model.Params{
-		Name: "fit candidate", Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: "stop",
+		Name: "fit candidate", Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: w.belowMin(),
 		TauUp: w.tauUp, TauDown: w.tauDown, CoastTau: w.coast,
 		StartDelay: time.Duration(math.Round(w.delay * 1e9)),
 		Curve:      model.Curves{Up: w.up, Down: down},
@@ -141,6 +142,14 @@ func (w working) params() model.Params {
 		MaxRPM:     math.Max(w.up.Max(), down.Max()),
 	}
 	return p
+}
+
+// belowMin is the plant's rule below the stop duty: a fan that never stops holds its floor rpm.
+func (w working) belowMin() string {
+	if w.hold {
+		return "hold"
+	}
+	return "stop"
 }
 
 func minOrInf(c model.Curve) float64 {
@@ -169,7 +178,7 @@ func rampDuties(spans []recording.Span, role string) []float64 {
 // replay of the recording up to the end of the ramp_up block matches the counts best. The objective is
 // piecewise constant between ramp steps, so a grid scan over the steps, never a simplex search. The lowest
 // duty wins a tie.
-func (pr *problem) scanStart(w working, spans []recording.Span) float64 {
+func (pr *problem) scanStart(w working, spans []recording.Span) (float64, scan) {
 	var end int64
 	for _, s := range spans {
 		if s.Role == recording.RoleRampUp {
@@ -177,26 +186,49 @@ func (pr *problem) scanStart(w working, spans []recording.Span) float64 {
 		}
 	}
 	from, _ := pr.full()
-	best, bestV := w.start, math.Inf(1)
+	best := w.start
+	sc := newScan()
 	for _, d := range rampDuties(spans, recording.RoleRampUp) {
 		if d < w.stop {
 			continue
 		}
 		c := w
 		c.start = d
-		if v := pr.sse(c.params(), from, end); v < bestV {
-			best, bestV = d, v
+		v := pr.sse(c.params(), from, end)
+		if sc.offer(d, v) {
+			best = d
 		}
 	}
-	return best
+	return best, sc
 }
 
 // scanStop is the stop duty of stage 2: the ramp_down span duty in (0, start] whose replay matches the
 // counts best from the first sweep_down dwell to the end of the rest after the ramp_down block. A candidate
 // drops the down-curve points below it, so a coasting dwell can never stand in for a steady one. The lowest
 // duty wins a tie. ok is false when no candidate leaves a loadable curve.
-func (pr *problem) scanStop(w working, spans []recording.Span) (stop float64, ok bool) {
-	from, to := pr.full()
+func (pr *problem) scanStop(w working, spans []recording.Span) (stop float64, ok bool, sc scan) {
+	from, to := pr.stopRange(spans)
+	sc = newScan()
+	for _, d := range rampDuties(spans, recording.RoleRampDown) {
+		if d <= 0 || d > w.start {
+			continue
+		}
+		c := w
+		c.stop = d
+		if !c.validDown() {
+			continue
+		}
+		if sc.offer(d, pr.sse(c.params(), from, to)) {
+			stop, ok = d, true
+		}
+	}
+	return stop, ok, sc
+}
+
+// stopRange is the range the stop duty is judged over: from the first sweep_down dwell to the end of the rest
+// after the ramp_down block (or the end of the block without one); the whole recording when that is empty.
+func (pr *problem) stopRange(spans []recording.Span) (from, to int64) {
+	from, to = pr.full()
 	for _, s := range spans { // from the first sweep_down dwell
 		if s.Role == recording.RoleSweepDown {
 			from = s.From
@@ -218,19 +250,96 @@ func (pr *problem) scanStop(w working, spans []recording.Span) (stop float64, ok
 	if from >= to {
 		from, to = pr.full()
 	}
-	bestV := math.Inf(1)
-	for _, d := range rampDuties(spans, recording.RoleRampDown) {
-		if d <= 0 || d > w.start {
-			continue
-		}
-		c := w
-		c.stop = d
-		if !c.validDown() {
-			continue
-		}
-		if v := pr.sse(c.params(), from, to); v < bestV {
-			stop, bestV, ok = d, v, true
+	return from, to
+}
+
+// scan is what a threshold grid scan saw: the best candidate and the next best, for the flatness rule of
+// D-10 (a threshold whose best candidate beats the next by less than FlatDelta noise variances is not
+// identified).
+type scan struct {
+	BestDuty, BestV, SecondDuty, SecondV float64
+}
+
+func newScan() scan { return scan{BestV: math.Inf(1), SecondV: math.Inf(1)} }
+
+// offer adds a candidate and reports whether it became the best. A candidate that only ties the best is not
+// better, so the first (lowest) duty wins a tie and the tied one is the second.
+func (s *scan) offer(duty, v float64) bool {
+	switch {
+	case v < s.BestV:
+		s.SecondDuty, s.SecondV = s.BestDuty, s.BestV
+		s.BestDuty, s.BestV = duty, v
+		return true
+	case v < s.SecondV:
+		s.SecondDuty, s.SecondV = duty, v
+	}
+	return false
+}
+
+// rampTail is the nominal length of the window a ramp step is read over (stage 7): the last 3 s of its 6 s,
+// clamped to the step by estimate.Tail.
+const rampTail = 3 * time.Second
+
+// rampStep is the duty step of the default plan's ramps.
+const rampStep = 0.01
+
+// shape is stage 7 (D-11, decision A5): the curves of w with the low ends taken from the ramp steps. Each
+// ramp step is a 6 s dwell of the plan, so the curve below the first sweep dwell comes from the steps instead
+// of a flat extrapolation. The up curve gets the ramp_up steps with duty >= start + 0.01 (inclusive, with a
+// float tolerance, so the step one ramp step above the start is admitted; the step that contains the start
+// is skipped, its spin-up is unsettled) and below the lowest up point of the sweeps; the down curve the
+// ramp_down steps with duty >= stop + 0.01 and below the lowest down point. The curves belong to the
+// thresholds they were built for. They are not rebuilt per stop candidate: the steps below a candidate would
+// then enter the curve as running points and a coasting fan would look like one that never stopped. A fan that
+// never stops keeps its curves.
+func (pr *problem) shape(w working) working {
+	if w.hold {
+		return w
+	}
+	w.up = curveOf(pr.withTails(recording.RoleRampUp, w.start, pr.upPts))
+	w.down = curveOf(pr.withTails(recording.RoleRampDown, w.stop, pr.downPts))
+	return w
+}
+
+// withTails is pts plus one point per ramp step of role whose duty is at least threshold + 0.01 and below the
+// lowest duty of pts: the rate over estimate.Tail(step, 3 s). A step without a window or below minRunningRPM
+// adds none, equal duties are averaged, and the list stays sorted by duty.
+func (pr *problem) withTails(role string, threshold float64, pts []point) []point {
+	below := math.Inf(1)
+	for _, p := range pts {
+		if p.duty > 0 {
+			below = math.Min(below, p.duty)
 		}
 	}
-	return stop, ok
+	type acc struct {
+		sum float64
+		n   int
+	}
+	m := map[float64]*acc{}
+	for _, s := range pr.spans {
+		if s.Role != role || s.Duty < threshold+rampStep-1e-9 || s.Duty >= below {
+			continue
+		}
+		w, ok := estimate.Tail(s.From, s.To, rampTail)
+		if !ok {
+			continue
+		}
+		r, ok := estimate.Rate(pr.measured, w.From, w.To, pr.ppr)
+		if !ok || r < minRunningRPM {
+			continue
+		}
+		a := m[s.Duty]
+		if a == nil {
+			a = &acc{}
+			m[s.Duty] = a
+		}
+		a.sum += r
+		a.n++
+	}
+	out := slices.Clone(pts)
+	for d, a := range m {
+		out = append(out, point{d, a.sum / float64(a.n)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].duty < out[j].duty })
+	return out
 }

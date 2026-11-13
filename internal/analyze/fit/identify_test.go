@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
@@ -266,6 +267,50 @@ func TestFitFlatParameterIsUnobservable(t *testing.T) {
 	for _, id := range res.Identifiability {
 		if id.Flat && slices.Contains(res.Measured, id.Path) {
 			t.Errorf("%s is flat and measured", id.Path)
+		}
+	}
+}
+
+// TestNeverStopsNeedsASteadyRest: a rest that is still coasting down (the 99 s mini plan's 10 s rest after a
+// sweep at 0.3) is not a floor, a rest that holds its rate is, and a stopped fan is neither.
+func TestNeverStopsNeedsASteadyRest(t *testing.T) {
+	spans := []recording.Span{
+		{Seg: 0, Role: recording.RoleSweepDown, Duty: 0.3, From: 0, To: 10_000_000},
+		{Seg: 1, Role: recording.RoleRest, Duty: 0, From: 10_000_000, To: 20_000_000},
+	}
+	series := func(rate func(sec float64) float64) estimate.Counts { // ppr 2: pulses/s = rpm/30
+		var c estimate.Counts
+		n := 0.0
+		for k := 0; k <= 200; k++ {
+			c.T = append(c.T, int64(k)*100_000)
+			c.N = append(c.N, n)
+			n += rate(float64(k)/10) / 30 * 0.1
+		}
+		return c
+	}
+	for _, c := range []struct {
+		name  string
+		rate  func(float64) float64
+		floor float64 // 0: not a never-stops fan
+	}{
+		{"flat 450 rpm", func(float64) float64 { return 450 }, 450},
+		{"coasting from 600 rpm with a 6 s tau", func(s float64) float64 {
+			if s < 10 {
+				return 600
+			}
+			return 600 * math.Exp(-(s-10)/6)
+		}, 0},
+		{"stopped", func(s float64) float64 {
+			if s < 10 {
+				return 600
+			}
+			return 0
+		}, 0},
+		{"slow flat 40 rpm", func(float64) float64 { return 40 }, 0},
+	} {
+		floor, ok := neverStops(series(c.rate), spans, 2)
+		if (c.floor > 0) != ok || (ok && math.Abs(floor-c.floor) > 1) {
+			t.Errorf("%s: neverStops = %g, %v, want floor %g", c.name, floor, ok, c.floor)
 		}
 	}
 }

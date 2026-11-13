@@ -74,13 +74,20 @@ func (c *FitCmd) Run(env *runEnv) error {
 	for _, w := range res.Warnings {
 		warnings = append(warnings, map[string]any{"code": w.Code, "message": w.Message})
 	}
+	identifiability := make([]map[string]any, 0, len(res.Identifiability))
+	for _, id := range res.Identifiability {
+		identifiability = append(identifiability, map[string]any{"path": id.Path, "delta_lo": id.DeltaLo, "delta_hi": id.DeltaHi, "flat": id.Flat})
+	}
 	env.result = map[string]any{
 		"out": c.Out, "fan_sha256": hex.EncodeToString(sum[:]), "recording_sha256": rec.SHA256, "base": base,
 		"force_library": c.ForceLibrary, "values": values, "measured": nonNil(res.Measured), "copied": nonNil(res.Copied),
-		"unobservable": unobservable, "warnings": warnings,
+		"unobservable": unobservable, "identifiability": identifiability, "warnings": warnings,
 	}
 	fmt.Fprintf(env.stderr, "fit: wrote %s: measured %d, copied %d, unobservable %d; review the report before promoting it (D-09)\n",
 		c.Out, len(res.Measured), len(res.Copied), len(res.Unobservable))
+	for _, f := range res.Unobservable {
+		fmt.Fprintf(env.stderr, "fit: unobservable %s: %s\n", f.Path, f.Reason)
+	}
 	for _, w := range res.Warnings {
 		fmt.Fprintf(env.stderr, "fit: warning %s: %s\n", w.Code, w.Message)
 	}

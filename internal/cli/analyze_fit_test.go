@@ -145,8 +145,11 @@ func TestFanAnalyzeFit(t *testing.T) {
 			}
 			paths = append(paths, f["path"].(string))
 		}
-		if want := []string{"tach.ppr", "datasheet.airflow_m3h", "datasheet.power_w", "datasheet.ref_rpm"}; !slices.Equal(paths, want) {
-			t.Errorf("unobservable %v, want %v", paths, want)
+		// The 99 s mini plan is too short to pin every value down, so fit (D-10) also lists the values it flags
+		// flat; what D-27 asks is that ppr and the datasheet values are there, last, in registry order.
+		want := []string{"tach.ppr", "datasheet.airflow_m3h", "datasheet.power_w", "datasheet.ref_rpm"}
+		if len(paths) < len(want) || !slices.Equal(paths[len(paths)-len(want):], want) {
+			t.Errorf("unobservable %v, want it to end with %v", paths, want)
 		}
 		if c := strList(t, o["copied"]); len(c) != 0 {
 			t.Errorf("copied %v, want none", c)
