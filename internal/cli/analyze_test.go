@@ -209,10 +209,14 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		if o["recording_sha256"] != sim.object(t)["recording_sha256"] {
 			t.Errorf("recording_sha256 = %v, want simulate's %v", o["recording_sha256"], sim.object(t)["recording_sha256"])
 		}
-		ms := o["metrics"].([]any)
-		m := ms[0].(map[string]any)
-		if m["name"] != "rms_windowed" || m["unit"] != "rpm" || m["pass"] != true {
-			t.Errorf("metrics[0] = %v", m)
+		var m map[string]any
+		for _, x := range o["metrics"].([]any) {
+			if x := x.(map[string]any); x["name"] == "rms_windowed" {
+				m = x
+			}
+		}
+		if m == nil || m["unit"] != "rpm" || m["pass"] != true {
+			t.Fatalf("rms_windowed = %v", m)
 		}
 		if rep, _ := m["repeatability"].(float64); rep <= 0 {
 			t.Errorf("repeatability = %v, want > 0 (pooled over the three pass pairs)", m["repeatability"])

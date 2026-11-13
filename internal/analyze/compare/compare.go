@@ -1,7 +1,13 @@
 // Package compare judges a fan file against a recording: it replays the recording's command timeline
 // through the plant of the fan file (noise-free, the one model.Plant code path), puts the measured and the
 // replayed cumulative counts through the same estimator over the same device-time windows, scores each
-// metric against its tolerance and returns a verdict that names the tolerance it was judged against.
+// metric against its own tolerance and returns a verdict that names the tolerance it was judged against.
+//
+// The verdict is a list of per-test metrics (metrics.go): every sweep dwell, every step of at least 500 rpm,
+// the start from rest, the start and stop duty of the ramps and the windowed rms of the whole trace. Each has
+// its own limit max(floor, k x repeatability), where the repeatability is the pass-to-pass noise of the
+// recording's own repeat block (repeat.go). A metric that cannot be computed is listed in Skipped with its
+// reason, never emitted as NaN and never left out silently.
 package compare
 
 import (
@@ -16,27 +22,70 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/replay"
 )
 
-// The window the metrics are computed over: 1 s long, advancing 0.5 s, starting at the first sample (D-14).
-const (
-	windowLen    = time.Second
-	windowStride = 500 * time.Millisecond
-)
-
 // RMSTol is the tolerance of the rms_windowed metric: the limit is max(FloorRPM, K x repeatability).
 type RMSTol struct{ FloorRPM, K float64 }
 
+// SteadyTol is the tolerance of the steady_<direction>_<duty> metrics (the 5 s tail rate of every sweep
+// dwell). A point within ThresholdMargin of the verified fan's own start duty (sweep up) or stop duty (sweep
+// down) is threshold-adjacent (D-31) and gets the relaxed floor max(NearFloorRPM, NearFloorRel x replay rpm)
+// and NearK; every other point gets max(FloorRPM, FloorRel x replay rpm) and K.
+type SteadyTol struct {
+	FloorRPM, FloorRel, K, ThresholdMargin, NearFloorRPM, NearFloorRel, NearK float64
+}
+
+// BiasTol is the tolerance of steady_bias_up and steady_bias_down: the mean signed relative error per
+// direction, over the points that are not threshold-adjacent. The limit is max(FloorRel, K x repeatability).
+type BiasTol struct{ FloorRel, K float64 }
+
+// T90Tol is the tolerance of the t90_step metrics: the limit is max(FloorS, FloorRel x replay t90,
+// K x repeatability). A step smaller than MinStepRPM in the replay is not scored.
+type T90Tol struct{ FloorS, FloorRel, K, MinStepRPM float64 }
+
+// LatencyTol is the tolerance of start_latency: max(FloorS, K x repeatability).
+type LatencyTol struct{ FloorS, K float64 }
+
+// DutyTol is the tolerance of start_duty and stop_duty (D-28): the detected thresholds compared directly.
+// Floor is two ramp steps; the repeat block holds no thresholds, so there is no repeatability.
+type DutyTol struct{ Floor, K float64 }
+
+// DutyRMSTol is the tolerance of start_duty_rms and stop_duty_rms: max(FloorRPM, K x repeatability).
+type DutyRMSTol struct{ FloorRPM, K float64 }
+
 // Tolerance says how strict a verdict is and where that came from. Provisional marks a tolerance that has
-// not been calibrated against real recordings; the verdict repeats it.
+// not been calibrated against real recordings; the verdict repeats it. Source is "builtin" or the path of
+// a tolerance file, whose sha256 is SHA256.
 type Tolerance struct {
 	Source, SHA256 string
 	Provisional    bool
+	Steady         SteadyTol
+	SteadyBias     BiasTol
+	T90            T90Tol
+	StartLatency   LatencyTol
+	Duty           DutyTol
+	DutyRMS        DutyRMSTol
 	RMS            RMSTol
 }
 
-// DefaultTolerance is the built-in tolerance (D-15): provisional until calibrated.
-var DefaultTolerance = Tolerance{Source: "builtin", Provisional: true, RMS: RMSTol{FloorRPM: 40, K: 2}}
+// DefaultTolerance is the built-in tolerance (D-15): provisional until calibrated against real recordings.
+// Its floors and k are tuned by TestToleranceCalibration on the tuning seeds 1..20 only (D-30); the method
+// constants of metrics.go, ThresholdMargin and the duty floor 0.02 (two ramp steps, D-28) are never tuned.
+var DefaultTolerance = Tolerance{
+	Source: "builtin", Provisional: true,
+	Steady: SteadyTol{
+		FloorRPM: 30, FloorRel: 0.03, K: 3, ThresholdMargin: 0.03,
+		NearFloorRPM: 60, NearFloorRel: 0.10, NearK: 3,
+	},
+	SteadyBias:   BiasTol{FloorRel: 0.02, K: 0},
+	T90:          T90Tol{FloorS: 1.2, FloorRel: 0.35, K: 3, MinStepRPM: 500},
+	StartLatency: LatencyTol{FloorS: 0.5, K: 0},
+	Duty:         DutyTol{Floor: 0.02, K: 0},
+	DutyRMS:      DutyRMSTol{FloorRPM: 40, K: 0},
+	RMS:          RMSTol{FloorRPM: 40, K: 2},
+}
 
-// Metric is one scored comparison. Limit is max(Floor, K x Repeatability); Pass is Value <= Limit.
+// Metric is one scored comparison. Limit is max(Floor, K x Repeatability); Pass is Value <= Limit, decided on
+// the float64 values with no further rounding. NearThreshold marks a sweep point scored with the relaxed
+// limit of D-31.
 type Metric struct {
 	Name          string  `json:"name"`
 	Value         float64 `json:"value"`
@@ -46,6 +95,13 @@ type Metric struct {
 	Repeatability float64 `json:"repeatability"`
 	Unit          string  `json:"unit"`
 	Pass          bool    `json:"pass"`
+	NearThreshold bool    `json:"near_threshold,omitempty"`
+}
+
+// Skip names a metric that could not be computed and why.
+type Skip struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
 // ToleranceInfo is the tolerance as the verdict names it: SHA256 is null for the built-in one.
@@ -62,11 +118,16 @@ type WindowInfo struct {
 	OffsetS float64 `json:"offset_s"`
 }
 
-// Verdict is the answer of verify. Code is "tolerance_exceeded" when Pass is false.
+// Verdict is the answer of verify. Code is "tolerance_exceeded" when Pass is false. Holdout is false when
+// the recording is the one the fan was fitted from: such a verdict is an in-sample check.
 type Verdict struct {
 	Pass            bool          `json:"pass"`
 	Code            string        `json:"code,omitempty"`
+	Plan            string        `json:"plan"`
+	Holdout         bool          `json:"holdout"`
 	Metrics         []Metric      `json:"metrics"`
+	Skipped         []Skip        `json:"skipped"`
+	Repeatability   RepeatInfo    `json:"repeatability"`
 	Tolerance       ToleranceInfo `json:"tolerance"`
 	RecordingSHA256 string        `json:"recording_sha256"`
 	FanSHA256       string        `json:"fan_sha256"`
@@ -95,33 +156,21 @@ func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol To
 	measured := estimate.FromSamples(rec.Samples)
 	replayed := estimate.FromPulses(trace.Pulses, trace.Tick, rec.Origin()).Resample(measured.T)
 
-	first, last := measured.T[0], measured.T[len(measured.T)-1]
-	wins := excludeAfterSteps(estimate.Grid(first, last, windowLen, windowStride), rec.Cmds)
-	m := estimate.Series(measured, wins, ppr)
-	r := estimate.Series(replayed, wins, ppr)
-	var sum float64
-	var n int
-	for i := range wins {
-		if math.IsNaN(m[i]) || math.IsNaN(r[i]) {
-			continue
-		}
-		d := m[i] - r[i]
-		sum += d * d
-		n++
+	spans := rec.Spans()
+	rep := repeatInfo(spans, measured, ppr, tol)
+	sc := &scorer{tol: tol, rep: rep, m: measured, r: replayed, ppr: ppr, fan: fan, spans: spans, cmds: rec.Cmds}
+	sc.run()
+	if len(sc.metrics) == 0 {
+		return Verdict{}, errors.New("the recording has no segment verify can score")
 	}
-	if n == 0 {
-		return Verdict{}, errors.New("the recording has no window long enough to compare")
-	}
-	value := math.Sqrt(sum / float64(n))
 
-	rep := repeatability(rec, measured, ppr)
-	limit, pass := Score(value, tol.RMS.FloorRPM, tol.RMS.K, rep)
-	metrics := []Metric{{
-		Name: "rms_windowed", Value: value, Limit: limit, Floor: tol.RMS.FloorRPM, K: tol.RMS.K,
-		Repeatability: rep, Unit: "rpm", Pass: pass,
-	}}
+	if sc.skipped == nil {
+		sc.skipped = []Skip{} // a JSON array, never null
+	}
 	v := Verdict{
-		Pass: true, Metrics: metrics,
+		Pass: true, Plan: rec.Header.Plan.Name,
+		Holdout: fan.Measured == nil || fan.Measured.RecordingSHA256 != rec.SHA256,
+		Metrics: sc.metrics, Skipped: sc.skipped, Repeatability: rep,
 		Tolerance:       ToleranceInfo{Source: tol.Source, Provisional: tol.Provisional},
 		RecordingSHA256: rec.SHA256, FanSHA256: fanSHA256,
 		Window: WindowInfo{LenS: windowLen.Seconds(), StrideS: windowStride.Seconds()},
@@ -130,7 +179,7 @@ func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol To
 		s := tol.SHA256
 		v.Tolerance.SHA256 = &s
 	}
-	for _, x := range metrics {
+	for _, x := range sc.metrics {
 		v.Pass = v.Pass && x.Pass
 	}
 	if !v.Pass {
@@ -142,7 +191,7 @@ func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol To
 // excludeAfterSteps drops every window that ends within one second after a command other than the first:
 // the first window after a step still holds the transition (D-14).
 func excludeAfterSteps(w []estimate.Window, cmds []recording.Cmd) []estimate.Window {
-	one := windowLen.Microseconds()
+	one := time.Duration(settleS * float64(time.Second)).Microseconds()
 	out := w[:0:0]
 	for _, x := range w {
 		keep := true
@@ -157,53 +206,6 @@ func excludeAfterSteps(w []estimate.Window, cmds []recording.Cmd) []estimate.Win
 		}
 	}
 	return out
-}
-
-// repeatability is the noise of one measured rate from the recording's repeat block (D-13 as amended by
-// D-32): the spans of role repeat are grouped by Group, every pair of groups (pass1/pass2, pass1/pass3,
-// pass2/pass3) is aligned window by window from each group's first span, and
-// r = sqrt(mean((a-b)^2 / 2)) over all aligned pairs of measured rates. It is 0 for fewer than two groups.
-func repeatability(rec *recording.Recording, measured estimate.Counts, ppr int) float64 {
-	type group struct {
-		name     string
-		from, to int64
-	}
-	var groups []group
-	idx := map[string]int{}
-	for _, s := range rec.Spans() {
-		if s.Role != recording.RoleRepeat {
-			continue
-		}
-		i, ok := idx[s.Group]
-		if !ok {
-			i = len(groups)
-			idx[s.Group] = i
-			groups = append(groups, group{name: s.Group, from: s.From})
-		}
-		groups[i].to = s.To
-	}
-	rates := make([][]float64, len(groups))
-	for i, g := range groups {
-		rates[i] = estimate.Series(measured, estimate.Grid(g.from, g.to, windowLen, windowStride), ppr)
-	}
-	var sum float64
-	var n int
-	for i := 0; i < len(groups); i++ {
-		for j := i + 1; j < len(groups); j++ {
-			for k := 0; k < len(rates[i]) && k < len(rates[j]); k++ {
-				a, b := rates[i][k], rates[j][k]
-				if math.IsNaN(a) || math.IsNaN(b) {
-					continue
-				}
-				sum += (a - b) * (a - b) / 2
-				n++
-			}
-		}
-	}
-	if n == 0 {
-		return 0
-	}
-	return math.Sqrt(sum / float64(n))
 }
 
 // String names a metric result for the one-line summary.
