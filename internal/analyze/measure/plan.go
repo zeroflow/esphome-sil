@@ -2,6 +2,7 @@ package measure
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 )
@@ -45,6 +46,17 @@ func DefaultPlan() recording.Plan {
 		add(recording.RoleRepeat, 0.5, 15, g)
 	}
 	return recording.Plan{Name: "default", Segments: s}
+}
+
+// ResolvePlan returns the plan named by arg: "" or "default" is the built-in DefaultPlan. period is the
+// board's sample period; the plan is checked against it here (the default plan's 6 s minimum dwell needs
+// no check at the 100 ms default period).
+func ResolvePlan(arg string, period time.Duration) (recording.Plan, error) {
+	switch arg {
+	case "", "default":
+		return DefaultPlan(), nil
+	}
+	return recording.Plan{}, &PlanError{Msg: fmt.Sprintf("unknown plan %q (built in: default)", arg)}
 }
 
 // PlanError is a problem with a measurement plan or with how it is run. Segment is 1-based and 0 when

@@ -14,7 +14,6 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
-	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
 // FanAnalyzeCmd is `sil fan-analyze`: the offline analysis verbs. None of them connects to an instance,
@@ -25,9 +24,11 @@ type FanAnalyzeCmd struct {
 
 // SimulateCmd is `sil fan-analyze simulate`.
 type SimulateCmd struct {
-	Fan  string  `arg:"" name:"fan.toml" help:"Fan file (schema 2 with a [tach] table)."`
-	Seed *uint64 `required:"" name:"seed" help:"Noise seed of the simulated tach, 0 to 9007199254740991; the same fan, seed and plan write the same bytes."`
-	Out  string  `required:"" name:"out" help:"Recording file to write."`
+	Fan      string  `arg:"" name:"fan.toml" help:"Fan file (schema 2 with a [tach] table)."`
+	Seed     *uint64 `required:"" name:"seed" help:"Noise seed of the simulated tach, 0 to 9007199254740991; the same fan, seed and plan write the same bytes."`
+	Plan     string  `name:"plan" default:"default" help:"Measurement plan (built in: default)."`
+	SampleMS int     `name:"sample-ms" default:"100" help:"Sample period in ms of device time: a multiple of 10 from 10 to 10000."`
+	Out      string  `required:"" name:"out" help:"Recording file to write."`
 }
 
 // maxSimSeed is the largest seed a JSON number carries exactly (2^53-1), as for `sil up --seed`.
@@ -45,8 +46,11 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 	if err != nil {
 		return fanFileError(c.Fan, err)
 	}
-	plan := measure.DefaultPlan()
-	period := model.SampleStep
+	period := time.Duration(c.SampleMS) * time.Millisecond
+	plan, err := measure.ResolvePlan(c.Plan, period)
+	if err != nil {
+		return planError(err)
+	}
 	board, err := measure.NewFakeBoard(params, simPort, *c.Seed, period)
 	if err != nil {
 		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
@@ -54,10 +58,14 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 	var buf bytes.Buffer
 	sum, err := measure.Run(env.context, board, plan, toolVersion(), &buf)
 	if err != nil {
+		var pe *measure.PlanError
+		if errors.As(err, &pe) {
+			return planError(err)
+		}
 		return apperr.Infra("internal", "measurement failed: "+err.Error(), nil)
 	}
 	if err := writeFileAtomic(c.Out, buf.Bytes()); err != nil {
-		return apperr.Infra("internal", fmt.Sprintf("cannot write %s: %v", c.Out, err), map[string]any{"out": c.Out})
+		return apperr.Infra("output_write_failed", fmt.Sprintf("cannot write %s: %v", c.Out, err), map[string]any{"out": c.Out})
 	}
 	sha := sha256.Sum256(buf.Bytes())
 	secs := sum.Duration.Seconds()
@@ -127,5 +135,29 @@ func writeFileAtomic(path string, data []byte) error {
 	return nil
 }
 
-// planError maps a plan problem to plan_invalid. (stub)
-func planError(err error) error { return nil }
+// planError maps a *measure.PlanError (found with errors.As, so a wrapped one counts) to plan_invalid, a
+// human-chosen input and so exit 1. The detail holds file, line, segment and flag for each field that is
+// set. Any other error is returned unchanged.
+func planError(err error) error {
+	var pe *measure.PlanError
+	if !errors.As(err, &pe) {
+		return err
+	}
+	detail := map[string]any{}
+	if pe.File != "" {
+		detail["file"] = pe.File
+	}
+	if pe.Line > 0 {
+		detail["line"] = pe.Line
+	}
+	if pe.Segment > 0 {
+		detail["segment"] = pe.Segment
+	}
+	if pe.Flag != "" {
+		detail["flag"] = pe.Flag
+	}
+	if len(detail) == 0 {
+		detail = nil
+	}
+	return apperr.Failed("plan_invalid", pe.Error(), detail)
+}
