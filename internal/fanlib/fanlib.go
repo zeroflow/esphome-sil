@@ -224,3 +224,8 @@ func decodeError(file string, err error) error {
 	}
 	return &Error{File: file, Msg: err.Error()}
 }
+
+// LocateTOMLError is the located-error mapping of this package for other strict TOML files of the repo
+// (plan files, tolerance files): a go-toml decode error becomes a *Error with File, Line, Col and Key, and
+// any other error one with the message only.
+func LocateTOMLError(file string, err error) error { return decodeError(file, err) }

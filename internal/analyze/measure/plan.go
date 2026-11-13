@@ -59,12 +59,21 @@ func ResolvePlan(arg string, period time.Duration) (recording.Plan, error) {
 	return recording.Plan{}, &PlanError{Msg: fmt.Sprintf("unknown plan %q (built in: default)", arg)}
 }
 
+// HoldoutPlan is the built-in plan "holdout" (D-03).
+func HoldoutPlan() recording.Plan { return recording.Plan{} }
+
+// LoadPlanFile loads a plan TOML file.
+func LoadPlanFile(path string, period time.Duration) (recording.Plan, error) {
+	return recording.Plan{}, &PlanError{File: path, Msg: "not implemented"}
+}
+
 // PlanError is a problem with a measurement plan or with how it is run. Segment is 1-based and 0 when
 // the problem is not about one segment; Flag names the command line flag at fault (for example
 // "sample-ms"); File and Line locate a problem inside a plan file.
 type PlanError struct {
 	File    string
 	Line    int
+	Col     int
 	Segment int
 	Flag    string
 	Msg     string
