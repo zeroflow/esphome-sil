@@ -647,12 +647,46 @@ func TestReportUnobservableList(t *testing.T) {
 				continue
 			}
 			flat++
-			if !strings.Contains(got[f.Path], "noise variances") {
-				t.Errorf("%s: reason %q, want the identifiability reason", f.Path, got[f.Path])
+			// either fit.Identify's own flat reason, or the sentence that says the fit decided; never the
+			// old wording that quoted the probe's deltas as if the value were pinned down
+			if !strings.Contains(got[f.Path], "noise variances") && !strings.Contains(got[f.Path], "the fit marked "+f.Path+" unobservable") {
+				t.Errorf("%s: reason %q, want the identifiability reason or the fit-marked sentence", f.Path, got[f.Path])
+			}
+			if strings.Contains(got[f.Path], "moving that value alone") {
+				t.Errorf("%s: reason %q quotes the probe's deltas", f.Path, got[f.Path])
 			}
 		}
 		if flat == 0 {
 			t.Fatal("the 99 s plan leaves no flat parameter: the test proves nothing")
+		}
+	})
+
+	t.Run("a value the fit marked unobservable but a probe finds bracketed says the fit decided", func(t *testing.T) {
+		// stop.duty of the shipped Arctic is pinned by the default plan; marking it unobservable by hand
+		// reproduces the seed 28 case: the fit's reason (a threshold scan or profile) is not one the probe
+		// of the kept value repeats, so the probe sees a bracketed value.
+		fan, _, fitRec, _ := arcticFixtures(t)
+		marked := fan.Clone()
+		found := false
+		for i := range marked.Provenance {
+			if marked.Provenance[i].Path == "stop.duty" {
+				marked.Provenance[i].Kind = model.KindUnobservable
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("the shipped Arctic has no stop.duty provenance entry")
+		}
+		out := mustRender(t, Input{Fan: marked, FanName: "marked.toml", FanSHA256: "m", Fit: fitRec, FitName: "fit.ndjson",
+			Version: "sil test"})
+		got := unobservable(t, out)["stop.duty"]
+		if !strings.HasPrefix(got, "the fit marked stop.duty unobservable") {
+			t.Errorf("stop.duty reason %q does not start with the fit-marked sentence", got)
+		}
+		for _, bad := range []string{"noise variances", "moving that value alone", "does not pin"} {
+			if strings.Contains(got, bad) {
+				t.Errorf("stop.duty reason %q contains %q", got, bad)
+			}
 		}
 	})
 

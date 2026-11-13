@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 )
 
 // TestFanAnalyzeReport drives simulate and report through the CLI: the verb writes one file, prints its
@@ -120,6 +122,25 @@ func TestFanAnalyzeReport(t *testing.T) {
 		}
 		if _, err := os.Stat(out); err == nil {
 			t.Error("a report was written for a corrupt recording")
+		}
+	})
+
+	t.Run("a hold-out recording with no segment verify can score is recording_invalid and names it", func(t *testing.T) {
+		mini := filepath.Join(dir, "nothing-fit.ndjson")
+		writeRecording(t, mini, miniPlan())
+		rest := filepath.Join(dir, "nothing-hold.ndjson")
+		writeRecording(t, rest, recording.Plan{Name: "rest", Segments: []recording.Segment{
+			{Role: recording.RoleRest, Duty: 0, DwellS: 0.5}}})
+		out := filepath.Join(dir, "nothing.html")
+		r := run(t, "fan-analyze", "report", arcticFan, "--fit", mini, "--holdout", rest, "--base", arcticFan, "--out", out)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		if d := r.detail(t); d["file"] != rest || d["line"] != float64(0) {
+			t.Errorf("detail = %v, want file %s and line 0", d, rest)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("a report was written for a hold-out with nothing to score")
 		}
 	})
 
