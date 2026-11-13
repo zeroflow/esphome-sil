@@ -3,6 +3,7 @@ package cli
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -26,7 +27,9 @@ type ReportCmd struct {
 
 // Run implements `sil fan-analyze report`: one self-contained HTML file, written atomically after every
 // input has loaded. The exit is 0 whatever the verdict (D-18); the verdict is in the result and on stderr.
-// The inputs are named in the report by base name and sha256 only (D-21).
+// The inputs are named in the report by base name and sha256 only (D-21). A hold-out recording with no
+// segment verify can score is recording_invalid (exit 2, detail file = the hold-out); any other render error
+// is invalid_argument naming the fan.
 func (c *ReportCmd) Run(env *runEnv) error {
 	params, fanBytes, err := fanlib.LoadFile(c.Fan)
 	if err != nil {
@@ -64,6 +67,10 @@ func (c *ReportCmd) Run(env *runEnv) error {
 
 	page, verdict, err := report.RenderWithVerdict(in)
 	if err != nil {
+		if errors.Is(err, compare.ErrNothingToScore) {
+			// only the hold-out goes through Verify (D-18): it is the recording at fault, exit 2
+			return recordingError(c.Holdout, &recording.Error{File: c.Holdout, Msg: err.Error()})
+		}
 		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
 	}
 	if err := writeFileAtomic(c.Out, page); err != nil {

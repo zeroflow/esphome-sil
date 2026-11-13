@@ -752,7 +752,9 @@ func provKind(p model.Params, path string) string {
 // unobservableRows lists, in model.ValuePaths order, every value the fan file says it could not observe
 // (provenance kind unobservable) and, per D-27, the datasheet values a file without a [datasheet] table
 // does not have, each with its reason. A flat parameter gets the reason of fit.Identify at the written
-// values; a fan that never stops has no start or coast.
+// values; a value the fit marked unobservable but that fit.Identify finds bracketed gets the sentence that
+// the fit decided and that the probe cannot show why (never the probe's deltas, D-19); a fan that never
+// stops has no start or coast.
 func unobservableRows(in Input) []kv {
 	fan := in.Fan
 	var ids []fit.Ident
@@ -789,8 +791,10 @@ func unobservableRows(in Input) []kv {
 			case ok && id.Flat:
 				reason = id.Reason
 			case ok:
-				reason = fmt.Sprintf("the recording does not pin %s down, so the file keeps the base or template value; moving that value alone changes the fit objective by %.3g and %.3g noise variances",
-					path, id.DeltaLo, id.DeltaHi)
+				// The fit marked this value, but a probe of the kept value alone finds it bracketed. The
+				// probe is not the fit's test, so its two deltas say nothing about why the fit decided so and
+				// are not quoted: quoting them reads as if the recording had pinned the value down.
+				reason = fmt.Sprintf("the fit marked %s unobservable, so the file keeps the base or template value; a probe of this value alone does not show why, because the fit's reason comes from a test the probe does not repeat (a threshold scan or stop profile that could not separate neighbouring ramp duties, or a value that only mattered through another unobservable value)", path)
 			default:
 				reason = fmt.Sprintf("the recording does not pin %s down, so the file keeps the base or template value", path)
 			}
