@@ -402,6 +402,109 @@ was active across `sil sim restart` shows an interval closed at its
 `engine_stopped` clear, before the restart gap. The page uses the same rows as
 the CLI and keeps no fault logic of its own.
 
+## Analysing a fan offline (sil fan-analyze)
+
+`sil fan-analyze` turns a measurement of a fan into a fan file and judges a fan
+file against a measurement, with no running simulator and no firmware. The
+chain exists to prove the acceptance mechanism on synthetic fans before any bench
+time is spent: the same four verbs will later take a recording from a real board
+(a `run` verb is planned for Phase 7). Every verb prints one JSON result on
+stdout and its progress on stderr, like the other `sil` commands.
+
+```
+sil fan-analyze simulate FAN.toml --seed N --out REC.ndjson [--plan default|holdout|FILE] [--sample-ms 100]
+sil fan-analyze fit REC.ndjson --out FIT.toml [--base FAN.toml] [--force-library]
+sil fan-analyze verify FIT.toml REC.ndjson [--tolerance FILE]
+sil fan-analyze report FIT.toml --fit REC.ndjson [--holdout REC.ndjson] [--base FAN.toml] [--tolerance FILE] --out report.html
+```
+
+A worked example on the shipped Arctic: measure it with the default plan, fit
+that recording, measure it again with the hold-out plan and another seed, judge
+the fitted file on the hold-out recording and write the report.
+
+```sh
+sil fan-analyze simulate fans/arctic-p12-pwm-pst.toml --seed 21 --out rec.ndjson
+sil fan-analyze fit rec.ndjson --base fans/arctic-p12-pwm-pst.toml --out fit.toml
+sil fan-analyze simulate fans/arctic-p12-pwm-pst.toml --seed 122 --plan holdout --out holdout.ndjson
+sil fan-analyze verify fit.toml holdout.ndjson
+sil fan-analyze report fit.toml --fit rec.ndjson --holdout holdout.ndjson --base fans/arctic-p12-pwm-pst.toml --out report.html
+```
+
+**simulate** measures a fan file on a simulated board (the same plant, tach and
+noise as `sil up`) and writes a recording. The seed fixes the tach noise: the same
+fan, seed and plan write the same bytes. `--plan default` (1205 s, for fitting)
+and `--plan holdout` (1135 s, other duties, other steps, for verify) are built
+in; `--plan FILE` reads a plan of your own, a TOML file with a `name` and a list
+of `[[segment]]` tables with `role`, `duty`, `dwell_s` and, for `repeat`
+segments, `group`. `--sample-ms` is the sample period (a multiple of 10 from 10
+to 10000, default 100).
+
+**The recording** is versioned NDJSON (`rec_schema` 1): a `hdr` line (board,
+port, sample period, seed, the plan), one `cmd` line per plan segment and one `s`
+line per sample, each with its device time `t_us` in microseconds, a sequence
+number `seq` and the cumulative tach pulse count `n`. A recording is read the same
+way whether a simulator or, from Phase 7, a board wrote it. A file that breaks
+the format is `recording_invalid`; the format version only changes together
+with a reader for the old one.
+
+**fit** reads a default-plan recording and writes a schema 2 fan file: the two
+curves (with the low ends filled from the ramps), the start and stop duty, the
+start delay, the three time constants and the tach noise, each marked `measured`
+in `[provenance]` with the recording's sha256 in `[measured]`. What a recording
+cannot tell is never invented: `--base FAN.toml` copies the tach `ppr` and the
+datasheet values with their provenance, and a value the
+recording does not pin down (a start delay on a fan that never stops, a stop duty
+the plan never crosses, a coast constant it never lets coast) is written as the
+base value, marked `unobservable`, and listed with its reason in the result and
+on stderr. Without `--base` the file has no `[datasheet]` and assumes `ppr` 2.
+`fit` refuses to write into `fans/` or the active `SIL_FAN_DIR`
+(`library_write_refused`, unless `--force-library`): a fitted file enters the
+library only by a reviewed change after its report, never by the tool.
+
+**verify** replays the recording's own duty commands through the plant of the
+fan file (no noise) and compares the replay with the measured tach counts over
+the same windows. The verdict lists one metric per test, each with its value,
+limit and pass flag; every metric's limit is `max(floor, k x repeatability)`
+where the repeatability is the pass-to-pass spread of the recording's own
+three-pass repeat block, so a noisier recording or fan is judged on its own noise:
+
+| Family | What it scores |
+|--------|----------------|
+| `steady_up_DUTY`, `steady_down_DUTY` | the 5 s tail rate of every sweep dwell: every sweep point is scored. A point within 0.03 of the fan file's own start duty (sweep up) or stop duty (sweep down) is marked `near_threshold` and has a relaxed limit, because one ramp step of threshold error moves the fan between running and stopped there |
+| `steady_bias_up`, `steady_bias_down` | the mean signed relative error per direction over the points that are not near a threshold |
+| `t90_step_*` | the 90 % rise or fall time of every step of at least 500 rpm |
+| `start_latency` | how far the time from the start command to the first 3 pulses of a start from rest differs between recording and replay |
+| `start_duty`, `stop_duty` | the start and stop duty detected on the ramps, the fan file against the recording, compared directly: the limit is two ramp steps (0.02), the fit resolves them to one step and the detection can add one more |
+| `start_duty_rms`, `stop_duty_rms`, `rms_windowed` | the windowed rms error over the up ramp, over the down ramp and over the whole trace |
+
+A metric that cannot be computed (a never-stops fan has no start duty to detect)
+is listed in `skipped` with its reason, never left out silently. `verify` exits 0
+when everything passes and 1 with code `tolerance_exceeded` otherwise; either way
+the verdict is on stdout. `holdout` in the verdict is `false` when the fan file
+was fitted from the very recording being judged: such a check is in-sample and
+proves little. The built-in tolerance is provisional (`"provisional": true`),
+calibrated on synthetic fans at 20 seeds, not on real ones; Phase 8 freezes a
+file before the hold-out run on a real fan. `--tolerance FILE` judges against a
+pre-registered tolerance file (TOML, `schema = 1`, every key required; the
+verdict names the file and its sha256).
+
+**report** writes one `report.html`: the inputs with their sha256, the measured
+trace against the model for sweep up, sweep down, steps and start/stop with a
+residual strip under each, the parameter table with provenance, the base-versus-fitted
+table, the list of unobservable values with reasons, any warning (for instance
+a `ppr` that looks wrong) and the verdict. The page needs no network, loads no
+script or font from elsewhere and holds no host name, path or date, so two runs
+on the same inputs write the same bytes. `report` exits 0 whatever the verdict;
+without `--holdout` the report says there is no verdict.
+
+Exit codes:
+
+| Exit | Meaning | Codes |
+|------|---------|-------|
+| 0 | done, the verdict (if any) passed | |
+| 1 | the verdict failed, or the input is something you can fix | `tolerance_exceeded`, `invalid_argument`, `fan_toml_invalid`, `plan_invalid`, `tolerance_invalid`, `library_write_refused` |
+| 2 | a file could not be read or written | `recording_invalid`, `recording_unreadable`, `output_write_failed` |
+
 ## Home Assistant
 
 The firmware of every instance is a normal ESPHome device with the native API
