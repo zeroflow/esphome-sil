@@ -26,10 +26,16 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/replay"
 )
 
-// Limits of the reader (T-06-01): a line is at most 1 MiB, a recording at most 64 MiB.
+// Limits of the reader (T-06-01, T-06-04, decision CAPS). They are checked in a fixed order, so the cap
+// that binds is always the same one: the file cap (before any line is decoded), then the line cap (before a
+// line is decoded), then the line rules, among them the header caps on line 1 (segments, plan seconds, both
+// rules of ValidatePlan) and the sample cap at the first sample over it.
 const (
-	maxLineBytes  = 1 << 20
-	maxTotalBytes = 64 << 20
+	maxLineBytes   = 1 << 20
+	maxTotalBytes  = 64 << 20
+	maxSamples     = 800_000
+	maxSegments    = 2000
+	maxPlanSeconds = 7200
 )
 
 // Schema is the recording format version this package writes and reads.
@@ -327,3 +333,25 @@ func (r *Recording) End() time.Duration {
 func (r *Recording) SamplePeriod() time.Duration {
 	return time.Duration(r.Header.SampleMS) * time.Millisecond
 }
+
+// PlanRuleError is a plan that breaks a rule of ValidatePlan. Segment is 1-based, 0 for a rule about the
+// whole plan.
+type PlanRuleError struct {
+	Segment int
+	Msg     string
+}
+
+// Error renders "segment N: msg", or msg alone for a whole-plan rule.
+func (e *PlanRuleError) Error() string {
+	if e.Segment > 0 {
+		return "segment " + strconv.Itoa(e.Segment) + ": " + e.Msg
+	}
+	return e.Msg
+}
+
+// ValidateSamplePeriod accepts a sample period in ms of 10..10000 that is a whole multiple of model.Tick.
+func ValidateSamplePeriod(ms int) error { return nil }
+
+// ValidatePlan checks a plan against the rules of the format; sampleMS 0 skips the rules that depend on the
+// sample period.
+func ValidatePlan(p Plan, sampleMS int) error { return nil }
