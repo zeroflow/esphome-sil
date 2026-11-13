@@ -318,7 +318,7 @@ None yet.
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
 - 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes. Maintainer decision 2026-11-13: accept as known 8-seed flake, continue; revisit in 06-08 seed calibration
 - 2026-11-13: the two 06-06/06-08 seed items on this list are no longer Phase 6 work (D-34); revisit on real data in Phase 7
-- 06-08 open: TestRecoveryBands at SIL_ANALYZE_SEEDS=20 fails 3 of 40 fits (fan2 s26, fan2 s34 band misses 32-34 rpm vs 30; arctic s33 stop.duty falsely unobservable); Arctic tau_up x2 mutant caught at only 1.01-1.07x on rms_windowed
+- 06-08 (updated by 06-12): the Arctic seed 33 stop.duty case was resolved by 06-10 (whole-recording profile test; Arctic seed 28 is now an honest, maintainer-accepted unobservable stop). The two fan2 curve-point misses (s26, s34, 32-34 rpm vs 30) stay maintainer-accepted (W2). Arctic tau_up x2 mutant is caught at only 1.01-1.07x on rms_windowed (W3, accepted). All three are revisited on real data in Phase 7 (D-34); see deferred-items.md
 
 ### Roadmap Evolution
 
