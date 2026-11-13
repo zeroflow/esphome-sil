@@ -29,11 +29,13 @@ import (
 )
 
 const (
-	tick         = 10 * time.Millisecond
-	rpmFrameStep = 50 * time.Millisecond
+	// tick, rpmFrameStep and sampleStep are the model's cadence constants, shared with internal/replay
+	// (Phase 6): the offline replay and the engine read one set of numbers.
+	tick         = model.Tick
+	rpmFrameStep = model.FrameStep
 	// sampleStep is the spacing of the plot samples (D-12): one sample event per 100 ms of sim
 	// time, stamped with the tick that produced it.
-	sampleStep = 100 * time.Millisecond
+	sampleStep = model.SampleStep
 	// behindLate is how late a tick may be handled, or how long after the previous tick, before the
 	// simulator counts as behind real time; behindClear is how long without such a tick it takes
 	// to count as in sync again (UIC-30, planner assumption A-03-05).
