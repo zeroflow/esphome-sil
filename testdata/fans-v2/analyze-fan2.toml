@@ -1,0 +1,52 @@
+# fan-analyze fixture (Phase 6, D-25): a synthetic fan that is deliberately unlike the shipped Arctic, so
+# an analysis that only works on the Arctic's values fails here. ppr 4, more tach noise, a slow coast and a
+# long start delay. Not a real fan: every value is assumed.
+schema = 2
+name = "fan-analyze fan2 (synthetic, ppr 4)"
+
+[sources]
+synthetic = "test fixture of Phase 6, not a real fan"
+
+[stop]
+duty = 0.12
+
+[start]
+duty = 0.18
+delay_s = 0.9
+
+[dynamics]
+tau_up_s = 2.2
+tau_down_s = 4.0
+coast_tau_s = 8.0
+
+[curve.up]
+duty = [0.12, 0.18, 0.30, 0.50, 0.70, 0.85, 1.00]
+rpm = [350, 520, 900, 1500, 2100, 2550, 2900]
+
+[curve.down]
+duty = [0.12, 0.18, 0.30, 0.50, 0.70, 0.85, 1.00]
+rpm = [350, 450, 830, 1420, 2050, 2520, 2900]
+
+[tach]
+ppr = 4
+noise_rpm = 25.0
+
+[datasheet]
+airflow_m3h = 150
+power_w = 3.0
+ref_rpm = 2900
+
+[provenance]
+"stop.duty" = "assumed:synthetic"
+"start.duty" = "assumed:synthetic"
+"start.delay_s" = "assumed:synthetic"
+"dynamics.tau_up_s" = "assumed:synthetic"
+"dynamics.tau_down_s" = "assumed:synthetic"
+"dynamics.coast_tau_s" = "assumed:synthetic"
+"curve.up" = "assumed:synthetic"
+"curve.down" = "assumed:synthetic"
+"tach.ppr" = "assumed:synthetic"
+"tach.noise_rpm" = "assumed:synthetic"
+"datasheet.airflow_m3h" = "assumed:synthetic"
+"datasheet.power_w" = "assumed:synthetic"
+"datasheet.ref_rpm" = "assumed:synthetic"
