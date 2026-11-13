@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-01-PLAN.md
-last_updated: "2026-11-13T09:05:11.229Z"
+stopped_at: Completed 06-02-PLAN.md
+last_updated: "2026-11-13T09:19:25.183Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 8089b690b27bb0353a86806864dc4e9a8c202066
+state_head: 93247324779282230f955cc6b0d4a6705b6b930c
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 22
+  completed_plans: 23
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -121,6 +121,7 @@ Progress: [████░░░░░░] 40%
 | Phase 05 P06 | 13 min | 1 tasks | 4 files |
 | Phase 05 P07 | 62 min | 2 tasks | 4 files |
 | Phase 06 P01 | 45 min | 3 tasks | 15 files |
+| Phase 06 P02 | 75min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -261,6 +262,11 @@ Recent decisions affecting current work:
 - [Phase 05]: UAT 2/2 passed 2026-11-12 (scope fault marks, fault parameter menu); verification passed; SECURITY 30/30 closed; COVERAGE.md declares no external API
 - [Phase 06]: 06-01: D-16 resolved: tolerance_exceeded and plan_invalid exit 1; recording_invalid, recording_unreadable, output_write_failed exit 2
 - [Phase 06]: 06-01: recording layout streams hdr, then each segment's cmd line followed by its s lines; reader also refuses out-of-plan seg and non-monotonic times
+- [Phase 06]: SEQ-GAPS: sample seq may skip, reader counts gaps in Recording.Gaps
+- [Phase 06]: CAPS: line 1 MiB, file 64 MiB, 800000 samples, 2000 segments, 2 h of plan, checked in that order
+- [Phase 06]: TIMING-RULE: one rule set (ValidateSamplePeriod, ValidatePlan) for plans, runner, FakeBoard and reader; a violation is plan_invalid exit 1 before any write
+- [Phase 06]: Reader decodes with encoding/json/v2: the v1 API keeps the last duplicate key in Go 1.27
+- [Phase 06]: D25-NOCTUA: the never-stops fixture is a pinned copy of the shipped Noctua
 
 ### Pending Todos
 
@@ -300,8 +306,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T09:05:11.173Z
-Stopped at: Completed 06-01-PLAN.md
+Last session: 2026-11-13T09:19:25.127Z
+Stopped at: Completed 06-02-PLAN.md
 Resume file: None
 
 ## Needs Human
