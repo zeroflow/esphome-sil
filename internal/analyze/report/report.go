@@ -601,3 +601,11 @@ func provText(p model.Params, path string) string {
 	}
 	return "none"
 }
+
+// ---- decimation (stub) ----------------------------------------------------------------------------
+
+const maxPoints = 5000
+
+func decimate(xs, ys []float64) ([]float64, []float64) { return xs, ys }
+
+func bucketBounds(n, max int) [][2]int { return nil }

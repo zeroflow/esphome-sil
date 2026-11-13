@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"html"
 	"math"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
+	"github.com/zeroflow/esphome-sil/internal/analyze/fit"
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
@@ -458,5 +460,440 @@ func TestReportStructure(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// ---- Task 2: residuals, the unobservable list, base versus fitted, decimation, golden bytes --------------
+
+var update = flag.Bool("update", false, "rewrite testdata/report.golden.html")
+
+// miniPlan has the four roles fit needs and lasts 99 s.
+func miniPlan() recording.Plan {
+	var s []recording.Segment
+	add := func(role string, duty, dwell float64) {
+		s = append(s, recording.Segment{Role: role, Duty: duty, DwellS: dwell})
+	}
+	add(recording.RoleRest, 0, 3)
+	for _, d := range []float64{0.08, 0.10, 0.12} {
+		add(recording.RoleRampUp, d, 4)
+	}
+	add(recording.RoleTop, 1.0, 16)
+	add(recording.RoleSweepDown, 0.6, 8)
+	add(recording.RoleSweepDown, 0.3, 8)
+	add(recording.RoleRest, 0, 10)
+	add(recording.RoleSweepUp, 0.3, 8)
+	add(recording.RoleSweepUp, 0.6, 8)
+	for _, d := range []float64{0.12, 0.10, 0.08, 0.06, 0.04} {
+		add(recording.RoleRampDown, d, 4)
+	}
+	add(recording.RoleRest, 0, 6)
+	return recording.Plan{Name: "mini", Segments: s}
+}
+
+// finite reports the value of a nullable JSON number and whether it is there.
+func finite(p *float64) (float64, bool) {
+	if p == nil {
+		return 0, false
+	}
+	return *p, true
+}
+
+// TestReportResiduals: every plot has a residual series as long as its x array, equal to measured minus
+// model, and null where either side is missing (D-19).
+func TestReportResiduals(t *testing.T) {
+	out := mustRender(t, arcticInput(t, true))
+	plots := plotsOf(t, out)
+	if len(plots) != 8 {
+		t.Fatalf("%d plots, want 8", len(plots))
+	}
+	for _, p := range plots {
+		if len(p.Residual) != len(p.X) || len(p.X) == 0 {
+			t.Errorf("plot %s: residual %d, x %d", p.ID, len(p.Residual), len(p.X))
+			continue
+		}
+		nonZero := false
+		for i := range p.X {
+			m, mok := finite(p.Measured[i])
+			mo, ok := finite(p.Model[i])
+			r, rok := finite(p.Residual[i])
+			switch {
+			case mok && ok != rok, mok != ok && rok:
+				t.Errorf("plot %s point %d: measured %v model %v residual %v", p.ID, i, p.Measured[i], p.Model[i], p.Residual[i])
+			case mok && ok && math.Abs(r-(m-mo)) > 0.11:
+				t.Errorf("plot %s point %d: residual %g, measured - model = %g", p.ID, i, r, m-mo)
+			}
+			if rok && r != 0 {
+				nonZero = true
+			}
+		}
+		if !nonZero {
+			t.Errorf("plot %s: every residual is 0: the recording has noise, the strip is not computed", p.ID)
+		}
+	}
+	for _, want := range []string{`class="resid" data-plot="sweep_up"`, `class="resid" data-plot="holdout_startstop"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no residual container %q", want)
+		}
+	}
+}
+
+// TestReportDecimatesLongPlots: a plot of more than 5,000 points is reduced to at most 5,000, every series
+// of it by the same indexes (T-06-17).
+func TestReportDecimatesLongPlots(t *testing.T) {
+	fan, fsha, _, _ := arcticFixtures(t)
+	var segs []recording.Segment
+	segs = append(segs, recording.Segment{Role: recording.RoleRest, Duty: 0, DwellS: 5})
+	for i := 0; i < 5; i++ {
+		segs = append(segs,
+			recording.Segment{Role: recording.RoleStep, Duty: 0.3, DwellS: 300},
+			recording.Segment{Role: recording.RoleStep, Duty: 0.8, DwellS: 300})
+	}
+	long := record(t, fan, recording.Plan{Name: "long", Segments: segs}, 23, "arctic-long")
+	out := mustRender(t, Input{Fan: fan, FanName: "arctic.toml", FanSHA256: fsha, Fit: long, FitName: "long.ndjson", Version: "sil test"})
+	var step *plotData
+	for _, p := range plotsOf(t, out) {
+		if p.ID == "step" {
+			step = &p
+		}
+	}
+	if step == nil {
+		t.Fatal("no step plot")
+	}
+	if n := len(step.X); n > 5000 || n < 4000 {
+		t.Errorf("the step plot has %d points, want 4000..5000 (6000 windows were measured)", n)
+	}
+	if len(step.Measured) != len(step.X) || len(step.Model) != len(step.X) || len(step.Residual) != len(step.X) {
+		t.Errorf("series lengths differ: x %d measured %d model %d residual %d", len(step.X), len(step.Measured), len(step.Model), len(step.Residual))
+	}
+	for i := 1; i < len(step.X); i++ {
+		if *step.X[i] < *step.X[i-1] {
+			t.Fatalf("x is not ascending at %d", i)
+		}
+	}
+}
+
+// pointRows returns the rows of the unobservable table keyed by path.
+func unobservable(t testing.TB, out string) map[string]string {
+	t.Helper()
+	m := map[string]string{}
+	for _, r := range tableRows(t, out, "unobservable") {
+		if len(r) == 2 {
+			m[r[0]] = r[1]
+		}
+	}
+	return m
+}
+
+// TestReportUnobservableList: the unobservable section lists what the fan file says it could not observe,
+// with the reason (D-10, D-27).
+func TestReportUnobservableList(t *testing.T) {
+	arcticFan, asha := loadFan(t, arcticFile)
+	noctua, nsha := loadFan(t, noctuaFile)
+	mini := record(t, arcticFan, miniPlan(), fitSeed, "arctic-mini")
+
+	t.Run("a fit without a base has no ppr and no datasheet values", func(t *testing.T) {
+		res, err := fit.Run(mini, fit.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Params.Datasheet != nil {
+			t.Fatal("the fit without a base has a [datasheet]: the premise of D-27 is gone")
+		}
+		out := mustRender(t, Input{Fan: res.Params, FanName: "fitted.toml", FanSHA256: "f", Fit: mini, FitName: "mini.ndjson", Version: "sil test"})
+		got := unobservable(t, out)
+		for path, want := range map[string]string{
+			"tach.ppr":              "ppr is not observable from pulse counts",
+			"datasheet.airflow_m3h": "airflow and power are not observable from tach counts on Rev 3.3",
+			"datasheet.power_w":     "airflow and power are not observable from tach counts on Rev 3.3",
+			"datasheet.ref_rpm":     "airflow and power are not observable from tach counts on Rev 3.3",
+		} {
+			if !strings.Contains(got[path], want) {
+				t.Errorf("%s: reason %q, want it to contain %q", path, got[path], want)
+			}
+		}
+		if _, ok := got["curve.up"]; ok {
+			t.Error("curve.up is measured and listed as unobservable")
+		}
+		// every path fit wrote as unobservable is listed, in registry order
+		var listed []string
+		for _, r := range tableRows(t, out, "unobservable") {
+			listed = append(listed, r[0])
+		}
+		var want []string
+		for _, f := range res.Unobservable {
+			want = append(want, f.Path)
+		}
+		if !slices.Equal(listed, want) {
+			t.Errorf("listed %v, fit found %v", listed, want)
+		}
+	})
+
+	t.Run("a flat parameter shows why", func(t *testing.T) {
+		res, err := fit.Run(mini, fit.Options{Base: &arcticFan})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := mustRender(t, Input{Fan: res.Params, FanName: "fitted.toml", FanSHA256: "f", Fit: mini, FitName: "mini.ndjson",
+			Base: &arcticFan, BaseName: "arctic.toml", BaseSHA256: asha, Version: "sil test"})
+		got := unobservable(t, out)
+		flat := 0
+		for _, f := range res.Unobservable {
+			if strings.HasPrefix(f.Path, "tach.") || strings.HasPrefix(f.Path, "datasheet.") {
+				continue
+			}
+			flat++
+			if !strings.Contains(got[f.Path], "noise variances") {
+				t.Errorf("%s: reason %q, want the identifiability reason", f.Path, got[f.Path])
+			}
+		}
+		if flat == 0 {
+			t.Fatal("the 99 s plan leaves no flat parameter: the test proves nothing")
+		}
+	})
+
+	t.Run("a fan that never stops has no start or coast", func(t *testing.T) {
+		rec := record(t, noctua, miniPlan(), fitSeed, "noctua-mini")
+		res, err := fit.Run(rec, fit.Options{Base: &noctua})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := mustRender(t, Input{Fan: res.Params, FanName: "fitted.toml", FanSHA256: "f", Fit: rec, FitName: "mini.ndjson",
+			Base: &noctua, BaseName: "noctua.toml", BaseSHA256: nsha, Version: "sil test"})
+		got := unobservable(t, out)
+		for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
+			if !strings.Contains(got[path], "a fan that never stops has no start or coast to observe") {
+				t.Errorf("%s: reason %q", path, got[path])
+			}
+		}
+	})
+
+	t.Run("a fully assumed library fan lists nothing", func(t *testing.T) {
+		out := mustRender(t, arcticInput(t, false))
+		if rows := unobservable(t, out); len(rows) != 0 {
+			t.Errorf("the shipped Arctic lists %v as unobservable", rows)
+		}
+	})
+}
+
+// TestReportBaseVsFitted: with a base the report has one row per value present in either file, reading
+// "<base kind> <value> -> <fitted kind> <value>", or "<kind> <value> (copied)" when nothing changed.
+func TestReportBaseVsFitted(t *testing.T) {
+	in := arcticInput(t, false)
+	fitted := in.Fan.Clone()
+	fitted.TauUp = 1.03
+	fitted.Measured = &model.Measured{Tolerance: "unverified"}
+	for i, e := range fitted.Provenance {
+		if e.Path == "dynamics.tau_up_s" {
+			fitted.Provenance[i].Kind = model.KindMeasured
+		}
+	}
+	fitted.Provenance = append(fitted.Provenance, model.ProvEntry{Path: "measured.tolerance", Kind: model.KindAssumed})
+	in.Fan = fitted
+
+	out := mustRender(t, in)
+	rows := tableRows(t, out, "basefit")
+	for path, want := range map[string]string{
+		"dynamics.tau_up_s":    "assumed 1 -> measured 1.03",
+		"dynamics.tau_down_s":  "assumed 2.5 (copied)",
+		"datasheet.ref_rpm":    "datasheet 1800 (copied)",
+		"measured.tolerance":   "absent -> assumed unverified",
+		"tach.ppr":             "assumed 2 (copied)",
+		"curve.up":             "assumed 0.05:200 0.1:300 0.2:480 0.4:820 0.6:1150 0.8:1480 1:1800 (copied)",
+		"dynamics.coast_tau_s": "assumed 6 (copied)",
+	} {
+		r := rowOf(rows, path)
+		if r == nil || r[1] != want {
+			t.Errorf("%s row = %v, want %q", path, r, want)
+		}
+	}
+	for i, r := range rows {
+		if i > 0 && slices.Index(model.ValuePaths, r[0]) <= slices.Index(model.ValuePaths, rows[i-1][0]) {
+			t.Errorf("rows are not in registry order: %s after %s", r[0], rows[i-1][0])
+		}
+	}
+
+	in.Base, in.BaseName, in.BaseSHA256 = nil, "", ""
+	if strings.Contains(mustRender(t, in), `id="basefit"`) {
+		t.Error("a base-versus-fitted table without a base")
+	}
+}
+
+// TestReportPPRWarning: the D-08 warning appears when the fitted maximum rpm is more than 1.5 times (or less
+// than 1/1.5 of) the base's ref_rpm, and not at exactly those ratios.
+func TestReportPPRWarning(t *testing.T) {
+	in := arcticInput(t, false)
+	if in.Base.Datasheet == nil || in.Base.Datasheet.RefRPM != 1800 {
+		t.Fatalf("the Arctic's ref_rpm is %+v, the test assumes 1800", in.Base.Datasheet)
+	}
+	for _, c := range []struct {
+		maxRPM float64
+		warn   bool
+	}{{1800, false}, {2700, false}, {2701, true}, {3600, true}, {1200, false}, {1199, true}, {900, true}} {
+		fan := in.Fan.Clone()
+		scale := c.maxRPM / 1800
+		for _, curve := range []model.Curve{fan.Curve.Up, fan.Curve.Down} {
+			for i := range curve {
+				curve[i].RPM *= scale
+			}
+		}
+		fan.MaxRPM = c.maxRPM
+		in2 := in
+		in2.Fan = fan
+		out := mustRender(t, in2)
+		items := tableRows(t, out, "warnings")
+		warned := false
+		for _, r := range items {
+			if strings.Contains(r[0], "check tach.ppr") {
+				warned = true
+			}
+		}
+		if warned != c.warn {
+			t.Errorf("fitted max %g rpm against ref_rpm 1800: warning %v, want %v (%v)", c.maxRPM, warned, c.warn, items)
+		}
+	}
+}
+
+// TestDecimate: min/max buckets keep at most 5,000 points, the first, the last and the extremes of every
+// bucket, and series up to 5,000 points are untouched (T-06-17, D-20).
+func TestDecimate(t *testing.T) {
+	series := func(n int) (xs, ys []float64) {
+		for i := 0; i < n; i++ {
+			xs = append(xs, float64(i)*0.5)
+			// a slow wave with a distinct spike up and down in every stretch, so each bucket has its own extremes
+			y := 1000 + 400*math.Sin(float64(i)/300) + float64(i%7)
+			if i%101 == 50 {
+				y += 300
+			}
+			if i%97 == 40 {
+				y -= 300
+			}
+			ys = append(ys, y)
+		}
+		return
+	}
+	for _, n := range []int{0, 1, 2, 3000, 4999, 5000} {
+		xs, ys := series(n)
+		ox, oy := decimate(xs, ys)
+		if !slices.Equal(ox, xs) || !slices.Equal(oy, ys) {
+			t.Errorf("%d points were changed", n)
+		}
+	}
+	for _, n := range []int{5001, 7777, 12000} {
+		xs, ys := series(n)
+		ox, oy := decimate(xs, ys)
+		if len(ox) != len(oy) || len(ox) > 5000 || len(ox) < 4000 {
+			t.Fatalf("%d points became %d x and %d y values", n, len(ox), len(oy))
+		}
+		if ox[0] != xs[0] || oy[0] != ys[0] || ox[len(ox)-1] != xs[n-1] || oy[len(oy)-1] != ys[n-1] {
+			t.Errorf("%d points: the first or the last point is gone", n)
+		}
+		if !slices.IsSorted(ox) {
+			t.Errorf("%d points: x is not ascending", n)
+		}
+		for i, x := range ox { // every kept point is a point of the input
+			if j := int(x / 0.5); xs[j] != x || ys[j] != oy[i] {
+				t.Fatalf("%d points: kept point %d is not an input point", n, i)
+			}
+		}
+		for b, bk := range bucketBounds(n, 5000) {
+			lo, hi := math.Inf(1), math.Inf(-1)
+			for _, y := range ys[bk[0]:bk[1]] {
+				lo, hi = math.Min(lo, y), math.Max(hi, y)
+			}
+			gotLo, gotHi := math.Inf(1), math.Inf(-1)
+			for i, x := range ox {
+				if j := int(x / 0.5); j >= bk[0] && j < bk[1] {
+					gotLo, gotHi = math.Min(gotLo, oy[i]), math.Max(gotHi, oy[i])
+				}
+			}
+			if gotLo != lo || gotHi != hi {
+				t.Fatalf("%d points, bucket %d [%d,%d): kept min %g max %g, bucket has %g and %g", n, b, bk[0], bk[1], gotLo, gotHi, lo, hi)
+			}
+		}
+		ox2, oy2 := decimate(xs, ys)
+		if !slices.Equal(ox, ox2) || !slices.Equal(oy, oy2) {
+			t.Errorf("%d points: two calls differ", n)
+		}
+	}
+	// gaps (NaN) neither panic nor move the first and last points
+	xs, ys := series(9000)
+	for i := 100; i < 400; i++ {
+		ys[i] = math.NaN()
+	}
+	ox, oy := decimate(xs, ys)
+	if len(ox) > 5000 || ox[0] != xs[0] || ox[len(ox)-1] != xs[8999] || len(oy) != len(ox) {
+		t.Errorf("a series with gaps: %d points, first %g last %g", len(ox), ox[0], ox[len(ox)-1])
+	}
+}
+
+// goldenInput is the fixed short input of the golden file: the 44-segment, 171 s plan of
+// testdata/report-short-plan.toml on the Arctic, fit recording seed 21, hold-out recording seed 22 (D-30),
+// fan = base = the shipped Arctic, tolerance the built-in one.
+func goldenInput(t testing.TB) Input {
+	t.Helper()
+	plan, err := measure.LoadPlanFile(shortPlan, 100*time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fan, fsha := loadFan(t, arcticFile)
+	return Input{
+		Fan: fan, FanName: "arctic.toml", FanSHA256: fsha,
+		Fit: record(t, fan, plan, fitSeed, "short-fit"), FitName: "fit.ndjson",
+		Holdout: record(t, fan, plan, holdSeed, "short-hold"), HoldoutName: "holdout.ndjson",
+		Base: &fan, BaseName: "arctic.toml", BaseSHA256: fsha,
+		Tolerance: compare.DefaultTolerance, ToleranceName: "builtin", Version: "sil test",
+	}
+}
+
+// TestReportGolden pins the bytes of one short report (D-21). `go test ./internal/analyze/report/ -run
+// TestReportGolden -update` rewrites the file; review the diff before committing it.
+func TestReportGolden(t *testing.T) {
+	in := goldenInput(t)
+
+	segs := in.Fit.Header.Plan.Segments
+	total, groups := 0.0, map[string]int{}
+	for _, s := range segs {
+		total += s.DwellS
+		if s.Role == recording.RoleRepeat {
+			groups[s.Group]++
+		}
+	}
+	if len(segs) != 44 || total != 171 || len(groups) != 3 || groups["pass1"] != 2 || groups["pass2"] != 2 || groups["pass3"] != 2 {
+		t.Fatalf("the golden plan has %d segments, %g s, repeat groups %v; want 44, 171 and pass1..pass3 with two each", len(segs), total, groups)
+	}
+
+	b, verdict, err := RenderWithVerdict(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if verdict == nil || verdict.Repeatability.Source != compare.SourceRepeatBlock || verdict.Repeatability.Pairs != 3 {
+		t.Fatalf("repeatability = %+v, want repeat_block with 3 pairs (D-32)", verdict)
+	}
+	if !verdict.Pass {
+		t.Errorf("the golden verdict is FAIL: %v", verdict.Metrics)
+	}
+	if len(b) > 300<<10 {
+		t.Errorf("the golden report is %d bytes, want under 300 KiB", len(b))
+	}
+
+	const golden = "testdata/report.golden.html"
+	if *update {
+		if err := os.WriteFile(golden, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run with -update to create it)", err)
+	}
+	if !bytes.Equal(b, want) {
+		i := 0
+		for i < len(b) && i < len(want) && b[i] == want[i] {
+			i++
+		}
+		line := 1 + bytes.Count(b[:i], []byte("\n"))
+		t.Fatalf("the report differs from %s at byte %d (line %d): got %q, want %q; run with -update after reviewing", golden, i, line,
+			b[i:min(len(b), i+80)], want[i:min(len(want), i+80)])
 	}
 }

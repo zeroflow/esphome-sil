@@ -103,6 +103,9 @@ func TestFanAnalyzeReport(t *testing.T) {
 		if v := r.object(t)["verdict"]; v != "pass" && v != "fail" {
 			t.Errorf("verdict = %v", v)
 		}
+		if !strings.Contains(string(readFile(t, out)), `id="basefit"`) {
+			t.Error("no base-versus-fitted table")
+		}
 	})
 
 	t.Run("a corrupt hold-out recording is recording_invalid", func(t *testing.T) {
