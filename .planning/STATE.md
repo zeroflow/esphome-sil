@@ -317,12 +317,14 @@ None yet.
 - [Phase 8] Tolerance numbers (`floor`, `k`) are the maintainer's call, frozen after the repeatability pass and before the held-out recording
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
 - 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes. Maintainer decision 2026-11-13: accept as known 8-seed flake, continue; revisit in 06-08 seed calibration
+- 2026-11-13: the two 06-06/06-08 seed items on this list are no longer Phase 6 work (D-34); revisit on real data in Phase 7
 - 06-08 open: TestRecoveryBands at SIL_ANALYZE_SEEDS=20 fails 3 of 40 fits (fan2 s26, fan2 s34 band misses 32-34 rpm vs 30; arctic s33 stop.duty falsely unobservable); Arctic tau_up x2 mutant caught at only 1.01-1.07x on rms_windowed
 
 ### Roadmap Evolution
 
 - Phase 3.1 inserted after Phase 3: Address tech debt: sim-restart button release, Set/SimRestart re-review, TX-cap test (URGENT)
 - v0.2.0 Real Fans roadmap created 2026-11-10: Phases 4-8 (Fan Model v2, Fault Injection, fan-analyze Offline Core, Measuring Firmware and Board Link, Arctic P12 Calibration); 32/32 requirements mapped
+- 2026-11-13 scope correction after forensics (`.planning/forensics/report-20261113-2330.md`): the premise "bench time is scarce" was false. Phase 6 closes with 06-12 task 3 and no further synthetic tuning (D-33..D-35); Phase 7 edited to bench-first (new criterion 2: first real Arctic recording through fit/verify/report, ANLZ-07 demoted to a regression test); Phase 8 takes its tolerance from real repeatability
 
 ## Deferred Items
 
@@ -396,3 +398,4 @@ Items recorded during the unattended `/gsd-autonomous --from 1 --to 3` run (2026
 - Phase 4 (Fan Model v2) carries `UI hint: yes` (airflow/power readouts on the page): run `/gsd-ui-phase 4` if a design contract is wanted, then `/gsd-discuss-phase 4` or `/gsd-plan-phase 4`
 - Phases 5 and 6 can run in parallel once Phase 4 is done; Phase 5 needs `/gsd-ui-phase 5` (fault controls, scope markers)
 - Phases 7 and 8 need the Rev 3.3 board on the bench and the maintainer present at the checkpoints
+- 2026-11-13: finish Phase 6 with `/gsd-execute-phase 6` (only 06-12 task 3 is open: gates, requirements, dispositions, state); then `/gsd-discuss-phase 7` with a board and one Arctic P12 on the bench. Phase 7 is bench-first

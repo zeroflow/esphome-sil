@@ -74,6 +74,11 @@ Not in this phase: the measuring firmware, the native API client, `sil fan-analy
 - **D-31:** (refines D-14) Verify **scores every sweep point**, including the ones within `threshold_margin` (0.03) of the start or stop duty. Those points get a relaxed limit in the spirit of D-29, and none is skipped.
 - **D-32:** (amends D-13) The repeat block has **three passes**. Repeatability is pooled over the three pairs.
 
+### Scope correction (2026-11-13, maintainer decision after forensics)
+- **D-33:** (amends D-04) `rec_schema` 1 is **provisional until the first real recording** in Phase 7. A format change there is expected. The "costly" reversibility note applies only after that recording.
+- **D-34:** (amends D-15, D-22, D-30) The recovery bands and `DefaultTolerance` are **regression checks of the tooling on synthetic fans**, not acceptance of real fans. No further seed, band or tolerance tuning happens in this phase; open seed items are revisited on real data.
+- **D-35:** The statement under Specific Ideas that Phase 6 "still stays offline" although hardware time is not scarce was the wrong call. The maintainer's "i have lots of boards" meant real data should lead. Phase 7 is bench-first.
+
 ### Claude's Discretion
 - The exact NDJSON field names, the header layout and the plan TOML schema, within D-02..D-06.
 - The concrete step, dwell and settle values of the `default` and `holdout` plans, and the starting values of `DefaultTolerance`. They must satisfy D-17 and D-22, and the research proposals in FEATURES §Outputs and ARCHITECTURE §9 are the starting point.
