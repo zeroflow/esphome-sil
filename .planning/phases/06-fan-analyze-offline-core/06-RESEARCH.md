@@ -253,7 +253,7 @@ Repeatability from the held-out recording's repeat block (D-13) gives, with two 
 
 - **The two passes must start from the same dynamic state.** In the first design pass 1 began after the stop test and pass 2 after pass 1; the RMS repeatability came out 44 rpm against a true noise of about 26. Fix: a 20 s lead-in at the repeat duty, then `[0.75 for 15 s, 0.4 for 15 s]` twice (holdout; default uses 0.9/0.5). Repeatability RMS then came out 24 rpm.
 - **Repeatability as a pooled single-run sigma:** `r = sqrt(mean((a-b)^2 / 2))` over all pairs. With deterministic seeded noise it is non-zero (noise buckets differ in plant time); for a `noise_rpm = 0` fan it is ≈ 0 to 4 rpm and the floor dominates. Verified: a noise-0 Arctic verified with its fitted parameters passed 20 of 20 seeds, worst metric at 0.42 of its limit.
-- **k × r alone is too small for a gate with a 2-pair r, and too large for the RMS metric.** For steady points `3·r` was 6 to 24 rpm (below the floor); for RMS `3·r = 73` to `133` rpm and let tau ×2, up/down swap and 10 % shift pass the RMS metric. Treat `k × r` as a guard that scales with a noisy fan, and size the floors from the noise: recommend a repeat block with 3 passes (6 pairs) in the default plan.
+- **k × r alone is too small for a gate with a 2-pair r, and too large for the RMS metric.** For steady points `3·r` was 6 to 24 rpm (below the floor); for RMS `3·r = 73` to `133` rpm and let tau ×2, up/down swap and 10 % shift pass the RMS metric. Treat `k × r` as a guard that scales with a noisy fan, and size the floors from the noise: recommend a repeat block with 3 passes (3 pairs) in the default plan.
 - Starting `DefaultTolerance` that held (Arctic 20/20, noise-0 Arctic 20/20, fan2 17/20 correct fits pass; all five mutants fail on all three fans):
 
 | Metric (D-14 plus two additions) | Floor | k | Notes |
@@ -480,7 +480,7 @@ for _, fan := range []model.Params{arcticFixture(), fan2Fixture()} {
    - What we know: the table is optional; `tolerance` needs a provenance entry; there is no wall-clock date source.
    - Recommendation: write `[measured]` with `date` from the recording header (`synthetic` for simulate), `board`, `esphome`, `recording_sha256`, and `tolerance = "unverified"` with provenance `assumed`; Phase 7/8 decide how a real date is supplied.
 4. **Repeat block passes** — RESOLVED: plan 06-01 OQ4 (three-pass repeat block)
-   - Recommendation: three passes (6 pairs) in the `holdout` plan to make `k × r` meaningful; costs 30 s.
+   - Recommendation: three passes (3 pairs) in the `holdout` plan to make `k × r` meaningful; costs 30 s.
 5. **Real-fan model misfit** — RESOLVED: D-19 residual strips; real-fan misfit is a Phase 7/8 concern
    - What we know: the model has one tau per direction and an exponential coast; real fans may not (STATE Phase 8 concern).
    - Recommendation: report residual strips (D-19) are the instrument; no action in Phase 6.
