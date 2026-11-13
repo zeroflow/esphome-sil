@@ -32,11 +32,11 @@
 
 ### fan-analyze Core (ANLZ)
 
-- [x] **ANLZ-02**: A measurement is stored as a versioned NDJSON recording (sequence, device-stamped samples, metadata) that fit, replay and report read offline
-- [x] **ANLZ-03**: Replaying a recording's duty sequence through the model gives the same trace as the running engine on the Manual clock (one shared `model.Plant`)
-- [x] **ANLZ-04**: `sil fan-analyze fit` turns a recording into a schema 2 `fan.toml` (written from a template, validated by the strict loader, never auto-promoted into the library), marking unobservable parameters
-- [x] **ANLZ-05**: `sil fan-analyze verify` replays a held-out recording against a fitted `fan.toml` and gives a JSON pass/fail verdict against a stated tolerance of the form `max(floor, k × repeatability)`, comparing both series through the same estimator
-- [x] **ANLZ-06**: `sil fan-analyze report` writes one self-contained `report.html` (inlined vendored uPlot, no CDN) with measured vs. model plots for sweep, step and start/stop, fitted parameters and the verdict
+- [ ] **ANLZ-02**: A measurement is stored as a versioned NDJSON recording (sequence, device-stamped samples, metadata) that fit, replay and report read offline
+- [ ] **ANLZ-03**: Replaying a recording's duty sequence through the model gives the same trace as the running engine on the Manual clock (one shared `model.Plant`)
+- [ ] **ANLZ-04**: `sil fan-analyze fit` turns a recording into a schema 2 `fan.toml` (written from a template, validated by the strict loader, never auto-promoted into the library), marking unobservable parameters
+- [ ] **ANLZ-05**: `sil fan-analyze verify` replays a held-out recording against a fitted `fan.toml` and gives a JSON pass/fail verdict against a stated tolerance of the form `max(floor, k × repeatability)`, comparing both series through the same estimator
+- [ ] **ANLZ-06**: `sil fan-analyze report` writes one self-contained `report.html` (inlined vendored uPlot, no CDN) with measured vs. model plots for sweep, step and start/stop, fitted parameters and the verdict
 - [ ] **ANLZ-07**: The fitter recovers known parameters from recordings of synthetic fans measured against the sim (model-backed fake board and the host firmware), before any real hardware is used
 
 ### Measuring Firmware and Board Link (MEAS)
@@ -100,11 +100,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FAULT-09 | Phase 5 | Complete |
 | FAULT-10 | Phase 5 | Complete |
 | FAULT-11 | Phase 5 | Complete |
-| ANLZ-02 | Phase 6 | Complete |
-| ANLZ-03 | Phase 6 | Complete |
-| ANLZ-04 | Phase 6 | Complete |
-| ANLZ-05 | Phase 6 | Complete |
-| ANLZ-06 | Phase 6 | Complete |
+| ANLZ-02 | Phase 6 | Gaps Found |
+| ANLZ-03 | Phase 6 | Gaps Found |
+| ANLZ-04 | Phase 6 | Gaps Found |
+| ANLZ-05 | Phase 6 | Gaps Found |
+| ANLZ-06 | Phase 6 | Gaps Found |
 | ANLZ-07 | Phase 7 | Pending |
 | MEAS-01 | Phase 7 | Pending |
 | MEAS-02 | Phase 7 | Pending |
