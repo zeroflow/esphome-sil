@@ -1,0 +1,19 @@
+:root { color-scheme: light; }
+body { font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1c1c1c; background: #fff; margin: 0 auto; max-width: 960px; padding: 16px 20px 48px; }
+h1 { font-size: 20px; margin: 0 0 12px; }
+h2 { font-size: 16px; margin: 28px 0 8px; border-bottom: 1px solid #c9c9c9; padding-bottom: 4px; }
+h3 { font-size: 14px; margin: 16px 0 6px; }
+table { border-collapse: collapse; width: 100%; margin: 6px 0 12px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 3px 8px; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
+thead th { background: #f2f2f2; }
+tbody th { font-weight: 600; white-space: nowrap; }
+td.wrap { word-break: break-word; }
+tr.fail td, tr.fail th { background: #fde8e6; }
+small.mark { font-weight: 400; color: #6a4a00; }
+.verdict { display: inline-block; font-size: 22px; font-weight: 700; margin: 4px 0; padding: 2px 14px; border-radius: 4px; border: 2px solid #777; }
+.verdict.pass { color: #0b5d1e; border-color: #0b5d1e; }
+.verdict.fail { color: #a11a10; border-color: #a11a10; }
+.verdict.none { color: #444; }
+.note { color: #444; margin: 4px 0; }
+.chart, .resid { width: 720px; max-width: 100%; }
+.plot { margin-bottom: 18px; }

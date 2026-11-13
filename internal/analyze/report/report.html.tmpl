@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+{{.License}}
+<style>
+{{.CSS}}
+</style>
+</head>
+<body>
+<h1>{{.Title}}</h1>
+<noscript><p class="note">The plots need JavaScript. The tables on this page do not.</p></noscript>
+
+<section id="verdict-section">
+<h2>Verdict</h2>
+<p id="verdict" class="verdict {{.VerdictClass}}">{{.Verdict}}</p>
+{{range .VerdictNotes}}<p class="note">{{.}}</p>
+{{end}}{{if .HasMetrics}}<p class="note">Repeatability: {{.Repeat}}.</p>
+<table id="metrics">
+<thead><tr><th scope="col">Metric</th><th scope="col">Value</th><th scope="col">Unit</th><th scope="col">Limit</th><th scope="col">Floor</th><th scope="col">k</th><th scope="col">Repeatability</th><th scope="col">Result</th></tr></thead>
+<tbody>
+{{range .Metrics}}<tr class="{{.Class}}"><th scope="row">{{.Name}}{{if .Mark}} <small class="mark">{{.Mark}}</small>{{end}}</th><td>{{.Value}}</td><td>{{.Unit}}</td><td>{{.Limit}}</td><td>{{.Floor}}</td><td>{{.K}}</td><td>{{.Rep}}</td><td>{{.R}}</td></tr>
+{{end}}</tbody>
+</table>
+<h3>Not scored</h3>
+<table id="skipped">
+<tbody>
+{{range .Skipped}}<tr><th scope="row">{{.K}}</th><td>{{.V}}</td></tr>
+{{else}}<tr><td>none: every metric could be computed</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}</section>
+
+<section id="inputs-section">
+<h2>Inputs and provenance</h2>
+<table id="inputs">
+<tbody>
+{{range .Inputs}}<tr><th scope="row">{{.K}}</th><td>{{.V}}</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+
+<section id="parameters-section">
+<h2>Fitted parameters</h2>
+<table id="parameters">
+<thead><tr><th scope="col">Parameter</th><th scope="col">Value</th><th scope="col">Provenance</th></tr></thead>
+<tbody>
+{{range .Parameters}}<tr><th scope="row">{{.A}}</th><td class="wrap">{{.B}}</td><td>{{.C}}</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+
+{{range .Groups}}<section class="group">
+<h2>{{.Title}}</h2>
+{{range .Plots}}<section class="plot" id="plot-{{.ID}}">
+<h3>{{.Title}}</h3>
+<div class="chart" data-plot="{{.ID}}"></div>
+<div class="resid" data-plot="{{.ID}}"></div>
+</section>
+{{end}}</section>
+{{end}}
+<script type="application/json" id="report-data">{{.Data}}</script>
+<script>{{.UPlot}}</script>
+<script>{{.ReportJS}}</script>
+</body>
+</html>

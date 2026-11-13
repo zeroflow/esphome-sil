@@ -156,6 +156,9 @@ func tableRows(t testing.TB, out, id string) [][]string {
 	if m == "" {
 		t.Fatalf("no table with id %q", id)
 	}
+	if i := strings.Index(m, "<tbody>"); i >= 0 { // the header row is not data
+		m = m[i:]
+	}
 	var rows [][]string
 	for _, r := range rowRE.FindAllStringSubmatch(m, -1) {
 		var cells []string

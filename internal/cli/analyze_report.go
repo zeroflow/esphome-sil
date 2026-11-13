@@ -1,6 +1,18 @@
 package cli
 
-import "github.com/zeroflow/esphome-sil/internal/apperr"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"path/filepath"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
+	"github.com/zeroflow/esphome-sil/internal/analyze/report"
+	"github.com/zeroflow/esphome-sil/internal/apperr"
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
+	"github.com/zeroflow/esphome-sil/internal/model"
+)
 
 // ReportCmd is `sil fan-analyze report`.
 type ReportCmd struct {
@@ -12,7 +24,80 @@ type ReportCmd struct {
 	Out       string `required:"" name:"out" help:"report.html to write."`
 }
 
-// Run is not implemented yet.
+// Run implements `sil fan-analyze report`: one self-contained HTML file, written atomically after every
+// input has loaded. The exit is 0 whatever the verdict (D-18); the verdict is in the result and on stderr.
+// The inputs are named in the report by base name and sha256 only (D-21).
 func (c *ReportCmd) Run(env *runEnv) error {
-	return apperr.Failed("invalid_argument", "report is not implemented", nil)
+	params, fanBytes, err := fanlib.LoadFile(c.Fan)
+	if err != nil {
+		return fanFileError(c.Fan, err)
+	}
+	fit, err := recording.ReadFile(c.Fit)
+	if err != nil {
+		return recordingError(c.Fit, err)
+	}
+	in := report.Input{
+		Fan: params, FanName: filepath.Base(c.Fan), FanSHA256: sumHex(fanBytes),
+		Fit: fit, FitName: filepath.Base(c.Fit), Tolerance: compare.DefaultTolerance, ToleranceName: "builtin",
+		Version: toolVersion(),
+	}
+	if c.Holdout != "" {
+		if in.Holdout, err = recording.ReadFile(c.Holdout); err != nil {
+			return recordingError(c.Holdout, err)
+		}
+		in.HoldoutName = filepath.Base(c.Holdout)
+	}
+	if c.Base != "" {
+		var base model.Params
+		var raw []byte
+		if base, raw, err = fanlib.LoadFile(c.Base); err != nil {
+			return fanFileError(c.Base, err)
+		}
+		in.Base, in.BaseName, in.BaseSHA256 = &base, filepath.Base(c.Base), sumHex(raw)
+	}
+	if c.Tolerance != "" {
+		if in.Tolerance, err = compare.LoadTolerance(c.Tolerance); err != nil {
+			return toleranceError(c.Tolerance, err)
+		}
+		in.ToleranceName = filepath.Base(c.Tolerance)
+	}
+
+	page, verdict, err := report.RenderWithVerdict(in)
+	if err != nil {
+		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
+	}
+	if err := writeFileAtomic(c.Out, page); err != nil {
+		return apperr.Infra("output_write_failed", fmt.Sprintf("cannot write %s: %v", c.Out, err), map[string]any{"out": c.Out})
+	}
+
+	word, holdout := "none", any(nil)
+	if verdict != nil {
+		word, holdout = "pass", verdict.Holdout
+		if !verdict.Pass {
+			word = "fail"
+		}
+		if !verdict.Holdout {
+			fmt.Fprintln(env.stderr, "report: in-sample: the fan was fitted from the hold-out recording, this is not a hold-out verdict")
+		}
+	}
+	env.result = map[string]any{"out": c.Out, "report_sha256": sumHex(page), "verdict": word, "holdout": holdout}
+	fmt.Fprintf(env.stderr, "report: wrote %s (verdict %s)\n", c.Out, verdictWord(verdict))
+	return nil
+}
+
+// sumHex is the hex sha256 of b.
+func sumHex(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// verdictWord is PASS, FAIL or none for the stderr line.
+func verdictWord(v *compare.Verdict) string {
+	switch {
+	case v == nil:
+		return "none"
+	case v.Pass:
+		return "PASS"
+	}
+	return "FAIL"
 }
