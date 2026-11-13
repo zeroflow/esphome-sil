@@ -29,6 +29,7 @@ import (
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
 	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
+	"github.com/zeroflow/esphome-sil/internal/analyze/fit"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 	"github.com/zeroflow/esphome-sil/internal/replay"
@@ -94,8 +95,13 @@ func RenderWithVerdict(in Input) ([]byte, *compare.Verdict, error) {
 		verdict = &vd
 	}
 	v.addVerdict(verdict)
+	v.addWarnings(in, verdict)
 	v.addInputs(in)
 	v.addParameters(in.Fan)
+	v.Unobservable = unobservableRows(in)
+	if in.Base != nil {
+		v.HasBase, v.BaseVsFitted = true, baseVsFitted(*in.Base, in.Fan)
+	}
 
 	data := dataBlock{Plots: []plotJSON{}}
 	groups := []struct {
@@ -263,6 +269,7 @@ type plotJSON struct {
 	Measured json.RawMessage `json:"measured"`
 	Model    json.RawMessage `json:"model"`
 	Curve    json.RawMessage `json:"curve,omitempty"`
+	Residual json.RawMessage `json:"residual"`
 }
 
 type builtPlot struct{ json plotJSON }
@@ -361,12 +368,10 @@ func (s side) sweepPlot(id, role, title string, curve model.Curve) *plotJSON {
 	for i, p := range pts {
 		x[i], meas[i], repl[i], cur[i] = p.x, p.meas, p.repl, p.curve
 	}
-	p := &plotJSON{ID: id, Title: title, Kind: "sweep", XLabel: "duty", YLabel: "rpm",
-		X: jsonNums(x, decDuty), Measured: jsonNums(meas, decRPM), Model: jsonNums(repl, decRPM)}
-	if len(curve) > 0 {
-		p.Curve = jsonNums(cur, decRPM)
+	if len(curve) == 0 {
+		cur = nil
 	}
-	return p
+	return finish(&plotJSON{ID: id, Title: title, Kind: "sweep", XLabel: "duty", YLabel: "rpm"}, decDuty, x, meas, repl, cur)
 }
 
 // timePlot is the 1 s rate every 0.5 s over the spans of the roles, x = the window end in seconds from the
@@ -395,8 +400,36 @@ func (s side) timePlot(id, title string, roles ...string) *plotJSON {
 	if len(x) == 0 {
 		return nil
 	}
-	return &plotJSON{ID: id, Title: title, Kind: "time", XLabel: "time (s)", YLabel: "rpm",
-		X: jsonNums(x, decSec), Measured: jsonNums(meas, decRPM), Model: jsonNums(repl, decRPM)}
+	return finish(&plotJSON{ID: id, Title: title, Kind: "time", XLabel: "time (s)", YLabel: "rpm"}, decSec, x, meas, repl, nil)
+}
+
+// finish computes the residual (measured minus model, NaN where either is missing), decimates every series
+// of the plot by the same indexes when it is longer than maxPoints, and renders the series with their fixed
+// decimals. cur may be nil.
+func finish(p *plotJSON, xDec int, x, meas, repl, cur []float64) *plotJSON {
+	res := make([]float64, len(x))
+	for i := range res {
+		res[i] = meas[i] - repl[i] // NaN when either side is
+	}
+	if len(x) > maxPoints {
+		idx := decimateIdx(meas, maxPoints)
+		pick := func(src []float64) []float64 {
+			if src == nil {
+				return nil
+			}
+			out := make([]float64, len(idx))
+			for k, i := range idx {
+				out[k] = src[i]
+			}
+			return out
+		}
+		x, meas, repl, cur, res = pick(x), pick(meas), pick(repl), pick(cur), pick(res)
+	}
+	p.X, p.Measured, p.Model, p.Residual = jsonNums(x, xDec), jsonNums(meas, decRPM), jsonNums(repl, decRPM), jsonNums(res, decRPM)
+	if cur != nil {
+		p.Curve = jsonNums(cur, decRPM)
+	}
+	return p
 }
 
 // ---- the page -------------------------------------------------------------------------------------
@@ -431,9 +464,13 @@ type view struct {
 	Skipped      []kv
 	Repeat       string
 
-	Inputs     []kv
-	Parameters []kv3
-	Groups     []plotGroup
+	Warnings     []string
+	Inputs       []kv
+	Parameters   []kv3
+	Unobservable []kv
+	BaseVsFitted []kv
+	HasBase      bool
+	Groups       []plotGroup
 }
 
 // kv3 is a row of three cells.
@@ -602,10 +639,193 @@ func provText(p model.Params, path string) string {
 	return "none"
 }
 
-// ---- decimation (stub) ----------------------------------------------------------------------------
+// ---- decimation -----------------------------------------------------------------------------------
 
+// maxPoints is the most points a series of the report has (D-20).
 const maxPoints = 5000
 
-func decimate(xs, ys []float64) ([]float64, []float64) { return xs, ys }
+// bucketBounds splits the interior points 1..n-2 of an n-point series into the (max-2)/2 buckets decimateIdx
+// takes the extremes of: half-open [lo, hi) index ranges, in order, that cover the interior exactly.
+func bucketBounds(n, max int) [][2]int {
+	buckets := (max - 2) / 2
+	interior := n - 2
+	if n <= max || buckets < 1 {
+		return nil
+	}
+	out := make([][2]int, 0, buckets)
+	for b := 0; b < buckets; b++ {
+		lo, hi := 1+b*interior/buckets, 1+(b+1)*interior/buckets
+		if hi > lo {
+			out = append(out, [2]int{lo, hi})
+		}
+	}
+	return out
+}
 
-func bucketBounds(n, max int) [][2]int { return nil }
+// decimateIdx returns the indexes a series of at most max points keeps: all of them when it has max points
+// or fewer, else the first, the last, and the index of the minimum and of the maximum of ys in every bucket
+// of bucketBounds (a bucket without a number keeps its first index, so a gap stays a gap). The indexes are
+// ascending and at most max.
+func decimateIdx(ys []float64, max int) []int {
+	n := len(ys)
+	if n <= max {
+		idx := make([]int, n)
+		for i := range idx {
+			idx[i] = i
+		}
+		return idx
+	}
+	idx := make([]int, 0, max)
+	idx = append(idx, 0)
+	for _, bk := range bucketBounds(n, max) {
+		imin, imax := -1, -1
+		for i := bk[0]; i < bk[1]; i++ {
+			if math.IsNaN(ys[i]) {
+				continue
+			}
+			if imin < 0 || ys[i] < ys[imin] {
+				imin = i
+			}
+			if imax < 0 || ys[i] > ys[imax] {
+				imax = i
+			}
+		}
+		switch {
+		case imin < 0:
+			idx = append(idx, bk[0])
+		case imin == imax:
+			idx = append(idx, imin)
+		case imin < imax:
+			idx = append(idx, imin, imax)
+		default:
+			idx = append(idx, imax, imin)
+		}
+	}
+	return append(idx, n-1)
+}
+
+// decimate reduces the points (xs[i], ys[i]) to at most 5,000 by min/max buckets of ys.
+func decimate(xs, ys []float64) ([]float64, []float64) {
+	if len(ys) <= maxPoints {
+		return xs, ys
+	}
+	idx := decimateIdx(ys, maxPoints)
+	ox, oy := make([]float64, len(idx)), make([]float64, len(idx))
+	for k, i := range idx {
+		ox[k], oy[k] = xs[i], ys[i]
+	}
+	return ox, oy
+}
+
+// ---- warnings, unobservable values and base versus fitted -------------------------------------------
+
+// The fixed reasons of values no recording of this board can tell.
+const (
+	whyNeverStops = "a fan that never stops has no start or coast to observe"
+	whyDatasheet  = "airflow and power are not observable from tach counts on Rev 3.3"
+)
+
+// addWarnings lists what to look at before promoting the fit: the D-08 ppr check against the base's ref_rpm
+// and a verdict that is not a hold-out verdict.
+func (v *view) addWarnings(in Input, verdict *compare.Verdict) {
+	if in.Base != nil && in.Base.Datasheet != nil && in.Base.Datasheet.RefRPM > 0 {
+		maxRPM := math.Max(in.Fan.Curve.Up.Max(), in.Fan.Curve.Down.Max())
+		if w, bad := fit.PPRWarning(maxRPM, in.Base.Datasheet.RefRPM); bad {
+			v.Warnings = append(v.Warnings, fmt.Sprintf("%s (ppr %d used, D-08)", w.Message, in.Fan.Tach.PPR))
+		}
+	}
+	if verdict != nil && !verdict.Holdout {
+		v.Warnings = append(v.Warnings, "The fan was fitted from the hold-out recording: the verdict is an in-sample check, not a hold-out verdict.")
+	}
+}
+
+// provKind is the provenance kind of a path, or "none" when the file has no entry.
+func provKind(p model.Params, path string) string {
+	for _, e := range p.Provenance {
+		if e.Path == path {
+			return e.Kind
+		}
+	}
+	return "none"
+}
+
+// unobservableRows lists, in model.ValuePaths order, every value the fan file says it could not observe
+// (provenance kind unobservable) and, per D-27, the datasheet values a file without a [datasheet] table
+// does not have, each with its reason. A flat parameter gets the reason of fit.Identify at the written
+// values; a fan that never stops has no start or coast.
+func unobservableRows(in Input) []kv {
+	fan := in.Fan
+	var ids []fit.Ident
+	identified := false
+	identOf := func(path string) (fit.Ident, bool) {
+		if !identified {
+			identified = true
+			ids, _ = fit.Identify(in.Fit, fan, fan.Tach.PPR) // an error leaves ids empty: the reason says less, nothing else changes
+		}
+		for _, id := range ids {
+			if id.Path == path {
+				return id, true
+			}
+		}
+		return fit.Ident{}, false
+	}
+	var rows []kv
+	for _, path := range model.ValuePaths {
+		var reason string
+		switch {
+		case strings.HasPrefix(path, "datasheet.") && fan.Datasheet == nil:
+			reason = whyDatasheet
+		case provKind(fan, path) != model.KindUnobservable:
+			continue
+		case path == "tach.ppr":
+			reason = fmt.Sprintf("ppr is not observable from pulse counts; %d used", fan.Tach.PPR)
+		case path == "tach.noise_rpm":
+			reason = fmt.Sprintf("no dwell of 14 s or more at 100 rpm or above to read the noise from; %s rpm written", compact(fan.Tach.NoiseRPM))
+		case fan.BelowMin == "hold" && (path == "start.duty" || path == "start.delay_s" || path == "dynamics.coast_tau_s"):
+			reason = whyNeverStops
+		default:
+			id, ok := identOf(path)
+			switch {
+			case ok && id.Flat:
+				reason = id.Reason
+			case ok:
+				reason = fmt.Sprintf("the recording does not pin %s down, so the file keeps the base or template value; moving that value alone changes the fit objective by %.3g and %.3g noise variances",
+					path, id.DeltaLo, id.DeltaHi)
+			default:
+				reason = fmt.Sprintf("the recording does not pin %s down, so the file keeps the base or template value", path)
+			}
+		}
+		rows = append(rows, kv{path, noLinkText(reason)})
+	}
+	return rows
+}
+
+// baseVsFitted has one row per value of the registry present in either file: "<base kind> <value> ->
+// <fitted kind> <value>", or "<kind> <value> (copied)" when kind and value are the same. A side without the
+// value reads "absent".
+func baseVsFitted(base, fan model.Params) []kv {
+	var rows []kv
+	for _, path := range model.ValuePaths {
+		bv, bok := valueText(base, path)
+		fv, fok := valueText(fan, path)
+		if !bok && !fok {
+			continue
+		}
+		bk, fk := provKind(base, path), provKind(fan, path)
+		var text string
+		switch {
+		case bok && fok && bk == fk && bv == fv:
+			text = fmt.Sprintf("%s %s (copied)", bk, bv)
+		default:
+			side := func(kind, val string, ok bool) string {
+				if !ok {
+					return "absent"
+				}
+				return kind + " " + val
+			}
+			text = side(bk, bv, bok) + " -> " + side(fk, fv, fok)
+		}
+		rows = append(rows, kv{path, text})
+	}
+	return rows
+}

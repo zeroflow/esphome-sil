@@ -468,7 +468,11 @@ func TestReportStructure(t *testing.T) {
 var update = flag.Bool("update", false, "rewrite testdata/report.golden.html")
 
 // miniPlan has the four roles fit needs and lasts 99 s.
-func miniPlan() recording.Plan {
+func miniPlan() recording.Plan { return miniPlanRest(10) }
+
+// miniPlanRest is miniPlan with a rest of the given length after the sweep down: a fan that never stops
+// needs a rest long enough for its coast to settle on the floor before fit calls it a floor.
+func miniPlanRest(rest float64) recording.Plan {
 	var s []recording.Segment
 	add := func(role string, duty, dwell float64) {
 		s = append(s, recording.Segment{Role: role, Duty: duty, DwellS: dwell})
@@ -480,7 +484,7 @@ func miniPlan() recording.Plan {
 	add(recording.RoleTop, 1.0, 16)
 	add(recording.RoleSweepDown, 0.6, 8)
 	add(recording.RoleSweepDown, 0.3, 8)
-	add(recording.RoleRest, 0, 10)
+	add(recording.RoleRest, 0, rest)
 	add(recording.RoleSweepUp, 0.3, 8)
 	add(recording.RoleSweepUp, 0.6, 8)
 	for _, d := range []float64{0.12, 0.10, 0.08, 0.06, 0.04} {
@@ -652,7 +656,7 @@ func TestReportUnobservableList(t *testing.T) {
 	})
 
 	t.Run("a fan that never stops has no start or coast", func(t *testing.T) {
-		rec := record(t, noctua, miniPlan(), fitSeed, "noctua-mini")
+		rec := record(t, noctua, miniPlanRest(40), fitSeed, "noctua-mini")
 		res, err := fit.Run(rec, fit.Options{Base: &noctua})
 		if err != nil {
 			t.Fatal(err)

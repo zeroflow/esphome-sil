@@ -33,6 +33,16 @@
 </table>
 {{end}}</section>
 
+<section id="warnings-section">
+<h2>Warnings</h2>
+<table id="warnings">
+<tbody>
+{{range .Warnings}}<tr><td>{{.}}</td></tr>
+{{else}}<tr><td>none</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+
 <section id="inputs-section">
 <h2>Inputs and provenance</h2>
 <table id="inputs">
@@ -52,7 +62,27 @@
 </table>
 </section>
 
-{{range .Groups}}<section class="group">
+<section id="unobservable-section">
+<h2>Not observable</h2>
+<p class="note">Values the recording cannot tell. The fan file keeps the base or template value for them and marks them unobservable; they were never measured.</p>
+<table id="unobservable">
+<tbody>
+{{range .Unobservable}}<tr><th scope="row">{{.K}}</th><td class="wrap">{{.V}}</td></tr>
+{{else}}<tr><td>none: every value of the file is measured, copied or assumed with a source</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+
+{{if .HasBase}}<section id="basefit-section">
+<h2>Base versus fitted</h2>
+<table id="basefit">
+<tbody>
+{{range .BaseVsFitted}}<tr><th scope="row">{{.K}}</th><td class="wrap">{{.V}}</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+
+{{end}}{{range .Groups}}<section class="group">
 <h2>{{.Title}}</h2>
 {{range .Plots}}<section class="plot" id="plot-{{.ID}}">
 <h3>{{.Title}}</h3>

@@ -621,6 +621,10 @@ func pprWarning(maxRPM, refRPM float64) (Warning, bool) {
 	return Warning{}, false
 }
 
+// PPRWarning is the D-08 check for callers outside the fit (the report): the fitted maximum rpm over the
+// base's ref_rpm beyond 1.5 either way, as pprWarning decides it.
+func PPRWarning(maxRPM, refRPM float64) (Warning, bool) { return pprWarning(maxRPM, refRPM) }
+
 // assemble builds the Result from the working values: the rounding contract (rpm to whole, taus and delay
 // to 0.001 s, noise to 0.1 rpm, duties exact), the D-07 provenance, D-27 (no base: no [datasheet]), the
 // [measured] record of the recording and the D-08 warning.
