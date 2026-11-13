@@ -88,6 +88,7 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 type VerifyCmd struct {
 	Fan       string `arg:"" name:"fan.toml" help:"Fan file (schema 2 with a [tach] table)."`
 	Recording string `arg:"" name:"recording" help:"Recording (NDJSON) to judge the fan against."`
+	Tolerance string `name:"tolerance" help:"A pre-registered tolerance file (TOML, schema 1) to judge against; default the provisional built-in tolerance."`
 }
 
 // Run implements `sil fan-analyze verify`. A failing verdict is still the result: it is printed on stdout
@@ -101,12 +102,21 @@ func (c *VerifyCmd) Run(env *runEnv) error {
 	if err != nil {
 		return recordingError(c.Recording, err)
 	}
+	tol := compare.DefaultTolerance
+	if c.Tolerance != "" {
+		if tol, err = compare.LoadTolerance(c.Tolerance); err != nil {
+			return toleranceError(c.Tolerance, err)
+		}
+	}
 	fanSum := sha256.Sum256(fanBytes)
-	verdict, err := compare.Verify(rec, params, hex.EncodeToString(fanSum[:]), compare.DefaultTolerance)
+	verdict, err := compare.Verify(rec, params, hex.EncodeToString(fanSum[:]), tol)
 	if err != nil {
 		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
 	}
 	env.result = verdict
+	if !verdict.Holdout {
+		fmt.Fprintln(env.stderr, "verify: in-sample: the fan was fitted from this recording, this is not a hold-out verdict")
+	}
 	fmt.Fprintln(env.stderr, verdictLine(verdict))
 	if !verdict.Pass {
 		failed := 0
@@ -136,11 +146,34 @@ func verdictLine(v compare.Verdict) string {
 		}
 	}
 	fmt.Fprintf(&b, " (tolerance %s", v.Tolerance.Source)
+	if v.Tolerance.SHA256 != nil {
+		fmt.Fprintf(&b, " sha256 %s", *v.Tolerance.SHA256)
+	}
 	if v.Tolerance.Provisional {
 		b.WriteString(", provisional")
+	} else {
+		b.WriteString(", not provisional")
 	}
 	b.WriteString(")")
 	return b.String()
+}
+
+// toleranceError maps a tolerance file problem to its CLI error: a located *compare.ToleranceError is
+// tolerance_invalid (a human-edited file, exit 1, file:line:col in the message), a read error is
+// invalid_argument.
+func toleranceError(path string, err error) error {
+	var te *compare.ToleranceError
+	if errors.As(err, &te) {
+		detail := map[string]any{"file": te.File}
+		if te.Line > 0 {
+			detail["line"] = te.Line
+		}
+		if te.Col > 0 {
+			detail["col"] = te.Col
+		}
+		return apperr.Failed("tolerance_invalid", te.Error(), detail)
+	}
+	return apperr.Failed("invalid_argument", err.Error(), map[string]any{"file": path})
 }
 
 // recordingError maps a recording problem to its CLI error: a located *recording.Error is

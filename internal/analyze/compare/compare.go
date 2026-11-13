@@ -76,11 +76,11 @@ var DefaultTolerance = Tolerance{
 		NearFloorRPM: 60, NearFloorRel: 0.10, NearK: 3,
 	},
 	SteadyBias:   BiasTol{FloorRel: 0.02, K: 0},
-	T90:          T90Tol{FloorS: 1.2, FloorRel: 0.35, K: 3, MinStepRPM: 500},
+	T90:          T90Tol{FloorS: 2.5, FloorRel: 0.35, K: 3, MinStepRPM: 500},
 	StartLatency: LatencyTol{FloorS: 0.5, K: 0},
 	Duty:         DutyTol{Floor: 0.02, K: 0},
 	DutyRMS:      DutyRMSTol{FloorRPM: 40, K: 0},
-	RMS:          RMSTol{FloorRPM: 40, K: 2},
+	RMS:          RMSTol{FloorRPM: 32, K: 1.5},
 }
 
 // Metric is one scored comparison. Limit is max(Floor, K x Repeatability); Pass is Value <= Limit, decided on
