@@ -43,6 +43,9 @@ type Params struct {
 	// Datasheet holds the reference airflow and power (plan 04-06). Nil means
 	// the file has no datasheet values.
 	Datasheet *Datasheet
+	// Measured is the [measured] record of a schema 2 file: which recording a fan file was fitted
+	// from. Nil means the file has no [measured] table.
+	Measured *Measured
 	// Schema is the file format: 0 and 1 are the flat v0.1.0 format, 2 is schema 2.
 	Schema int
 	// Provenance is the per-value provenance of a schema 2 file, in ValuePaths
@@ -52,7 +55,7 @@ type Params struct {
 	Sources map[string]string
 }
 
-// Clone returns a deep copy of p: the curves, the provenance, the sources and the datasheet are
+// Clone returns a deep copy of p: the curves, the provenance, the sources, the datasheet and the measured record are
 // copied, so nothing in the result aliases p. A nil slice, map or pointer stays nil.
 func (p Params) Clone() Params {
 	p.Curve = Curves{Up: slices.Clone(p.Curve.Up), Down: slices.Clone(p.Curve.Down)}
@@ -61,6 +64,10 @@ func (p Params) Clone() Params {
 	if p.Datasheet != nil {
 		d := *p.Datasheet
 		p.Datasheet = &d
+	}
+	if p.Measured != nil {
+		m := *p.Measured
+		p.Measured = &m
 	}
 	return p
 }
@@ -78,6 +85,13 @@ type Datasheet struct {
 	AirflowM3h float64
 	PowerW     float64
 	RefRPM     float64
+}
+
+// Measured is the [measured] record of a schema 2 file. Tolerance is a value with a provenance entry
+// (measured.tolerance); Date, Board, ESPHome and RecordingSHA256 identify the measurement and are not
+// values.
+type Measured struct {
+	Date, Board, ESPHome, RecordingSHA256, Tolerance string
 }
 
 // ProvEntry is the provenance of one value of a schema 2 file.

@@ -330,6 +330,12 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 	if r.Datasheet != nil {
 		p.Datasheet = &model.Datasheet{AirflowM3h: *r.Datasheet.AirflowM3h, PowerW: *r.Datasheet.PowerW, RefRPM: *r.Datasheet.RefRPM}
 	}
+	if r.Measured != nil {
+		p.Measured = &model.Measured{
+			Date: *r.Measured.Date, Board: *r.Measured.Board, ESPHome: *r.Measured.ESPHome,
+			RecordingSHA256: *r.Measured.RecordingSHA256, Tolerance: *r.Measured.Tolerance,
+		}
+	}
 	if *stopDuty == 0 {
 		p.BelowMin = "hold"
 	}
