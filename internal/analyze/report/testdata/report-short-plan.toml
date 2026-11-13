@@ -1,0 +1,228 @@
+# The short plan of the report golden test and the browser test (06-07): 44 segments, 171 s, three repeat passes.
+name = "report-short"
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 5.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.02
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.03
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.04
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.05
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.06
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.07
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.08
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.09
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.1
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.11
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.12
+dwell_s = 3.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.9
+dwell_s = 4.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.6
+dwell_s = 4.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.3
+dwell_s = 4.0
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 5.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.3
+dwell_s = 4.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.6
+dwell_s = 4.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.9
+dwell_s = 4.0
+
+[[segment]]
+role = "step"
+duty = 0.4
+dwell_s = 4.0
+
+[[segment]]
+role = "step"
+duty = 0.8
+dwell_s = 4.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.12
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.11
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.1
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.09
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.08
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.07
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.06
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.05
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.04
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.03
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.02
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.01
+dwell_s = 3.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.0
+dwell_s = 3.0
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 5.0
+
+[[segment]]
+role = "start"
+duty = 0.8
+dwell_s = 5.0
+
+[[segment]]
+role = "stop"
+duty = 0.0
+dwell_s = 5.0
+
+[[segment]]
+role = "lead"
+duty = 0.4
+dwell_s = 6.0
+
+[[segment]]
+role = "repeat"
+duty = 0.8
+dwell_s = 6.0
+group = "pass1"
+
+[[segment]]
+role = "repeat"
+duty = 0.4
+dwell_s = 6.0
+group = "pass1"
+
+[[segment]]
+role = "repeat"
+duty = 0.8
+dwell_s = 6.0
+group = "pass2"
+
+[[segment]]
+role = "repeat"
+duty = 0.4
+dwell_s = 6.0
+group = "pass2"
+
+[[segment]]
+role = "repeat"
+duty = 0.8
+dwell_s = 6.0
+group = "pass3"
+
+[[segment]]
+role = "repeat"
+duty = 0.4
+dwell_s = 6.0
+group = "pass3"

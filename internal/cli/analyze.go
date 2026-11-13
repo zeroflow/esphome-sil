@@ -25,6 +25,7 @@ type FanAnalyzeCmd struct {
 	Simulate SimulateCmd `cmd:"" help:"Measure a fan file on the simulated board with a plan and write the recording (NDJSON)."`
 	Verify   VerifyCmd   `cmd:"" help:"Judge a fan file against a recording: replay it through the model and print the verdict (exit 1 and code tolerance_exceeded when it fails)."`
 	Fit      FitCmd      `cmd:"" help:"Fit a recording to a schema 2 fan.toml (never into the fan library without --force-library)."`
+	Report   ReportCmd   `cmd:"" help:"Write a self-contained report.html: measured vs model, fitted parameters, unobservable values and the verdict."`
 }
 
 // SimulateCmd is `sil fan-analyze simulate`.
