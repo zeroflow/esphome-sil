@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-03-PLAN.md
-last_updated: "2026-11-13T09:23:24.913Z"
+stopped_at: Completed 06-04-PLAN.md
+last_updated: "2026-11-13T09:53:38.170Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 544f438d4af83982776d56798e086a55687460e2
+state_head: 96421d5d75b55954168d06964619a8b9eb1fcac9
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 24
+  completed_plans: 25
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -123,6 +123,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P01 | 45 min | 3 tasks | 15 files |
 | Phase 06 P02 | 75min | 3 tasks | 13 files |
 | Phase 06 P03 | 25min | 2 tasks | 4 files |
+| Phase 06 P04 | 150min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -269,6 +270,9 @@ Recent decisions affecting current work:
 - [Phase 06]: Reader decodes with encoding/json/v2: the v1 API keeps the last duplicate key in Go 1.27
 - [Phase 06]: D25-NOCTUA: the never-stops fixture is a pinned copy of the shipped Noctua
 - [Phase 06]: 06-03: replay.Run equals the engine bit for bit on the Manual clock; engine cadence constants are aliases of model.Tick/FrameStep/SampleStep
+- [Phase 06]: 06-04: fit runs three Nelder-Mead starts concurrently and restarts only the best (stage 4); the plan's per-start restart cost 3x the budget on the real plant
+- [Phase 06]: 06-04: the library guard runs before any input is read; fit refuses SIL_FAN_DIR and checkout fans/ (embed.go) unless --force-library
+- [Phase 06]: 06-04: down-curve points below the stop candidate are dropped per candidate and in the written file; a plan without a 14 s dwell writes noise_rpm 0 as unobservable
 
 ### Pending Todos
 
@@ -308,8 +312,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T09:23:24.858Z
-Stopped at: Completed 06-03-PLAN.md
+Last session: 2026-11-13T09:53:38.111Z
+Stopped at: Completed 06-04-PLAN.md
 Resume file: None
 
 ## Needs Human
