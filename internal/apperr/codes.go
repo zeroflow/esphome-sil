@@ -26,6 +26,7 @@ var Registry = map[string]int{
 	"instance_busy":          ExitFailed,
 	"invalid_argument":       ExitFailed,
 	"invalid_name":           ExitFailed,
+	"library_write_refused":  ExitFailed,
 	"lint_rejected":          ExitFailed,
 	"not_running":            ExitFailed,
 	"operation_not_allowed":  ExitFailed,
