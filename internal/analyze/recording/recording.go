@@ -346,8 +346,13 @@ func explain(b []byte, err error) error {
 	return err
 }
 
-// addHeader decodes and checks line 1.
+// addHeader decodes and checks line 1. The line is checked for a kind before anything else, so a first
+// line without one (`{}`, `null`, `{"rec_schema":1}`, `{"k":null,...}`) is a located refusal at line 1
+// and never a nil dereference (T-06-22).
 func (p *parser) addHeader(b []byte, pr probe) error {
+	if pr.K == nil {
+		return errors.New(`line has no "k"`)
+	}
 	if *pr.K != "hdr" {
 		return fmt.Errorf(`first line must be the header (k "hdr"), found k %q`, *pr.K)
 	}
