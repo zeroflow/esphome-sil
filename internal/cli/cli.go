@@ -63,7 +63,9 @@ type CLI struct {
 	History HistoryCmd `cmd:"" help:"Print the plot history: one duty, RPM and tach sample per port every 100 ms of sim time, the last 5 minutes."`
 	Watch   WatchCmd   `cmd:"" help:"Follow the instance live as NDJSON: one snapshot line, then one line per change, until it stops (Ctrl-C ends it too)."`
 	Logs    LogsCmd    `cmd:"" help:"Print the last lines of the firmware's and the simulator's logs (colour removed, the API key redacted); --follow keeps streaming."`
-	Serve   ServeCmd   `cmd:"" hidden:"" help:"Run the detached supervisor (internal)."`
+	// FanAnalyze is offline: it never connects to an instance.
+	FanAnalyze FanAnalyzeCmd `cmd:"" name:"fan-analyze" help:"Offline fan analysis: simulate a synthetic recording, verify a fan file against a recording."`
+	Serve      ServeCmd      `cmd:"" hidden:"" help:"Run the detached supervisor (internal)."`
 }
 
 // UpCmd is `sil up`.

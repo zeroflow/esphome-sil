@@ -38,7 +38,19 @@ type Plant struct {
 	seed   uint64
 	t      time.Duration // plant time: the sum of every positive dt stepped so far
 	tach   Tach
+	// total counts every pulse the tach path kept since NewPlant (after tach faults). Unlike
+	// Tach.pulses it is never drained by Frame: it is what a board's cumulative pulse counter shows.
+	total int64
 }
+
+// The engine's cadence, exported so the offline replay and the analysis FakeBoard step the plant
+// exactly as the engine does: Tick is the simulation step, FrameStep the spacing of the rpm frames
+// and SampleStep the spacing of the plot samples.
+const (
+	Tick       = 10 * time.Millisecond
+	FrameStep  = 50 * time.Millisecond
+	SampleStep = 100 * time.Millisecond
+)
 
 // pulseEps absorbs the float rounding of the phase accumulator when a pulse
 // falls exactly on a step or gate edge (a fan on the pulse grid): a phase within
@@ -325,3 +337,7 @@ func (pl *Plant) Current() float64 {
 // false only for the first TachGate after NewPlant (sim start, sim restart, fan
 // swap).
 func (pl *Plant) Reading() (rpm float64, ok bool) { return pl.tach.reading, pl.tach.haveReading }
+
+// Pulses is what a board's cumulative pulse counter shows: the pulses the tach path kept (after tach
+// faults) since NewPlant, never drained by Frame. It is 0 for an ideal tach (PPR 0), which counts none.
+func (pl *Plant) Pulses() int64 { return pl.total }

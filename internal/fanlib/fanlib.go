@@ -124,6 +124,36 @@ func loadFrom(fsys fs.FS, id, file string) (model.Params, error) {
 	if err != nil {
 		return model.Params{}, fmt.Errorf("fanlib: read %s: %w", file, err)
 	}
+	return Parse(file, data)
+}
+
+// LoadFile reads the fan file at path (at most 64 KiB, regular files only) and validates it. It
+// returns the bytes too, so a caller can hash exactly what was loaded. path is the label of every
+// error, as given.
+func LoadFile(path string) (model.Params, []byte, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return model.Params{}, nil, fmt.Errorf("fanlib: %w", err)
+	}
+	if !fi.Mode().IsRegular() {
+		return model.Params{}, nil, fmt.Errorf("fanlib: %s is not a regular file", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return model.Params{}, nil, fmt.Errorf("fanlib: %w", err)
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxFileBytes+1))
+	if err != nil {
+		return model.Params{}, nil, fmt.Errorf("fanlib: read %s: %w", path, err)
+	}
+	p, err := Parse(path, data)
+	return p, data, err
+}
+
+// Parse validates the bytes of one fan file; file is the name used in errors. It applies the size cap,
+// probes the schema and dispatches to the schema 1 or 2 decoder.
+func Parse(file string, data []byte) (model.Params, error) {
 	if len(data) > maxFileBytes {
 		return model.Params{}, &Error{File: file, Msg: "file is larger than 64 KiB"}
 	}
