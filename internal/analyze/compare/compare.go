@@ -134,6 +134,15 @@ type Verdict struct {
 	Window          WindowInfo    `json:"window"`
 }
 
+// ErrNoTach is returned by Verify for a fan file without a [tach] table: there is nothing to count pulses
+// with. The fan file is at fault, and the user can fix it.
+var ErrNoTach = errors.New("verify needs a fan with a [tach] table")
+
+// ErrNothingToScore is returned by Verify for a recording in which no segment can be scored (for example a
+// plan of one short rest segment). The recording is at fault, not the fan: it is machine-written, so the
+// user cannot fix it by editing a file.
+var ErrNothingToScore = errors.New("the recording has no segment verify can score")
+
 // Score is limit = max(floor, k*rep) and pass = value <= limit.
 func Score(value, floor, k, rep float64) (limit float64, pass bool) {
 	limit = math.Max(floor, k*rep)
@@ -144,7 +153,7 @@ func Score(value, floor, k, rep float64) (limit float64, pass bool) {
 // noise seed, and the tolerance carries the measured noise through the repeatability.
 func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol Tolerance) (Verdict, error) {
 	if fan.Tach.PPR == 0 {
-		return Verdict{}, errors.New("verify needs a fan with a [tach] table")
+		return Verdict{}, ErrNoTach
 	}
 	ppr := fan.Tach.PPR
 	clone := fan.Clone()
@@ -161,7 +170,7 @@ func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol To
 	sc := &scorer{tol: tol, rep: rep, m: measured, r: replayed, ppr: ppr, fan: fan, spans: spans, cmds: rec.Cmds}
 	sc.run()
 	if len(sc.metrics) == 0 {
-		return Verdict{}, errors.New("the recording has no segment verify can score")
+		return Verdict{}, ErrNothingToScore
 	}
 
 	if sc.skipped == nil {

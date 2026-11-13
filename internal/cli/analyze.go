@@ -93,7 +93,9 @@ type VerifyCmd struct {
 }
 
 // Run implements `sil fan-analyze verify`. A failing verdict is still the result: it is printed on stdout
-// with code tolerance_exceeded and the exit is 1 (see resultError).
+// with code tolerance_exceeded and the exit is 1 (see resultError). A recording with no segment verify can
+// score is recording_invalid (exit 2, detail file = the recording): the recording is at fault. A fan
+// without a [tach] table is invalid_argument (exit 1, detail fan). Any other Verify error is internal.
 func (c *VerifyCmd) Run(env *runEnv) error {
 	params, fanBytes, err := fanlib.LoadFile(c.Fan)
 	if err != nil {
@@ -111,8 +113,14 @@ func (c *VerifyCmd) Run(env *runEnv) error {
 	}
 	fanSum := sha256.Sum256(fanBytes)
 	verdict, err := compare.Verify(rec, params, hex.EncodeToString(fanSum[:]), tol)
-	if err != nil {
+	switch {
+	case err == nil:
+	case errors.Is(err, compare.ErrNothingToScore):
+		return recordingError(c.Recording, &recording.Error{File: c.Recording, Msg: err.Error()})
+	case errors.Is(err, compare.ErrNoTach):
 		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
+	default:
+		return apperr.Infra("internal", "verify failed: "+err.Error(), nil)
 	}
 	env.result = verdict
 	if !verdict.Holdout {
