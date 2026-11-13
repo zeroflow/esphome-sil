@@ -144,7 +144,7 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 5/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
+**Plans**: 6/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
 
 Plans:
 **Wave 1**
@@ -157,7 +157,7 @@ Plans:
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [x] 06-05-PLAN.md — Full verify metric set (every steady point, threshold-adjacent ones relaxed per D-31, bias, t90, start latency, start/stop duty RMS, windowed RMS), boundary and precision contracts, hold-out flag, `--tolerance` file, D-17 mutants and tolerance calibration
-- [ ] 06-06-PLAN.md — Fit honesty and accuracy: flatness rule to `unobservable`, never-stops path, stop-duty profile, ramp-step tails, D-22/D-23 recovery bands on Arctic and fan2, Noctua unobservable path
+- [x] 06-06-PLAN.md — Fit honesty and accuracy: flatness rule to `unobservable`, never-stops path, stop-duty profile, ramp-step tails, D-22/D-23 recovery bands on Arctic and fan2, Noctua unobservable path
 
 **Wave 4** *(blocked on Wave 3 completion)*
 - [ ] 06-07-PLAN.md — `sil fan-analyze report`: self-contained, reproducible report.html (inlined uPlot, residual strips, parameters, unobservable reasons, base-vs-fitted, verdict), golden file, offline Chrome check
@@ -211,6 +211,6 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
-| 6. fan-analyze Offline Core | v0.2.0 | 5/8 | In Progress|  |
+| 6. fan-analyze Offline Core | v0.2.0 | 6/8 | In Progress|  |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

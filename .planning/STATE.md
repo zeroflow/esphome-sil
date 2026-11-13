@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-05-PLAN.md
-last_updated: "2026-11-13T10:13:34.896Z"
+stopped_at: Completed 06-06-PLAN.md
+last_updated: "2026-11-13T11:19:11.023Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 1ad0204f7566545c381caf1a1a6137bf38dd0c21
+state_head: 0c8d97a973fd907efa0394a06eb4e56653c511f2
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 26
+  completed_plans: 27
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 6 of 8
+Plan: 2 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -125,6 +125,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P03 | 25min | 2 tasks | 4 files |
 | Phase 06 P04 | 150min | 3 tasks | 14 files |
 | Phase 06 P05 | 60min | 2 tasks | 12 files |
+| Phase 06 P06 | 195 min | 2 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -276,6 +277,9 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-04: down-curve points below the stop candidate are dropped per candidate and in the written file; a plan without a 14 s dwell writes noise_rpm 0 as unobservable
 - [Phase 06]: 06-05: DefaultTolerance tuned in one pass on seeds 1..20 (t90 floor_s 2.5, rms floor 32 rpm k 1.5); accepted on seeds 21..40; Arctic tau_up x2 is the weakest mutant (1.07 by rms_windowed)
 - [Phase 06]: 06-05: start_latency is skipped when either series never reaches 3 pulses; duty rms uses every 1 s window inside the ramp spans
+- [Phase 06]: 06-06: a duty threshold is flat unless bracketed on both sides (min of the two deltas < 20); taus and delay use max < 20 — A stop duty the ramp never crosses has delta 0 below and large above, so the max rule alone cannot call it unobservable
+- [Phase 06]: 06-06: fit noise is estimated against the fitted model (window rate minus replayed rate, less q^2/3), not the dwell mean — Settling after a step inflated fan2 by 50 percent
+- [Phase 06]: 06-06: ramp-step tails are built from the fitted thresholds, not rebuilt per stop candidate; the stop profile re-fits tau_down and coast_tau only — Per-candidate tails absorb the coast and make the stop duty unidentifiable; the profile cost was 15x the plan estimate
 
 ### Pending Todos
 
@@ -298,6 +302,7 @@ None yet.
 - [Phase 8] Arctic P12 SKU mismatch: repo cites ACFAN00120A, research fetched ACFAN00170A; record the real SKU at bench setup. PST daisy-chain topology: measure a single fan
 - [Phase 8] Tolerance numbers (`floor`, `k`) are the maintainer's call, frozen after the repeatability pass and before the held-out recording
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
+- 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes; maintainer to decide band or plan change
 
 ### Roadmap Evolution
 
@@ -315,8 +320,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T10:13:34.791Z
-Stopped at: Completed 06-05-PLAN.md
+Last session: 2026-11-13T11:19:10.968Z
+Stopped at: Completed 06-06-PLAN.md
 Resume file: None
 
 ## Needs Human
