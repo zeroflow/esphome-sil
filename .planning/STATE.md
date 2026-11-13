@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-06-PLAN.md
-last_updated: "2026-11-13T11:19:11.023Z"
+stopped_at: Completed 06-07-PLAN.md
+last_updated: "2026-11-13T11:37:38.753Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 0c8d97a973fd907efa0394a06eb4e56653c511f2
+state_head: 81beb9c067e6a8275c348354d4c9ee9169330c48
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 27
+  completed_plans: 28
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -126,6 +126,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P04 | 150min | 3 tasks | 14 files |
 | Phase 06 P05 | 60min | 2 tasks | 12 files |
 | Phase 06 P06 | 195 min | 2 tasks | 8 files |
+| Phase 06 P07 | 15 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -280,6 +281,9 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-06: a duty threshold is flat unless bracketed on both sides (min of the two deltas < 20); taus and delay use max < 20 — A stop duty the ramp never crosses has delta 0 below and large above, so the max rule alone cannot call it unobservable
 - [Phase 06]: 06-06: fit noise is estimated against the fitted model (window rate minus replayed rate, less q^2/3), not the dwell mean — Settling after a step inflated fan2 by 50 percent
 - [Phase 06]: 06-06: ramp-step tails are built from the fitted thresholds, not rebuilt per stop candidate; the stop profile re-fits tau_down and coast_tau only — Per-candidate tails absorb the coast and make the stop duty unidentifiable; the profile cost was 15x the plan estimate
+- [Phase 06]: 06-07: report CLI result field holdout is the verdict's own flag (null without --holdout); report.RenderWithVerdict returns the verdict next to the bytes — verify computed once; same meaning as verify's holdout field
+- [Phase 06]: 06-07: unobservable reasons come from provenance plus fit.Identify at the written values; a stand-in that Identify calls not flat says so with the two deltas — 06-06 deviation 5: Identify at a stand-in can disagree with the fit's own flat call
+- [Phase 06]: 06-07: report plot decimation takes min/max buckets on the measured series and applies the same indexes to every series — keeps one shared x array per plot (D-20)
 
 ### Pending Todos
 
@@ -320,8 +324,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T11:19:10.968Z
-Stopped at: Completed 06-06-PLAN.md
+Last session: 2026-11-13T11:37:38.694Z
+Stopped at: Completed 06-07-PLAN.md
 Resume file: None
 
 ## Needs Human
