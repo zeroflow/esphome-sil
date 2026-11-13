@@ -4,17 +4,17 @@ milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
-status: executing
-stopped_at: Completed 06-07-PLAN.md
-last_updated: "2026-11-13T11:37:38.753Z"
+status: verifying
+stopped_at: Completed 06-08-PLAN.md
+last_updated: "2026-11-13T12:05:43.269Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 81beb9c067e6a8275c348354d4c9ee9169330c48
+state_head: e42d2d234a3a08074020d50d389dc7ec64bd7549
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 28
+  completed_plans: 29
   percent: 40
 ---
 
@@ -31,7 +31,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
 Plan: 8 of 8
-Status: Ready to execute
+Status: Phase complete — ready for verification
 Last activity: 2026-11-13 — Phase 06 execution started
 
 Progress: [████░░░░░░] 40%
@@ -127,6 +127,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P05 | 60min | 2 tasks | 12 files |
 | Phase 06 P06 | 195 min | 2 tasks | 8 files |
 | Phase 06 P07 | 15 min | 3 tasks | 12 files |
+| Phase 06 P08 | 90 min | 2 tasks | 10 files |
 
 ## Accumulated Context
 
@@ -284,6 +285,8 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-07: report CLI result field holdout is the verdict's own flag (null without --holdout); report.RenderWithVerdict returns the verdict next to the bytes — verify computed once; same meaning as verify's holdout field
 - [Phase 06]: 06-07: unobservable reasons come from provenance plus fit.Identify at the written values; a stand-in that Identify calls not flat says so with the two deltas — 06-06 deviation 5: Identify at a stand-in can disagree with the fit's own flat call
 - [Phase 06]: 06-07: report plot decimation takes min/max buckets on the measured series and applies the same indexes to every series — keeps one shared x array per plot (D-20)
+- [Phase 06]: 06-08: DefaultTolerance tuned in one pass on seeds 1..20 (steady floor_rpm 30 to 60, near_floor_rpm 60 to 70, steady_bias floor_rel 0.02 to 0.03), still provisional — A fitted fan is judged by the difference of two noisy readings; fitted fan2 failed 7 of 20 tuning seeds on low steady points; acceptance seeds 21..40 green after tuning
+- [Phase 06]: 06-08: seed 26 low-end curve flake left open: 2 of 440 fan2 curve points miss the strict band at 20 seeds, 0 of 520 Arctic; band or plan change is a maintainer design choice — Data in 06-08-SUMMARY.md and deferred-items.md
 
 ### Pending Todos
 
@@ -307,6 +310,7 @@ None yet.
 - [Phase 8] Tolerance numbers (`floor`, `k`) are the maintainer's call, frozen after the repeatability pass and before the held-out recording
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
 - 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes. Maintainer decision 2026-11-13: accept as known 8-seed flake, continue; revisit in 06-08 seed calibration
+- 06-08 open: TestRecoveryBands at SIL_ANALYZE_SEEDS=20 fails 3 of 40 fits (fan2 s26, fan2 s34 band misses 32-34 rpm vs 30; arctic s33 stop.duty falsely unobservable); Arctic tau_up x2 mutant caught at only 1.01-1.07x on rms_windowed
 
 ### Roadmap Evolution
 
@@ -324,8 +328,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T11:37:38.694Z
-Stopped at: Completed 06-07-PLAN.md
+Last session: 2026-11-13T12:05:43.210Z
+Stopped at: Completed 06-08-PLAN.md
 Resume file: None
 
 ## Needs Human

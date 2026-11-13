@@ -144,7 +144,7 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 7/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
+**Plans**: 8/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
 
 Plans:
 **Wave 1**
@@ -163,7 +163,7 @@ Plans:
 - [x] 06-07-PLAN.md — `sil fan-analyze report`: self-contained, reproducible report.html (inlined uPlot, residual strips, parameters, unobservable reasons, base-vs-fitted, verdict), golden file, offline Chrome check
 
 **Wave 5** *(blocked on Wave 4 completion)*
-- [ ] 06-08-PLAN.md — Chain acceptance through the CLI on Arctic, fan2 and Noctua, fitted-fan tolerance calibration, README, built-binary smoke run, all gates
+- [x] 06-08-PLAN.md — Chain acceptance through the CLI on Arctic, fan2 and Noctua, fitted-fan tolerance calibration, README, built-binary smoke run, all gates
 
 **UI hint**: no
 
@@ -211,6 +211,6 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
-| 6. fan-analyze Offline Core | v0.2.0 | 7/8 | In Progress|  |
+| 6. fan-analyze Offline Core | v0.2.0 | 8/8 | In Progress|  |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
