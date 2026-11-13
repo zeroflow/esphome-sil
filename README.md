@@ -444,8 +444,10 @@ port, sample period, seed, the plan), one `cmd` line per plan segment and one `s
 line per sample, each with its device time `t_us` in microseconds, a sequence
 number `seq` and the cumulative tach pulse count `n`. A recording is read the same
 way whether a simulator or, from Phase 7, a board wrote it. A file that breaks
-the format is `recording_invalid`; the format version only changes together
-with a reader for the old one.
+the format is `recording_invalid`; a `cmd` line whose
+duty differs from its plan segment's by more than 0.005 is `recording_invalid`
+too (the file would be judged against a plan it did not run). The format version
+only changes together with a reader for the old one.
 
 **fit** reads a default-plan recording and writes a schema 2 fan file: the two
 curves (with the low ends filled from the ramps), the start and stop duty, the
@@ -460,6 +462,11 @@ on stderr. Without `--base` the file has no `[datasheet]` and assumes `ppr` 2.
 `fit` refuses to write into `fans/` or the active `SIL_FAN_DIR`
 (`library_write_refused`, unless `--force-library`): a fitted file enters the
 library only by a reviewed change after its report, never by the tool.
+`simulate`, `fit` and `report` also refuse an `--out` that is one of their own
+inputs (`input_write_refused`, exit 1, even with `--force-library`; the same file
+through a symlink, a hard link or another spelling of the path counts): a
+recording, fan, plan, base or tolerance file is never overwritten, and the
+refusal comes before anything is read or written.
 
 **verify** replays the recording's own duty commands through the plant of the
 fan file (no noise) and compares the replay with the measured tach counts over
@@ -478,7 +485,9 @@ three-pass repeat block, so a noisier recording or fan is judged on its own nois
 | `start_duty_rms`, `stop_duty_rms`, `rms_windowed` | the windowed rms error over the up ramp, over the down ramp and over the whole trace |
 
 A metric that cannot be computed (a never-stops fan has no start duty to detect)
-is listed in `skipped` with its reason, never left out silently. `verify` exits 0
+is listed in `skipped` with its reason, never left out silently. A recording with
+no segment `verify` can score at all (nothing to compare) is `recording_invalid`
+(exit 2), not a passing empty verdict. `verify` exits 0
 when everything passes and 1 with code `tolerance_exceeded` otherwise; either way
 the verdict is on stdout. `holdout` in the verdict is `false` when the fan file
 was fitted from the very recording being judged: such a check is in-sample and
@@ -486,7 +495,8 @@ proves little. The built-in tolerance is provisional (`"provisional": true`),
 calibrated on synthetic fans at 20 seeds, not on real ones; Phase 8 freezes a
 file before the hold-out run on a real fan. `--tolerance FILE` judges against a
 pre-registered tolerance file (TOML, `schema = 1`, every key required; the
-verdict names the file and its sha256).
+verdict names the file and its sha256). A tolerance file must set
+`start_latency.k = 0`: that metric's limit is its floor alone.
 
 **report** writes one `report.html`: the inputs with their sha256, the measured
 trace against the model for sweep up, sweep down, steps and start/stop with a
@@ -502,7 +512,7 @@ Exit codes:
 | Exit | Meaning | Codes |
 |------|---------|-------|
 | 0 | done, the verdict (if any) passed | |
-| 1 | the verdict failed, or the input is something you can fix | `tolerance_exceeded`, `invalid_argument`, `fan_toml_invalid`, `plan_invalid`, `tolerance_invalid`, `library_write_refused` |
+| 1 | the verdict failed, or the input is something you can fix | `tolerance_exceeded`, `invalid_argument`, `fan_toml_invalid`, `plan_invalid`, `tolerance_invalid`, `library_write_refused`, `input_write_refused` |
 | 2 | a file could not be read or written | `recording_invalid`, `recording_unreadable`, `output_write_failed` |
 
 ## Home Assistant
