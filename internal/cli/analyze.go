@@ -34,7 +34,7 @@ type SimulateCmd struct {
 	Seed     *uint64 `required:"" name:"seed" help:"Noise seed of the simulated tach, 0 to 9007199254740991; the same fan, seed and plan write the same bytes."`
 	Plan     string  `name:"plan" default:"default" help:"Measurement plan: default, holdout, or the path of a plan .toml file."`
 	SampleMS int     `name:"sample-ms" default:"100" help:"Sample period in ms of device time: a multiple of 10 from 10 to 10000."`
-	Out      string  `required:"" name:"out" help:"Recording file to write."`
+	Out      string  `required:"" name:"out" help:"Recording file to write. It is refused (input_write_refused) when it is the fan file or the --plan file."`
 }
 
 // maxSimSeed is the largest seed a JSON number carries exactly (2^53-1), as for `sil up --seed`.
@@ -47,6 +47,13 @@ const simPort = 1
 func (c *SimulateCmd) Run(env *runEnv) error {
 	if *c.Seed > maxSimSeed {
 		return apperr.Failed("invalid_argument", "--seed must be an integer from 0 to 9007199254740991", map[string]any{"seed": *c.Seed})
+	}
+	inputs := []outInput{{"fan", c.Fan}}
+	if c.Plan != "" && c.Plan != "default" && c.Plan != "holdout" { // a built-in name is not a file
+		inputs = append(inputs, outInput{"plan", c.Plan})
+	}
+	if err := checkOutNotInput(c.Out, inputs...); err != nil {
+		return err
 	}
 	params, _, err := fanlib.LoadFile(c.Fan)
 	if err != nil {

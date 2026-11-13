@@ -22,7 +22,7 @@ type ReportCmd struct {
 	Holdout   string `name:"holdout" help:"Hold-out recording the verdict is made on; without it the report says \"no verdict\"."`
 	Base      string `name:"base" help:"Fan file the fit started from; adds the base-versus-fitted table."`
 	Tolerance string `name:"tolerance" help:"A pre-registered tolerance file (TOML, schema 1); default the provisional built-in tolerance."`
-	Out       string `required:"" name:"out" help:"report.html to write."`
+	Out       string `required:"" name:"out" help:"report.html to write. It is refused (input_write_refused) when it is the fan, --fit, --holdout, --base or --tolerance file."`
 }
 
 // Run implements `sil fan-analyze report`: one self-contained HTML file, written atomically after every
@@ -31,6 +31,10 @@ type ReportCmd struct {
 // segment verify can score is recording_invalid (exit 2, detail file = the hold-out); any other render error
 // is invalid_argument naming the fan.
 func (c *ReportCmd) Run(env *runEnv) error {
+	if err := checkOutNotInput(c.Out, outInput{"fan", c.Fan}, outInput{"fit", c.Fit}, outInput{"holdout", c.Holdout},
+		outInput{"base", c.Base}, outInput{"tolerance", c.Tolerance}); err != nil {
+		return err
+	}
 	params, fanBytes, err := fanlib.LoadFile(c.Fan)
 	if err != nil {
 		return fanFileError(c.Fan, err)
