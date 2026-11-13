@@ -1,6 +1,10 @@
 // Package estimate is the one rate estimator of the analysis chain: fit, verify and report turn
 // cumulative pulse counts into rpm only through Rate, on measured and on replayed counts alike, so a
 // difference between the two is never a difference between two estimators.
+//
+// Tail is the only dwell-tail rule: the window a steady value is read over at the end of a dwell. Fit's
+// sweep and ramp-step points, verify's steady and stop-duty tails and the report's sweep points all take
+// their window from it, so no caller reads counts from the span before its own.
 package estimate
 
 import (
@@ -80,6 +84,21 @@ func Rate(c Counts, t0, t1 int64, ppr int) (float64, bool) {
 
 // Window is a span of device time in microseconds.
 type Window struct{ From, To int64 }
+
+// Settle is how much of the start of a dwell is never read as steady: the transition after a command.
+const Settle = time.Second
+
+// Tail is the window a steady value is read over at the end of the dwell [from, to] (microseconds): its
+// last nominal, but never more than the dwell minus Settle, so the window lies inside the dwell and a short
+// dwell never reads counts from the span before it. L = min(nominal, (to-from) - Settle), the window is
+// [to-L, to], and there is none (false) when L <= 0, that is for a dwell of Settle or less.
+func Tail(from, to int64, nominal time.Duration) (Window, bool) {
+	l := min(nominal.Microseconds(), (to-from)-Settle.Microseconds())
+	if l <= 0 {
+		return Window{}, false
+	}
+	return Window{From: to - l, To: to}, true
+}
 
 // Grid returns the windows [from+i*stride, from+i*stride+length] that end at or before to. The first
 // window starts at from (offset 0).
