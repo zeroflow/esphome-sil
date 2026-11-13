@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-09-PLAN.md
-last_updated: "2026-11-13T21:37:08.817Z"
+stopped_at: Completed 06-10-PLAN.md
+last_updated: "2026-11-13T22:02:51.534Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: f09a2c7b8207b9838ac3cd8c5da1a0f3d61549a8
+state_head: 64741000ad7007b948d3b702fcf0ae0fe4612e91
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 33
-  completed_plans: 30
+  completed_plans: 31
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 2 of 12
+Plan: 3 of 12
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -129,6 +129,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P07 | 15 min | 3 tasks | 12 files |
 | Phase 06 P08 | 90 min | 2 tasks | 10 files |
 | Phase 06 P09 | 4 min | 3 tasks | 3 files |
+| Phase 06 P10 | 2 sessions | 2 tasks | 2 files |
 
 ## Accumulated Context
 
@@ -289,6 +290,7 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-08: DefaultTolerance tuned in one pass on seeds 1..20 (steady floor_rpm 30 to 60, near_floor_rpm 60 to 70, steady_bias floor_rel 0.02 to 0.03), still provisional — A fitted fan is judged by the difference of two noisy readings; fitted fan2 failed 7 of 20 tuning seeds on low steady points; acceptance seeds 21..40 green after tuning
 - [Phase 06]: 06-08: seed 26 low-end curve flake left open: 2 of 440 fan2 curve points miss the strict band at 20 seeds, 0 of 520 Arctic; band or plan change is a maintainer design choice — Data in 06-08-SUMMARY.md and deferred-items.md
 - [Phase 06]: 06-09: cmdDutyTol = 0.005 (+1e-9) bounds a cmd line's duty against its plan segment; range check stays first — Half the 0.01 ramp step of the built-in plans; wider than 10-bit PWM quantisation; loosening later accepts every file accepted now
+- [Phase 06]: 06-10: Arctic seed 28 stop.duty accepted as honestly unobservable (whole-recording gap -4.17 noise variances < FlatDelta 20); TestRecoveryThresholds allows stop measured-in-band OR unobservable-with-reason; FlatDelta and profileWindow untouched; 06-12 must record it in deferred-items.md
 
 ### Pending Todos
 
@@ -330,8 +332,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T21:37:08.753Z
-Stopped at: Completed 06-09-PLAN.md
+Last session: 2026-11-13T22:02:51.461Z
+Stopped at: Completed 06-10-PLAN.md
 Resume file: None
 
 ## Needs Human
