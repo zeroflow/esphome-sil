@@ -1,0 +1,194 @@
+package fit
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"slices"
+	"strconv"
+	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/model"
+)
+
+// seeds are the noise seeds of the recovery tests: 21 and up (D-30), N of them, N = SIL_ANALYZE_SEEDS or 2.
+// The default run is two seeds per fan (D-22's "several seeds"): a fit costs about 20 s of CPU under -race and
+// three seeds per fan did not fit the 90 s budget of the plan (106 s measured). SIL_ANALYZE_SEEDS=8 widens it.
+func seeds() []uint64 {
+	n := 2
+	if v, err := strconv.Atoi(os.Getenv("SIL_ANALYZE_SEEDS")); err == nil && v >= 1 {
+		n = v
+	}
+	out := make([]uint64, n)
+	for i := range out {
+		out[i] = 21 + uint64(i)
+	}
+	return out
+}
+
+// ramp is one ramp step of the default plan and eps the tolerance of the float comparisons.
+const (
+	ramp = 0.01
+	eps  = 1e-9
+)
+
+// curveBand is the band a fitted curve point must lie in around the true curve (D-22, D-23, D-29): a point
+// within one ramp step (0.01) of the true start or stop duty gets max(60 rpm, 10 %) of the true rpm, every
+// other point max(30 rpm, 3 %).
+func curveBand(duty, trueRPM float64, truth model.Params) float64 {
+	if math.Abs(duty-truth.StartDuty) <= ramp+eps || math.Abs(duty-truth.MinDuty) <= ramp+eps {
+		return math.Max(60, 0.10*trueRPM)
+	}
+	return math.Max(30, 0.03*trueRPM)
+}
+
+// TestCurveBand pins the edge of D-29: exactly 0.01 from a threshold is the relaxed band, 0.02 the strict one.
+func TestCurveBand(t *testing.T) {
+	fan2 := loadFan(t, fan2File) // start 0.18, stop 0.12
+	for _, c := range []struct {
+		duty, rpm, want float64
+		why             string
+	}{
+		{0.19, 500, 60, "one step above the start (0.19 - 0.18 is 0.010000000000000009)"},
+		{0.17, 500, 60, "one step below the start"},
+		{0.13, 500, 60, "one step above the stop"},
+		{0.11, 500, 60, "one step below the stop"},
+		{0.18, 500, 60, "at the start"},
+		{0.12, 500, 60, "at the stop"},
+		{0.19, 1500, 150, "relaxed band is 10 % when that is more than 60 rpm"},
+		{0.20, 500, 30, "two steps above the start"},
+		{0.10, 500, 30, "two steps below the stop"},
+		{0.50, 500, 30, "elsewhere"},
+		{0.50, 2000, 60, "elsewhere, 3 % of 2000"},
+	} {
+		if got := curveBand(c.duty, c.rpm, fan2); got != c.want {
+			t.Errorf("curveBand(%g, %g) = %g, want %g (%s)", c.duty, c.rpm, got, c.want, c.why)
+		}
+	}
+}
+
+// checkFlatNotMeasured: a value the flatness rule reports flat is never marked measured.
+func checkFlatNotMeasured(t *testing.T, name string, res Result) {
+	t.Helper()
+	for _, id := range res.Identifiability {
+		if id.Flat && slices.Contains(res.Measured, id.Path) {
+			t.Errorf("%s: %s is flat (%s) and marked measured", name, id.Path, id.Reason)
+		}
+	}
+}
+
+// TestRecoveryBands: on the shipped Arctic and on fan2, over several seeds, the fit of a default-plan recording
+// lands inside the bands of D-22 as amended by D-23 and D-29 (a threshold-adjacent curve point has the
+// relaxed band; taus 15 %, start delay 0.2 s, start and stop duty one ramp step, noise 30 %). The stop duty
+// must be measured on both fans on every seed: the default plan observes it (SC3). The fit has the true file as
+// its base. The bands are fixed by the maintainer and never tuned.
+func TestRecoveryBands(t *testing.T) {
+	for _, fanFile := range []struct{ name, path string }{{"arctic", arcticFile}, {"fan2", fan2File}} {
+		for _, seed := range seeds() {
+			t.Run(fmt.Sprintf("%s/seed%d", fanFile.name, seed), func(t *testing.T) {
+				t.Parallel()
+				truth := loadFan(t, fanFile.path)
+				f := cachedFit(t, fanFile.path, measure.DefaultPlan(), seed)
+				p := f.res.Params
+				who := fmt.Sprintf("%s seed %d", fanFile.name, seed)
+				t.Logf("%s: tau %.3f/%.3f/%.3f (true %g/%g/%g) delay %v (%v) start %g (%g) stop %g (%g) noise %g (%g) objective %.0f",
+					who, p.TauUp, p.TauDown, p.CoastTau, truth.TauUp, truth.TauDown, truth.CoastTau, p.StartDelay, truth.StartDelay,
+					p.StartDuty, truth.StartDuty, p.MinDuty, truth.MinDuty, p.Tach.NoiseRPM, truth.Tach.NoiseRPM, f.res.Objective)
+
+				for _, c := range []struct {
+					name      string
+					got, want float64
+				}{{"tau_up", p.TauUp, truth.TauUp}, {"tau_down", p.TauDown, truth.TauDown}, {"coast_tau", p.CoastTau, truth.CoastTau}} {
+					if rel := math.Abs(c.got-c.want) / c.want; rel > 0.15 {
+						t.Errorf("%s: %s %g is %.1f %% from %g (band 15 %%)", who, c.name, c.got, rel*100, c.want)
+					}
+				}
+				if d, want := p.StartDelay.Seconds(), truth.StartDelay.Seconds(); math.Abs(d-want) > 0.2+eps {
+					t.Errorf("%s: start delay %g s, true %g (band 0.2 s)", who, d, want)
+				}
+				if math.Abs(p.StartDuty-truth.StartDuty) > ramp+eps {
+					t.Errorf("%s: start duty %g, true %g (band one ramp step, %g)", who, p.StartDuty, truth.StartDuty, ramp)
+				}
+				if k := provKind(p, "stop.duty"); k != model.KindMeasured {
+					r, _ := unobservableReason(f.res, "stop.duty")
+					t.Errorf("%s: stop.duty provenance %q, want measured: the default plan observes the stop of both fans (SC3); identifiability: %s", who, k, r)
+				}
+				if math.Abs(p.MinDuty-truth.MinDuty) > ramp+eps {
+					t.Errorf("%s: stop duty %g, true %g (band one ramp step, %g)", who, p.MinDuty, truth.MinDuty, ramp)
+				}
+				if !within(p.Tach.NoiseRPM, truth.Tach.NoiseRPM, 0.3*truth.Tach.NoiseRPM) {
+					t.Errorf("%s: noise %g rpm, true %g (band 30 %%)", who, p.Tach.NoiseRPM, truth.Tach.NoiseRPM)
+				}
+				for dir, c := range map[string]struct{ got, want model.Curve }{
+					"up": {p.Curve.Up, truth.Curve.Up}, "down": {p.Curve.Down, truth.Curve.Down},
+				} {
+					for _, pt := range c.got {
+						want := c.want.At(pt.Duty)
+						band := curveBand(pt.Duty, want, truth)
+						if !within(pt.RPM, want, band) {
+							kind := "strict"
+							if band != math.Max(30, 0.03*want) {
+								kind = "relaxed (D-29)"
+							}
+							t.Errorf("%s: curve.%s at duty %g: %g rpm, true %g, off by %.0f rpm, band %.0f rpm (%s)", who, dir, pt.Duty, pt.RPM, want, pt.RPM-want, band, kind)
+						}
+					}
+				}
+				checkFlatNotMeasured(t, who, f.res)
+			})
+		}
+	}
+
+	// A5: the up curve below the lowest running sweep dwell comes from the ramp steps, not from a flat
+	// extrapolation: fan2 starts at 0.18, its lowest up dwell is 0.20, and the ramp step at 0.19 is admitted.
+	t.Run("fan2 ramp tail below the first sweep dwell", func(t *testing.T) {
+		t.Parallel()
+		truth := loadFan(t, fan2File)
+		f := cachedFit(t, fan2File, measure.DefaultPlan(), seeds()[0])
+		up := f.res.Params.Curve.Up
+		i := slices.IndexFunc(up, func(p model.Point) bool { return math.Abs(p.Duty-0.19) < eps })
+		if i < 0 {
+			t.Fatalf("fan2 curve.up has no point at duty 0.19: %v", up)
+		}
+		want := truth.Curve.Up.At(0.19)
+		if got := up.At(0.19); !within(got, want, curveBand(0.19, want, truth)) {
+			t.Errorf("curve.up.At(0.19) = %g, true %g: a flat extrapolation from the first dwell", got, want)
+		}
+	})
+}
+
+// TestRecoveryHoldFan: the never-stops Noctua keeps its start and coast values unobservable on every seed,
+// fits both taus within 15 % and starts both curves at duty 0 with the floor rpm. This is the one place where
+// an unobservable value is the right answer for a stop-side value (SC3).
+func TestRecoveryHoldFan(t *testing.T) {
+	all := seeds()
+	for _, seed := range all[:max(1, len(all)/2)] {
+		t.Run(fmt.Sprintf("noctua/seed%d", seed), func(t *testing.T) {
+			t.Parallel()
+			truth := loadFan(t, noctuaFile)
+			f := cachedFit(t, noctuaFile, measure.DefaultPlan(), seed)
+			p, who := f.res.Params, fmt.Sprintf("noctua seed %d", seed)
+			for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
+				assertUnobservable(t, f.res, path)
+			}
+			for _, c := range []struct {
+				name      string
+				got, want float64
+			}{{"tau_up", p.TauUp, truth.TauUp}, {"tau_down", p.TauDown, truth.TauDown}} {
+				if rel := math.Abs(c.got-c.want) / c.want; rel > 0.15 {
+					t.Errorf("%s: %s %g is %.1f %% from %g (band 15 %%)", who, c.name, c.got, rel*100, c.want)
+				}
+			}
+			for dir, c := range map[string]model.Curve{"up": p.Curve.Up, "down": p.Curve.Down} {
+				if len(c) == 0 || c[0].Duty != 0 || !within(c[0].RPM, 450, 30) {
+					t.Errorf("%s: curve.%s starts %v, want duty 0 within 30 rpm of 450", who, dir, c)
+				}
+			}
+			if p.MinDuty != 0 {
+				t.Errorf("%s: stop duty %g, want 0", who, p.MinDuty)
+			}
+			checkFlatNotMeasured(t, who, f.res)
+		})
+	}
+}
