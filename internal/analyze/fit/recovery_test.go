@@ -158,6 +158,34 @@ func TestRecoveryBands(t *testing.T) {
 	})
 }
 
+// TestStopDutyMeasuredWhenProfileTies is W1 of 06-VERIFICATION.md at its seed (D-30, seed 33). On this Arctic
+// recording the fixed-tau grid scan separates the stop duty 0.05 from 0.06 (objective 811 against 845), but the
+// stage-6 profile, which re-fits tau_down and coast_tau over the stop range only, ties the two exactly (759
+// against 759): that range leaves out the stop test and the steps that pin coast_tau and tau_down. The
+// objective is a sum of squared whole-pulse differences, so an exact tie is reachable. The stop duty is
+// measured when the profile is taken over the whole recording (D-10, SC3), never by loosening FlatDelta.
+func TestStopDutyMeasuredWhenProfileTies(t *testing.T) {
+	t.Parallel()
+	const seed = 33
+	truth := loadFan(t, arcticFile)
+	f := cachedFit(t, arcticFile, measure.DefaultPlan(), seed)
+	p := f.res.Params
+	if k := provKind(p, "stop.duty"); k != model.KindMeasured {
+		r, _ := unobservableReason(f.res, "stop.duty")
+		t.Errorf("arctic seed %d: stop.duty provenance %q, want measured: the default plan observes the stop (SC3); reason: %s", seed, k, r)
+	}
+	if math.Abs(p.MinDuty-truth.MinDuty) > ramp+eps {
+		t.Errorf("arctic seed %d: stop duty %g, true %g (band one ramp step, %g)", seed, p.MinDuty, truth.MinDuty, ramp)
+	}
+	if id, ok := byPath(f.res.Identifiability)["stop.duty"]; !ok || id.Flat {
+		t.Errorf("arctic seed %d: stop.duty identifiability %+v, want present and not flat", seed, id)
+	}
+	if r, ok := unobservableReason(f.res, "stop.duty"); ok {
+		t.Errorf("arctic seed %d: stop.duty is in Unobservable: %s", seed, r)
+	}
+	checkFlatNotMeasured(t, fmt.Sprintf("arctic seed %d", seed), f.res)
+}
+
 // TestRecoveryHoldFan: the never-stops Noctua keeps its start and coast values unobservable on every seed,
 // fits both taus within 15 % and starts both curves at duty 0 with the floor rpm. This is the one place where
 // an unobservable value is the right answer for a stop-side value (SC3).
