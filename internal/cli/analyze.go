@@ -126,3 +126,6 @@ func writeFileAtomic(path string, data []byte) error {
 	}
 	return nil
 }
+
+// planError maps a plan problem to plan_invalid. (stub)
+func planError(err error) error { return nil }

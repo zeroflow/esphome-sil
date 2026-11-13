@@ -3,10 +3,15 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/apperr"
 )
 
 const (
@@ -160,6 +165,37 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		}
 	})
 
+	t.Run("an unknown plan is plan_invalid and writes nothing", func(t *testing.T) {
+		out := filepath.Join(dir, "x.ndjson")
+		r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--plan", "nope", "--out", out)
+		if r.exit != 1 || r.errCode(t) != "plan_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("a file was written")
+		}
+	})
+
+	t.Run("the flag defaults are the tracer's values", func(t *testing.T) {
+		d := filepath.Join(dir, "d.ndjson")
+		if r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--plan", "default", "--sample-ms", "100", "--out", d); r.exit != 0 {
+			t.Fatalf("exit %d: %s", r.exit, r.stdout)
+		}
+		if !bytes.Equal(readFile(t, a), readFile(t, d)) {
+			t.Error("explicit --plan default --sample-ms 100 wrote other bytes than the defaults")
+		}
+	})
+
+	t.Run("an --out that is a directory is output_write_failed", func(t *testing.T) {
+		r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--out", dir)
+		if r.exit != 2 || r.errCode(t) != "output_write_failed" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if r.detail(t)["out"] != dir {
+			t.Errorf("detail = %v, want out %q", r.detail(t), dir)
+		}
+	})
+
 	t.Run("fan-analyze --help prints to stderr only", func(t *testing.T) {
 		var so, se bytes.Buffer
 		if exit := Execute([]string{"fan-analyze", "--help"}, &so, &se); exit != 0 {
@@ -171,5 +207,34 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		if !strings.Contains(se.String(), "simulate") {
 			t.Errorf("stderr %q does not list simulate", se.String())
 		}
+	})
+}
+
+// TestPlanErrorDetail pins the PlanError to plan_invalid mapping: each field that is set reaches the
+// error detail, none that is unset does, and a wrapped PlanError is still found.
+func TestPlanErrorDetail(t *testing.T) {
+	detail := func(t *testing.T, err error) map[string]any {
+		t.Helper()
+		var ae *apperr.Error
+		if !errors.As(planError(err), &ae) || ae.Code != "plan_invalid" || ae.Exit != apperr.ExitFailed {
+			t.Fatalf("planError(%v) = %v, want plan_invalid exit 1", err, planError(err))
+		}
+		return ae.Detail
+	}
+	t.Run("file line segment without flag", func(t *testing.T) {
+		d := detail(t, &measure.PlanError{File: "p.toml", Line: 3, Segment: 2, Msg: "m"})
+		want := map[string]any{"file": "p.toml", "line": 3, "segment": 2}
+		if fmt.Sprint(d) != fmt.Sprint(want) {
+			t.Errorf("detail = %v, want %v", d, want)
+		}
+	})
+	t.Run("flag only", func(t *testing.T) {
+		d := detail(t, &measure.PlanError{Flag: "sample-ms", Msg: "m"})
+		if fmt.Sprint(d) != fmt.Sprint(map[string]any{"flag": "sample-ms"}) {
+			t.Errorf("detail = %v, want only flag", d)
+		}
+	})
+	t.Run("wrapped", func(t *testing.T) {
+		detail(t, fmt.Errorf("segment 4: %w", &measure.PlanError{Msg: "m"}))
 	})
 }
