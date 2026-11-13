@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 )
 
 // toleranceText renders a complete tolerance file of the built-in values.
@@ -122,6 +124,14 @@ func TestLoadTolerance(t *testing.T) {
 	bad("missing schema", strings.Replace(text, "schema = 1\n", "", 1), "missing required key schema")
 	bad("missing provisional", strings.Replace(text, "provisional = false\n", "", 1), "missing required key provisional")
 	bad("missing table", text[:strings.Index(text, "[rms]")], "rms.floor_rpm")
+	// start_latency has no repeatability, so its limit is floor_s alone: any k but 0 is refused (WR-03)
+	for _, k := range []string{"0.001", "3", "100", "101", "-1"} {
+		bad("start_latency.k = "+k, strings.Replace(text, "[start_latency]\nfloor_s = 0.5\nk = 0\n", "[start_latency]\nfloor_s = 0.5\nk = "+k+"\n", 1), "start_latency.k")
+	}
+	for _, k := range []string{"0.001", "100"} {
+		bad("start_latency.k = "+k+" says floor_s", strings.Replace(text, "[start_latency]\nfloor_s = 0.5\nk = 0\n", "[start_latency]\nfloor_s = 0.5\nk = "+k+"\n", 1), "floor_s")
+	}
+	bad("missing start_latency.k", dropKey(t, text, "start_latency", "k"), "missing required key start_latency.k")
 	bad("schema 2", strings.Replace(text, "schema = 1", "schema = 2", 1), "schema 2")
 	bad("nan", strings.Replace(text, "floor_rpm = 60\n", "floor_rpm = nan\n", 1), "steady.floor_rpm")
 	bad("negative floor", strings.Replace(text, "floor_rpm = 60\n", "floor_rpm = -1\n", 1), "steady.floor_rpm")
@@ -157,4 +167,38 @@ func dropKey(t *testing.T, text, table, key string) string {
 	}
 	t.Fatalf("no key %s.%s in the file", table, key)
 	return ""
+}
+
+// TestStartLatencyFloorOnly: start_latency is judged against floor_s alone. The repeat block holds no start
+// from rest, so there is no repeatability of the latency to pool; quoting the t90 class there states a limit
+// as k x the noise of another quantity (WR-03).
+func TestStartLatencyFloorOnly(t *testing.T) {
+	arctic := loadFan(t, arcticFile)
+	rec := simulate(t, arctic, measure.HoldoutPlan(), testSeed)
+
+	check := func(label string, tol Tolerance) {
+		t.Helper()
+		v, err := Verify(rec, arctic, "fan-sha", tol)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v.Repeatability.T90 <= 0 {
+			t.Fatalf("%s: t90 repeatability = %g, want above 0 (else the test cannot tell the two quantities apart)", label, v.Repeatability.T90)
+		}
+		m, ok := find(v, "start_latency")
+		if !ok {
+			t.Fatalf("%s: no start_latency metric", label)
+		}
+		if m.Repeatability != 0 || m.K != 0 {
+			t.Errorf("%s: repeatability %g k %g, want 0 and 0", label, m.Repeatability, m.K)
+		}
+		if m.Limit != DefaultTolerance.StartLatency.FloorS {
+			t.Errorf("%s: limit %g, want floor_s %g exactly", label, m.Limit, DefaultTolerance.StartLatency.FloorS)
+		}
+	}
+	check("default tolerance", DefaultTolerance)
+
+	k3 := DefaultTolerance
+	k3.StartLatency.K = 3
+	check("in-code k = 3", k3)
 }
