@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
@@ -156,6 +157,57 @@ func TestRecoveryBands(t *testing.T) {
 			t.Errorf("curve.up.At(0.19) = %g, true %g: a flat extrapolation from the first dwell", got, want)
 		}
 	})
+}
+
+// TestRecoveryThresholds: on the shipped Arctic and on fan2, over every seed of seeds(), the default plan's
+// start duty is written measured and lies within one ramp step of the true value, and the stop duty is either
+// measured and within one ramp step, or unobservable with a reason; it is never written measured while the
+// recording cannot separate it from its neighbour (D-10, D-22, D-30, SC3). The stop duty may be unobservable
+// because the honest whole-recording profile test (FlatDelta, 20 noise variances) is stricter than the old
+// stage-6 evidence: Arctic seed 28 is the maintainer-accepted case (06-10 SUMMARY), where the chosen 0.06 (true
+// 0.05) ties with the re-fitted 0.05 neighbour on the whole recording. TestRecoveryBands asserts the stricter
+// "measured" bar, but at SIL_ANALYZE_SEEDS=20 the maintainer-accepted curve-point misses of fan2 (W2) fail it on
+// other seeds; this test gates the thresholds alone so those misses cannot mask a threshold that is falsely
+// measured or out of band, on all 40 fits. It shares cachedFit with TestRecoveryBands, so the default run pays
+// no extra fit.
+func TestRecoveryThresholds(t *testing.T) {
+	for _, fanFile := range []struct{ name, path string }{{"arctic", arcticFile}, {"fan2", fan2File}} {
+		for _, seed := range seeds() {
+			t.Run(fmt.Sprintf("%s/seed%d", fanFile.name, seed), func(t *testing.T) {
+				t.Parallel()
+				truth := loadFan(t, fanFile.path)
+				f := cachedFit(t, fanFile.path, measure.DefaultPlan(), seed)
+				p := f.res.Params
+				who := fmt.Sprintf("%s seed %d", fanFile.name, seed)
+				t.Logf("%s: whole-recording stop gap %.1f noise variances", who, f.res.stopGap)
+				for _, c := range []struct {
+					path      string
+					got, want float64
+					mayBeFlat bool
+				}{{"start.duty", p.StartDuty, truth.StartDuty, false}, {"stop.duty", p.MinDuty, truth.MinDuty, true}} {
+					k := provKind(p, c.path)
+					reason, listed := unobservableReason(f.res, c.path)
+					switch {
+					case k == model.KindMeasured:
+						if listed {
+							t.Errorf("%s: %s is measured and also listed unobservable (%s)", who, c.path, reason)
+						}
+						if math.Abs(c.got-c.want) > ramp+eps {
+							t.Errorf("%s: measured %s %g, true %g (band one ramp step, %g)", who, c.path, c.got, c.want, ramp)
+						}
+					case c.mayBeFlat && k == model.KindUnobservable:
+						if !listed || strings.TrimSpace(reason) == "" {
+							t.Errorf("%s: %s is unobservable without a reason (%q, listed %v)", who, c.path, reason, listed)
+						}
+						t.Logf("%s: %s unobservable (accepted): %s", who, c.path, reason)
+					default:
+						t.Errorf("%s: %s provenance %q, want measured: the default plan observes it (SC3); reason: %s", who, c.path, k, reason)
+					}
+				}
+				checkFlatNotMeasured(t, who, f.res)
+			})
+		}
+	}
 }
 
 // TestStopDutyMeasuredWhenProfileTies is W1 of 06-VERIFICATION.md at its seed (D-30, seed 33). On this Arctic

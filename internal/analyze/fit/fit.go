@@ -67,6 +67,11 @@ type Result struct {
 	Identifiability []Ident
 	Objective       float64
 	Evaluations     int
+
+	// stopGap is the whole-recording gap of the stop duty in noise variances (the neighbour's objective less
+	// the chosen duty's, over the noise variance): NaN when the stop duty was not judged by the
+	// whole-recording profile. Tests read it; it is never part of the fit's JSON.
+	stopGap float64
 }
 
 // Priors are the generic starting values of the fit and the stand-ins for what a recording cannot tell.
@@ -327,6 +332,7 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 	fixed := maps.Clone(unobs)
 	var res Result
 	var ids []Ident
+	stopGap := math.NaN()
 	prev := ""
 	for round := 0; round < len(model.ValuePaths); round++ {
 		res = assemble(rec, o, w.standIn(o, unobs), ppr, pprFromBase, noise, noiseOK, unobs)
@@ -338,6 +344,9 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 				ids[i] = scanFlat(id, startScan, sigma2, false)
 			case id.Path == "stop.duty" && !hold:
 				ids[i] = scanFlat(id, stopScan, sigma2, stopWhole)
+				if stopWhole {
+					stopGap = (stopScan.SecondV - stopScan.BestV) / sigma2
+				}
 			}
 		}
 		next := maps.Clone(fixed)
@@ -367,6 +376,7 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 		}
 	}
 	res.Identifiability = ids
+	res.stopGap = stopGap
 	res.Objective, res.Evaluations = bestF, int(pr.evals.Load())
 	return res, nil
 }
