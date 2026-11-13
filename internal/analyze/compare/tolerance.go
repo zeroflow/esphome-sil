@@ -92,7 +92,8 @@ type toleranceKey struct {
 // the tables [steady], [steady_bias], [t90], [start_latency], [duty], [duty_rms] and [rms], every key
 // required. Unknown keys, wrong types, a missing key, a non-finite or out-of-range value and a file of more
 // than 64 KiB are refused with a *ToleranceError. The result's Source is path and its SHA256 the hex sha256
-// of the file bytes, so a verdict names exactly the file it was judged against.
+// of the file bytes, so a verdict names exactly the file it was judged against. start_latency.k is required
+// but must be 0: start_latency has no repeatability, its limit is floor_s alone (WR-03).
 func LoadTolerance(path string) (Tolerance, error) {
 	fail := func(line, col int, format string, args ...any) (Tolerance, error) {
 		return Tolerance{}, &ToleranceError{File: path, Line: line, Col: col, Msg: fmt.Sprintf(format, args...)}
@@ -208,6 +209,8 @@ func LoadTolerance(path string) (Tolerance, error) {
 			return fail(0, 0, "missing required key %s", k.name)
 		case math.IsNaN(*k.val) || math.IsInf(*k.val, 0):
 			return fail(0, 0, "%s must be a finite number", k.name)
+		case k.name == "start_latency.k" && *k.val != 0:
+			return fail(0, 0, "start_latency.k = %g is not allowed: start_latency has no repeatability (the repeat block holds no start from rest), so its limit is floor_s alone; set start_latency.k = 0", *k.val)
 		case *k.val < k.min || *k.val > k.max:
 			return fail(0, 0, "%s = %g is outside 0 to %g", k.name, *k.val, k.max)
 		}

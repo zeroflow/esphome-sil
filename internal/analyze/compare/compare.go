@@ -41,7 +41,11 @@ type BiasTol struct{ FloorRel, K float64 }
 // K x repeatability). A step smaller than MinStepRPM in the replay is not scored.
 type T90Tol struct{ FloorS, FloorRel, K, MinStepRPM float64 }
 
-// LatencyTol is the tolerance of start_latency: max(FloorS, K x repeatability).
+// LatencyTol is the tolerance of start_latency: its limit is FloorS alone. The repeat block of the built-in
+// plans holds no start from rest, so the latency has no measured repeatability to multiply, and the noise of
+// another quantity (the t90 class) must not stand in for it. K is kept so the file schema stays 1, but
+// LoadTolerance refuses a K other than 0 and Verify scores the metric with repeatability 0 whatever K holds.
+// Measuring a latency repeatability needs a repeated start from rest in the plan, a later plan change.
 type LatencyTol struct{ FloorS, K float64 }
 
 // DutyTol is the tolerance of start_duty and stop_duty (D-28): the detected thresholds compared directly.

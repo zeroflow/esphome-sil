@@ -318,8 +318,11 @@ func (s *scorer) latency(sp recording.Span) {
 	case !okr:
 		s.skip(name, "the replay does not reach 3 pulses in the start segment")
 	default:
-		t := s.tol.StartLatency
-		s.add(name, "s", math.Abs(lm-lr), t.FloorS, t.K, s.rep.T90, false)
+		// start_latency has no repeatability of its own: the repeat block holds no start from rest, and the
+		// other starts of a recording run at different duties, so they are not repeats. Its limit is
+		// floor_s alone (k = 0, repeatability 0, as the duty metrics). The t90 class is the noise of another
+		// quantity and must not stand in for it (WR-03).
+		s.add(name, "s", math.Abs(lm-lr), s.tol.StartLatency.FloorS, 0, 0, false)
 	}
 }
 
