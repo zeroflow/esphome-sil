@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
-current_phase: 6
+current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Phase 6 context gathered
-last_updated: "2026-11-13T07:55:27.954Z"
-last_activity: 2026-11-12
-last_activity_desc: Phase 05 complete, transitioned to Phase 6
-state_head: 6c7dcb63db7f4733833885e1231aeb22ecec4048
+stopped_at: Completed 06-01-PLAN.md
+last_updated: "2026-11-13T09:05:11.229Z"
+last_activity: 2026-11-13
+last_activity_desc: Phase 06 execution started
+state_head: 8089b690b27bb0353a86806864dc4e9a8c202066
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 21
+  completed_plans: 22
   percent: 40
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-12)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 6 — fan-analyze Offline Core
+**Current focus:** Phase 06 — fan-analyze Offline Core
 
 ## Current Position
 
-Phase: 6 (fan-analyze Offline Core) — READY TO EXECUTE
-Plan: Not started
+Phase: 06 (fan-analyze Offline Core) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-11-12 — Phase 05 complete, transitioned to Phase 6
+Last activity: 2026-11-13 — Phase 06 execution started
 
 Progress: [████░░░░░░] 40%
 
@@ -120,6 +120,7 @@ Progress: [████░░░░░░] 40%
 | Phase 05 P11 | 55min | 2 tasks | 7 files |
 | Phase 05 P06 | 13 min | 1 tasks | 4 files |
 | Phase 05 P07 | 62 min | 2 tasks | 4 files |
+| Phase 06 P01 | 45 min | 3 tasks | 15 files |
 
 ## Accumulated Context
 
@@ -258,6 +259,8 @@ Recent decisions affecting current work:
 - [Phase 05]: 05-07: restart-gap edge reads the gap sample as the last null rpm point of the page ring and the engine_stopped clear time from sil history; asserts t1 equals that clear and lies before the gap sample
 - [Phase 05]: 05-07: e2e page tests that press the USR caps by mouse use a 1308 px viewport since the fault bank made port panels taller
 - [Phase 05]: UAT 2/2 passed 2026-11-12 (scope fault marks, fault parameter menu); verification passed; SECURITY 30/30 closed; COVERAGE.md declares no external API
+- [Phase 06]: 06-01: D-16 resolved: tolerance_exceeded and plan_invalid exit 1; recording_invalid, recording_unreadable, output_write_failed exit 2
+- [Phase 06]: 06-01: recording layout streams hdr, then each segment's cmd line followed by its s lines; reader also refuses out-of-plan seg and non-monotonic times
 
 ### Pending Todos
 
@@ -297,9 +300,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-12T20:36:04.955Z
-Stopped at: Phase 6 context gathered
-Resume file: .planning/phases/06-fan-analyze-offline-core/06-CONTEXT.md
+Last session: 2026-11-13T09:05:11.173Z
+Stopped at: Completed 06-01-PLAN.md
+Resume file: None
 
 ## Needs Human
 

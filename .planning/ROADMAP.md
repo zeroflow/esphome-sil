@@ -144,11 +144,11 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 8 plans (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
+**Plans**: 1/8 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08)
 
 Plans:
 **Wave 1**
-- [ ] 06-01-PLAN.md — Tracer: `sil fan-analyze simulate` (FakeBoard on its own virtual time, default plan, versioned NDJSON recording) then `sil fan-analyze verify` (replay through model.Plant, shared estimator, rms_windowed with repeat-block repeatability, provisional tolerance, exit 0/1/2 contract); Plant.Pulses and exported cadence constants
+- [x] 06-01-PLAN.md — Tracer: `sil fan-analyze simulate` (FakeBoard on its own virtual time, default plan, versioned NDJSON recording) then `sil fan-analyze verify` (replay through model.Plant, shared estimator, rms_windowed with repeat-block repeatability, provisional tolerance, exit 0/1/2 contract); Plant.Pulses and exported cadence constants
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 06-02-PLAN.md — Strict recording reader (full refusal list, caps in a fixed order, seq gaps), holdout plan and strict plan files, recorded sample period, Board-seam invariant tests, fan2 and pinned Noctua fixtures
@@ -211,6 +211,6 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
-| 6. fan-analyze Offline Core | v0.2.0 | 0/8 | Planned | - |
+| 6. fan-analyze Offline Core | v0.2.0 | 1/8 | In Progress|  |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
