@@ -473,7 +473,7 @@ three-pass repeat block, so a noisier recording or fan is judged on its own nois
 | `steady_up_DUTY`, `steady_down_DUTY` | the 5 s tail rate of every sweep dwell: every sweep point is scored. A point within 0.03 of the fan file's own start duty (sweep up) or stop duty (sweep down) is marked `near_threshold` and has a relaxed limit, because one ramp step of threshold error moves the fan between running and stopped there |
 | `steady_bias_up`, `steady_bias_down` | the mean signed relative error per direction over the points that are not near a threshold |
 | `t90_step_*` | the 90 % rise or fall time of every step of at least 500 rpm |
-| `start_latency` | how far the time from the start command to the first 3 pulses of a start from rest differs between recording and replay |
+| `start_latency` | how far the time from the start command to the first 3 pulses of a start from rest differs between recording and replay; its limit is `floor_s` alone (the repeat block holds no start from rest, so `start_latency.k` must be 0) |
 | `start_duty`, `stop_duty` | the start and stop duty detected on the ramps, the fan file against the recording, compared directly: the limit is two ramp steps (0.02), the fit resolves them to one step and the detection can add one more |
 | `start_duty_rms`, `stop_duty_rms`, `rms_windowed` | the windowed rms error over the up ramp, over the down ramp and over the whole trace |
 
