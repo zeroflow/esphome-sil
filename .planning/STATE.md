@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-04-PLAN.md
-last_updated: "2026-11-13T09:53:38.170Z"
+stopped_at: Completed 06-05-PLAN.md
+last_updated: "2026-11-13T10:13:34.896Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 96421d5d75b55954168d06964619a8b9eb1fcac9
+state_head: 1ad0204f7566545c381caf1a1a6137bf38dd0c21
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 25
+  completed_plans: 26
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 5 of 8
+Plan: 6 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -124,6 +124,7 @@ Progress: [████░░░░░░] 40%
 | Phase 06 P02 | 75min | 3 tasks | 13 files |
 | Phase 06 P03 | 25min | 2 tasks | 4 files |
 | Phase 06 P04 | 150min | 3 tasks | 14 files |
+| Phase 06 P05 | 60min | 2 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -273,6 +274,8 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-04: fit runs three Nelder-Mead starts concurrently and restarts only the best (stage 4); the plan's per-start restart cost 3x the budget on the real plant
 - [Phase 06]: 06-04: the library guard runs before any input is read; fit refuses SIL_FAN_DIR and checkout fans/ (embed.go) unless --force-library
 - [Phase 06]: 06-04: down-curve points below the stop candidate are dropped per candidate and in the written file; a plan without a 14 s dwell writes noise_rpm 0 as unobservable
+- [Phase 06]: 06-05: DefaultTolerance tuned in one pass on seeds 1..20 (t90 floor_s 2.5, rms floor 32 rpm k 1.5); accepted on seeds 21..40; Arctic tau_up x2 is the weakest mutant (1.07 by rms_windowed)
+- [Phase 06]: 06-05: start_latency is skipped when either series never reaches 3 pulses; duty rms uses every 1 s window inside the ramp spans
 
 ### Pending Todos
 
@@ -312,8 +315,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T09:53:38.111Z
-Stopped at: Completed 06-04-PLAN.md
+Last session: 2026-11-13T10:13:34.791Z
+Stopped at: Completed 06-05-PLAN.md
 Resume file: None
 
 ## Needs Human
