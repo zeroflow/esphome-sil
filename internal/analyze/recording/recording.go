@@ -202,7 +202,8 @@ func ReadFile(path string) (*Recording, error) {
 // (see the limits above): the file cap before any line is decoded, the line cap before a line is decoded,
 // then the line rules, then the end-of-input rules. Each line is decoded strictly: an unknown or duplicate
 // key, a missing key, a line that is not one JSON object or an unknown line kind is an *Error naming the
-// line.
+// line; so is a first line without a kind and a cmd line whose duty differs from its plan segment's by more
+// than cmdDutyTol.
 func Read(r io.Reader, file string) (*Recording, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxTotalBytes+1))
 	if err != nil {
@@ -389,7 +390,16 @@ func (p *parser) addHeader(b []byte, pr probe) error {
 	return nil
 }
 
-// addCmd checks and keeps one cmd line.
+// cmdDutyTol is the largest difference between a cmd line's duty and the duty of the plan segment it
+// names. 0.005 is half the 0.01 ramp step of the built-in plans, so a cmd can never stand for the
+// neighbouring ramp step's duty, and it is wider than the 1/1024 quantisation of a 10-bit PWM that a real
+// board may report. The comparison carries a 1e-9 float tolerance, like the dwell check of ValidatePlan.
+const cmdDutyTol = 0.005
+
+// addCmd checks and keeps one cmd line: a cmd line has the next segment number, a duty inside 0..1 and a
+// duty within cmdDutyTol of the duty of the plan segment it names (the role and group of that segment come
+// from the plan, so a cmd that disagrees with it would be scored as the wrong stimulus). The range check
+// runs before the plan comparison, so an out-of-range duty keeps its range message.
 func (p *parser) addCmd(line int, c Cmd) error {
 	r := p.rec
 	segs := len(r.Header.Plan.Segments)
@@ -400,6 +410,10 @@ func (p *parser) addCmd(line int, c Cmd) error {
 		return fmt.Errorf("cmd seg %d is not the next segment %d", c.Seg, len(r.Cmds))
 	case math.IsNaN(c.Duty) || c.Duty < 0 || c.Duty > 1:
 		return fmt.Errorf("cmd duty %g is outside 0..1", c.Duty)
+	}
+	if seg := r.Header.Plan.Segments[c.Seg]; math.Abs(c.Duty-seg.Duty) > cmdDutyTol+1e-9 {
+		return fmt.Errorf("cmd duty %g differs from the plan's %g for segment %d (cmd seg %d) by more than %g",
+			c.Duty, seg.Duty, c.Seg+1, c.Seg, cmdDutyTol)
 	}
 	if err := p.checkTime(c.T); err != nil {
 		return err
