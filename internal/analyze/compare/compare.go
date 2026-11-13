@@ -72,10 +72,10 @@ type Tolerance struct {
 var DefaultTolerance = Tolerance{
 	Source: "builtin", Provisional: true,
 	Steady: SteadyTol{
-		FloorRPM: 30, FloorRel: 0.03, K: 3, ThresholdMargin: 0.03,
-		NearFloorRPM: 60, NearFloorRel: 0.10, NearK: 3,
+		FloorRPM: 60, FloorRel: 0.03, K: 3, ThresholdMargin: 0.03,
+		NearFloorRPM: 70, NearFloorRel: 0.10, NearK: 3,
 	},
-	SteadyBias:   BiasTol{FloorRel: 0.02, K: 0},
+	SteadyBias:   BiasTol{FloorRel: 0.03, K: 0},
 	T90:          T90Tol{FloorS: 2.5, FloorRel: 0.35, K: 3, MinStepRPM: 500},
 	StartLatency: LatencyTol{FloorS: 0.5, K: 0},
 	Duty:         DutyTol{Floor: 0.02, K: 0},

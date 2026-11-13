@@ -13,16 +13,16 @@ const validTolerance = `schema = 1
 provisional = false
 
 [steady]
-floor_rpm = 30
+floor_rpm = 60
 floor_rel = 0.03
 k = 3
 threshold_margin = 0.03
-near_floor_rpm = 60
+near_floor_rpm = 70
 near_floor_rel = 0.10
 near_k = 3
 
 [steady_bias]
-floor_rel = 0.02
+floor_rel = 0.03
 k = 0
 
 [t90]

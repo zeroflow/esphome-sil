@@ -411,8 +411,9 @@ func TestReportStructure(t *testing.T) {
 		}
 	}
 	near := rowOf(rows, "steady_up_0.12")
-	if near == nil || !strings.Contains(near[0], "threshold-adjacent (D-31)") || near[4] != "60.0" {
-		t.Errorf("steady_up_0.12 row = %v, want the D-31 mark and floor 60.0", near)
+	nearFloor := fmt.Sprintf("%.1f", compare.DefaultTolerance.Steady.NearFloorRPM)
+	if near == nil || !strings.Contains(near[0], "threshold-adjacent (D-31)") || near[4] != nearFloor {
+		t.Errorf("steady_up_0.12 row = %v, want the D-31 mark and floor %s", near, nearFloor)
 	}
 	if far := rowOf(rows, "steady_up_0.35"); far == nil || strings.Contains(far[0], "threshold-adjacent") {
 		t.Errorf("steady_up_0.35 row = %v, want no mark", far)

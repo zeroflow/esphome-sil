@@ -414,8 +414,10 @@ func TestHoldoutFlag(t *testing.T) {
 
 func TestThresholdAdjacentPointsScored(t *testing.T) {
 	tol := DefaultTolerance.Steady
-	if tol.NearFloorRPM != 60 || tol.NearFloorRel != 0.10 || tol.NearK != 3 || tol.ThresholdMargin != 0.03 {
-		t.Errorf("near constants before tuning: %+v, want 60, 0.10, 3 and margin 0.03", tol)
+	// The near constants as tuned by 06-08 on the tuning seeds 1..20 (near floor 60 -> 70 rpm); the margin
+	// 0.03 is never tuned.
+	if tol.NearFloorRPM != 70 || tol.NearFloorRel != 0.10 || tol.NearK != 3 || tol.ThresholdMargin != 0.03 {
+		t.Errorf("near constants: %+v, want 70, 0.10, 3 and margin 0.03", tol)
 	}
 	check := func(label string, v Verdict, near map[string]bool) {
 		t.Helper()
@@ -433,9 +435,9 @@ func TestThresholdAdjacentPointsScored(t *testing.T) {
 				t.Errorf("%s: %s near_threshold = %v, want %v", label, name, m.NearThreshold, want)
 			}
 			if want {
-				// the relaxed floor: max(60 rpm, 10 % of the replay rpm), k 3
-				if m.K != 3 || m.Floor < 60 || !m.Pass {
-					t.Errorf("%s: %s = %+v, want the relaxed floor (>= 60), k 3 and a pass", label, name, m)
+				// the relaxed floor: max(70 rpm, 10 % of the replay rpm), k 3
+				if m.K != 3 || m.Floor < 70 || !m.Pass {
+					t.Errorf("%s: %s = %+v, want the relaxed floor (>= 70), k 3 and a pass", label, name, m)
 				}
 			} else if m.K != 3 || m.Floor < 30 {
 				t.Errorf("%s: %s = %+v, want the regular floor (>= 30) and k 3", label, name, m)

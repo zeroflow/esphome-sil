@@ -89,8 +89,8 @@ func TestLoadTolerance(t *testing.T) {
 	if tol, err := LoadTolerance(writeTol(t, toleranceText(true))); err != nil || !tol.Provisional {
 		t.Errorf("provisional = true: %+v, %v", tol, err)
 	}
-	// the rendered file writes whole numbers as integers (floor_rpm = 30): integers are numbers too
-	if !strings.Contains(text, "floor_rpm = 30\n") {
+	// the rendered file writes whole numbers as integers (floor_rpm = 60): integers are numbers too
+	if !strings.Contains(text, "floor_rpm = 60\n") {
 		t.Error("the rendered file has no integer value")
 	}
 
@@ -123,8 +123,8 @@ func TestLoadTolerance(t *testing.T) {
 	bad("missing provisional", strings.Replace(text, "provisional = false\n", "", 1), "missing required key provisional")
 	bad("missing table", text[:strings.Index(text, "[rms]")], "rms.floor_rpm")
 	bad("schema 2", strings.Replace(text, "schema = 1", "schema = 2", 1), "schema 2")
-	bad("nan", strings.Replace(text, "floor_rpm = 30\n", "floor_rpm = nan\n", 1), "steady.floor_rpm")
-	bad("negative floor", strings.Replace(text, "floor_rpm = 30\n", "floor_rpm = -1\n", 1), "steady.floor_rpm")
+	bad("nan", strings.Replace(text, "floor_rpm = 60\n", "floor_rpm = nan\n", 1), "steady.floor_rpm")
+	bad("negative floor", strings.Replace(text, "floor_rpm = 60\n", "floor_rpm = -1\n", 1), "steady.floor_rpm")
 	bad("k above 100", strings.Replace(text, "near_k = 3\n", "near_k = 101\n", 1), "steady.near_k")
 	bad("margin above 0.5", strings.Replace(text, "threshold_margin = 0.03", "threshold_margin = 0.6", 1), "threshold_margin")
 	bad("rel floor above 1", strings.Replace(text, "near_floor_rel = 0.1", "near_floor_rel = 1.5", 1), "near_floor_rel")
