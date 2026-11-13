@@ -13,7 +13,8 @@ import (
 // FakeBoard is a Board backed by a model.Plant on its own virtual time: Hold steps the plant in
 // model.Tick steps and advances a time.Duration, with no goroutine, no clock and no sleep, so a run is
 // deterministic and as fast as the model (D-26). Its samples are the cumulative kept pulse count of the
-// plant and, at whole seconds, the plant's own 1 s reading.
+// plant and, at whole seconds, the plant's own 1 s reading. It samples on the absolute period grid (every
+// multiple of the period of its own time), so any dwell of at least one period holds a sample.
 type FakeBoard struct {
 	plant  *model.Plant
 	port   int
@@ -25,14 +26,18 @@ type FakeBoard struct {
 }
 
 // NewFakeBoard builds a board around a fresh plant of p on port with the noise seed seed, sampling every
-// period. A fan with an ideal tach has no pulse count to record and is refused; so is a period that is
-// not a multiple of model.Tick between 10 ms and 10 s.
+// period. A fan with an ideal tach has no pulse count to record and is refused; so is a period that
+// recording.ValidateSamplePeriod refuses, the rule plan validation uses too (a multiple of model.Tick from
+// 10 ms to 10 s).
 func NewFakeBoard(p model.Params, port int, seed uint64, period time.Duration) (*FakeBoard, error) {
 	if p.Tach.PPR == 0 {
 		return nil, errors.New("an ideal-tach fan has no pulse count to record; give the fan a [tach] table")
 	}
-	if period < 10*time.Millisecond || period > 10*time.Second || period%model.Tick != 0 {
-		return nil, fmt.Errorf("sample period %s must be a multiple of %s from 10ms to 10s", period, model.Tick)
+	if period%time.Millisecond != 0 {
+		return nil, fmt.Errorf("sample period %s is not a whole number of milliseconds", period)
+	}
+	if err := recording.ValidateSamplePeriod(int(period / time.Millisecond)); err != nil {
+		return nil, err
 	}
 	return &FakeBoard{plant: model.NewPlant(p, port, seed), port: port, seed: seed, period: period}, nil
 }

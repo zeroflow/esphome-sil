@@ -98,7 +98,7 @@ duty = 0.0
 dwell_s = 1.5
 `
 
-// Lines of planOK: 3, 8 and 13 are the [[segment]] headers; 14..16 the third segment's keys.
+// Lines of planOK: 3, 8 and 14 are the [[segment]] headers; 15..17 the third segment's keys.
 
 func writePlan(t *testing.T, content string) string {
 	t.Helper()
@@ -133,21 +133,21 @@ func TestPlanFile(t *testing.T) {
 		segment int
 		want    string
 	}{
-		{"unknown key", edit("duty = 1.0\n", "duty = 1.0\nbogus = 1\n"), 10, 1, 0, "bogus"},
+		{"unknown key", edit("duty = 1.0\n", "duty = 1.0\nbogus = 1\n"), 11, 1, 0, "bogus"},
 		{"unknown top-level key", "extra = 1\n" + planOK, 1, 1, 0, "extra"},
-		{"duty above 1", edit("duty = 0.0\ndwell_s = 1.5", "duty = 1.5\ndwell_s = 1.5"), 13, 0, 3, "duty"},
-		{"nan dwell_s", edit("dwell_s = 1.5", "dwell_s = nan"), 13, 0, 3, "dwell_s"},
-		{"inf dwell_s", edit("dwell_s = 1.5", "dwell_s = inf"), 13, 0, 3, "dwell_s"},
-		{"dwell_s 0.015 is not a tick multiple", edit("dwell_s = 1.5", "dwell_s = 0.015"), 13, 0, 3, "multiple of 10 ms"},
-		{"dwell_s 0.09 is shorter than the period", edit("dwell_s = 1.5", "dwell_s = 0.09"), 13, 0, 3, "shorter than the sample period"},
-		{"dwell_s above 600", edit("dwell_s = 1.5", "dwell_s = 600.5"), 13, 0, 3, "600"},
-		{"dwell_s zero", edit("dwell_s = 1.5", "dwell_s = 0.0"), 13, 0, 3, "dwell_s"},
+		{"duty above 1", edit("duty = 0.0\ndwell_s = 1.5", "duty = 1.5\ndwell_s = 1.5"), 14, 0, 3, "duty"},
+		{"nan dwell_s", edit("dwell_s = 1.5", "dwell_s = nan"), 14, 0, 3, "dwell_s"},
+		{"inf dwell_s", edit("dwell_s = 1.5", "dwell_s = inf"), 14, 0, 3, "dwell_s"},
+		{"dwell_s 0.015 is not a tick multiple", edit("dwell_s = 1.5", "dwell_s = 0.015"), 14, 0, 3, "multiple of 10 ms"},
+		{"dwell_s 0.09 is shorter than the period", edit("dwell_s = 1.5", "dwell_s = 0.09"), 14, 0, 3, "shorter than the sample period"},
+		{"dwell_s above 600", edit("dwell_s = 1.5", "dwell_s = 600.5"), 14, 0, 3, "600"},
+		{"dwell_s zero", edit("dwell_s = 1.5", "dwell_s = 0.0"), 14, 0, 3, "dwell_s"},
 		{"unknown role", edit(`role = "top"`, `role = "nap"`), 8, 0, 2, "role"},
 		{"missing role", edit("role = \"top\"\n", ""), 8, 0, 2, `"role"`},
 		{"missing duty", edit("duty = 1.0\n", ""), 8, 0, 2, `"duty"`},
-		{"missing dwell_s", edit("dwell_s = 1.5\n", ""), 13, 0, 3, `"dwell_s"`},
+		{"missing dwell_s", edit("dwell_s = 1.5\n", ""), 14, 0, 3, `"dwell_s"`},
 		{"bad group", edit(`group = "pass1"`, `group = "Pass 1"`), 8, 0, 2, "group"},
-		{"duty is a string", edit("duty = 1.0", `duty = "x"`), 10, 0, 0, "duty"},
+		{"duty is a string", edit("duty = 1.0", `duty = "x"`), 10, 8, 0, "TOML string"},
 		{"missing name", strings.Replace(planOK, "name = \"t\"\n", "", 1), 1, 0, 0, `"name"`},
 		{"no segments", "name = \"t\"\n", 0, 0, 0, "no segments"},
 		{"not TOML", "name = \n", 1, 0, 0, ""},

@@ -30,7 +30,7 @@ type FanAnalyzeCmd struct {
 type SimulateCmd struct {
 	Fan      string  `arg:"" name:"fan.toml" help:"Fan file (schema 2 with a [tach] table)."`
 	Seed     *uint64 `required:"" name:"seed" help:"Noise seed of the simulated tach, 0 to 9007199254740991; the same fan, seed and plan write the same bytes."`
-	Plan     string  `name:"plan" default:"default" help:"Measurement plan (built in: default)."`
+	Plan     string  `name:"plan" default:"default" help:"Measurement plan: default, holdout, or the path of a plan .toml file."`
 	SampleMS int     `name:"sample-ms" default:"100" help:"Sample period in ms of device time: a multiple of 10 from 10 to 10000."`
 	Out      string  `required:"" name:"out" help:"Recording file to write."`
 }
@@ -223,6 +223,9 @@ func planError(err error) error {
 	}
 	if pe.Line > 0 {
 		detail["line"] = pe.Line
+	}
+	if pe.Col > 0 {
+		detail["col"] = pe.Col
 	}
 	if pe.Segment > 0 {
 		detail["segment"] = pe.Segment

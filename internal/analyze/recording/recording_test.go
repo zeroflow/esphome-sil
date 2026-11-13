@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // pulsesAt is the cumulative count of a fan2-like fan at full speed: 194 pulses per second (ppr 4).
@@ -301,8 +300,9 @@ func TestReadSHA256(t *testing.T) {
 }
 
 func TestValidatePlan(t *testing.T) {
+	// the other two segments hold 10 s, as long as the longest sample period, so only the third one is tested
 	seg := func(d float64) Plan {
-		return Plan{Name: "p", Segments: []Segment{{Role: RoleRest, Duty: 0, DwellS: 1}, {Role: RoleStep, Duty: 0.5, DwellS: 1}, {Role: RoleRest, Duty: 0, DwellS: d}}}
+		return Plan{Name: "p", Segments: []Segment{{Role: RoleRest, Duty: 0, DwellS: 10}, {Role: RoleStep, Duty: 0.5, DwellS: 10}, {Role: RoleRest, Duty: 0, DwellS: d}}}
 	}
 	t.Run("sample period boundaries", func(t *testing.T) {
 		for ms, ok := range map[int]bool{
@@ -466,7 +466,6 @@ func genBig(total int) (data []byte, end720k, hdrEnd int) {
 }
 
 func TestReadCaps(t *testing.T) {
-	start := time.Now()
 	hdr := string(build(t, baseHeader(), smallPlan(), 100))
 	hdr = hdr[:strings.Index(hdr, "\n")+1]
 
@@ -583,5 +582,4 @@ func TestReadCaps(t *testing.T) {
 			t.Errorf("2 h + 0.01 s: err = %v", err)
 		}
 	})
-	t.Logf("TestReadCaps body took %s", time.Since(start).Round(time.Second))
 }

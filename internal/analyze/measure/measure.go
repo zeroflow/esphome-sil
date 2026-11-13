@@ -42,14 +42,21 @@ type Summary struct {
 }
 
 // Run executes plan on b and writes the recording to w: the header, then for each segment a cmd line
-// and the samples of its dwell. It stops at the first board or context error, returned with the
-// segment index; the writer has then received a partial recording, which the caller discards.
+// and the samples of its dwell. The board's sample period and the plan are validated with the one rule
+// set of package recording before the first SetDuty or Hold call and before the first byte is written, so
+// a plan that would fail half way is a *PlanError (Flag "sample-ms" for the period, Segment for a dwell)
+// and nothing else. After that it stops at the first board or context error, returned with the segment
+// index; the writer has then received a partial recording, which the caller discards.
 func Run(ctx context.Context, b Board, plan recording.Plan, tool string, w io.Writer) (Summary, error) {
 	var sum Summary
-	if len(plan.Segments) == 0 {
-		return sum, &PlanError{Msg: "plan has no segments"}
-	}
 	info := b.Info()
+	ms, err := periodMS(info.SamplePeriod)
+	if err != nil {
+		return sum, err
+	}
+	if err := recording.ValidatePlan(plan, ms); err != nil {
+		return sum, ruleError(err, plan.Name)
+	}
 	rw, err := recording.NewWriter(w, recording.Header{
 		RecSchema: recording.Schema, Tool: tool, Board: info.Board, Port: info.Port,
 		SampleMS: int(info.SamplePeriod / time.Millisecond), Seed: info.Seed, Date: info.Date,
