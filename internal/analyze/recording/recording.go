@@ -16,13 +16,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"regexp"
+	"slices"
+	"sort"
 	"strconv"
 	"time"
+	"unicode"
 
+	"github.com/zeroflow/esphome-sil/internal/model"
 	"github.com/zeroflow/esphome-sil/internal/replay"
 )
 
@@ -36,6 +43,14 @@ const (
 	maxSamples     = 800_000
 	maxSegments    = 2000
 	maxPlanSeconds = 7200
+	maxDwellS      = 600
+	// maxSpanUS bounds how far after the first cmd any line may lie: twice the plan cap, so a real board's
+	// command overhead fits and a replay of the recording is at most 1.44 million ticks.
+	maxSpanUS = 2 * maxPlanSeconds * 1_000_000
+	// maxSeed is the largest seed a JSON number carries exactly (2^53-1).
+	maxSeed = 1<<53 - 1
+	// maxRPM bounds the board's own reading r.
+	maxRPM = 100000
 )
 
 // Schema is the recording format version this package writes and reads.
@@ -168,21 +183,26 @@ type Recording struct {
 	Gaps         int
 }
 
-// ReadFile reads and validates the recording at path; the path labels every *Error. A file that cannot
-// be opened or read is returned as a plain error, not an *Error, so a caller can tell "unreadable" from
-// "invalid".
+// ReadFile reads and validates the recording at path; the path labels every *Error. A regular file larger
+// than 64 MiB is refused from its size without being read. A file that cannot be opened or read is returned
+// as a plain error, not an *Error, so a caller can tell "unreadable" from "invalid".
 func ReadFile(path string) (*Recording, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err == nil && fi.Mode().IsRegular() && fi.Size() > maxTotalBytes {
+		return nil, &Error{File: path, Msg: "recording is larger than 64 MiB"}
+	}
 	return Read(f, path)
 }
 
-// Read reads and validates one recording; file labels the errors. It reads at most 64 MiB and refuses a
-// line over 1 MiB. Each line is decoded strictly: an unknown key, a line that is not one JSON object or an
-// unknown line kind is an *Error naming the line.
+// Read reads and validates one recording; file labels the errors. The caps are checked in a fixed order
+// (see the limits above): the file cap before any line is decoded, the line cap before a line is decoded,
+// then the line rules, then the end-of-input rules. Each line is decoded strictly: an unknown or duplicate
+// key, a missing key, a line that is not one JSON object or an unknown line kind is an *Error naming the
+// line.
 func Read(r io.Reader, file string) (*Recording, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxTotalBytes+1))
 	if err != nil {
@@ -192,97 +212,294 @@ func Read(r io.Reader, file string) (*Recording, error) {
 		return nil, &Error{File: file, Msg: "recording is larger than 64 MiB"}
 	}
 	sum := sha256.Sum256(data)
-	rec := &Recording{File: file, SHA256: hex.EncodeToString(sum[:])}
+	p := &parser{rec: &Recording{File: file, SHA256: hex.EncodeToString(sum[:])}}
 
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 0, 64<<10), maxLineBytes)
 	line := 0
-	for sc.Scan() {
+	for pos := 0; pos < len(data); {
+		var b []byte
+		if i := bytes.IndexByte(data[pos:], '\n'); i < 0 {
+			b, pos = data[pos:], len(data)
+		} else {
+			b, pos = data[pos:pos+i], pos+i+1
+		}
 		line++
-		if err := rec.add(line, sc.Bytes()); err != nil {
+		if len(b) > maxLineBytes {
+			return nil, &Error{File: file, Line: line, Msg: "line is longer than 1 MiB"}
+		}
+		if err := p.add(line, b); err != nil {
 			return nil, &Error{File: file, Line: line, Msg: err.Error()}
 		}
 	}
-	if err := sc.Err(); err != nil {
-		if errors.Is(err, bufio.ErrTooLong) {
-			return nil, &Error{File: file, Line: line + 1, Msg: "line is longer than 1 MiB"}
+	if err := p.finish(line); err != nil {
+		var le *lineError
+		if errors.As(err, &le) {
+			return nil, &Error{File: file, Line: le.line, Msg: le.msg}
 		}
 		return nil, err
 	}
-	switch {
-	case line == 0:
-		return nil, &Error{File: file, Msg: "recording is empty"}
-	case len(rec.Cmds) == 0:
-		return nil, &Error{File: file, Msg: "recording has no cmd line"}
-	case len(rec.Samples) == 0:
-		return nil, &Error{File: file, Msg: "recording has no sample (s) line"}
-	}
-	return rec, nil
+	return p.rec, nil
+}
+
+// lineError is an end-of-input problem with the line it is about (0 for the file as a whole).
+type lineError struct {
+	line int
+	msg  string
+}
+
+func (e *lineError) Error() string { return e.msg }
+
+// parser holds what the line rules need from the lines read so far.
+type parser struct {
+	rec      *Recording
+	cmdLines []int // 1-based line of each cmd
+	lastT    int64 // t_us of the previous cmd or sample line
+	haveT    bool
+	origin   int64 // t_us of the first cmd
+	prevSeq  int64
+	prevN    int64
+}
+
+// probe is the part of the header line read first: the kind and the schema.
+type probe struct {
+	K         *string `json:"k"`
+	RecSchema *int    `json:"rec_schema"`
+}
+
+// bodyLine is a cmd or sample line with every key a pointer, so a missing key is told from a zero. One
+// struct serves both kinds: a line is decoded once, and a key that belongs to the other kind is refused
+// afterwards.
+type bodyLine struct {
+	K    *string  `json:"k"`
+	Seg  *int     `json:"seg"`
+	T    *int64   `json:"t_us"`
+	Duty *float64 `json:"duty"`
+	Seq  *int64   `json:"seq"`
+	N    *int64   `json:"n"`
+	R    *float64 `json:"r"`
 }
 
 // add decodes and checks one line.
-func (r *Recording) add(line int, b []byte) error {
-	var probe struct {
-		K         *string `json:"k"`
-		RecSchema *int    `json:"rec_schema"`
-	}
-	if err := json.Unmarshal(b, &probe); err != nil {
-		return fmt.Errorf("not a JSON object: %v", err)
-	}
-	if probe.K == nil {
-		return errors.New(`line has no "k"`)
+func (p *parser) add(line int, b []byte) error {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return errors.New("blank line")
 	}
 	if line == 1 {
-		if *probe.K != "hdr" {
-			return fmt.Errorf(`first line must be the header (k "hdr"), found k %q`, *probe.K)
+		var pr probe
+		if err := jsonv2.Unmarshal(b, &pr); err != nil {
+			return fmt.Errorf("not a valid JSON object: %v", err)
 		}
-		if probe.RecSchema == nil {
-			return errors.New(`header has no "rec_schema"`)
-		}
-		if *probe.RecSchema != Schema {
-			return fmt.Errorf("rec_schema %d is not supported; this sil reads %d", *probe.RecSchema, Schema)
-		}
-		return strict(b, &r.Header)
+		return p.addHeader(b, pr)
 	}
-	switch *probe.K {
+	var l bodyLine
+	if err := strict(b, &l); err != nil {
+		return explain(b, err)
+	}
+	if l.K == nil {
+		return errors.New(`line has no "k"`)
+	}
+	switch *l.K {
 	case "cmd":
-		var c Cmd
-		if err := strict(b, &c); err != nil {
-			return err
+		switch {
+		case l.Seq != nil || l.N != nil || l.R != nil:
+			return errors.New("a cmd line has a sample key (seq, n or r)")
+		case l.Seg == nil:
+			return errors.New(`cmd line has no "seg"`)
+		case l.T == nil:
+			return errors.New(`cmd line has no "t_us"`)
+		case l.Duty == nil:
+			return errors.New(`cmd line has no "duty"`)
 		}
-		if c.Seg < 0 || c.Seg >= len(r.Header.Plan.Segments) {
-			return fmt.Errorf("cmd seg %d is outside the plan's %d segments", c.Seg, len(r.Header.Plan.Segments))
-		}
-		if n := len(r.Cmds); n > 0 && c.T < r.Cmds[n-1].T {
-			return errors.New("cmd t_us goes backwards")
-		}
-		r.Cmds = append(r.Cmds, c)
+		return p.addCmd(line, Cmd{K: "cmd", Seg: *l.Seg, T: *l.T, Duty: *l.Duty})
 	case "s":
-		var s Sample
-		if err := strict(b, &s); err != nil {
-			return err
+		switch {
+		case l.Seg != nil || l.Duty != nil:
+			return errors.New("a sample line has a cmd key (seg or duty)")
+		case l.Seq == nil:
+			return errors.New(`sample line has no "seq"`)
+		case l.T == nil:
+			return errors.New(`sample line has no "t_us"`)
+		case l.N == nil:
+			return errors.New(`sample line has no "n"`)
 		}
-		if n := len(r.Samples); n > 0 && s.T <= r.Samples[n-1].T {
-			return errors.New("sample t_us does not increase")
-		}
-		r.Samples = append(r.Samples, s)
+		return p.addSample(Sample{K: "s", Seq: *l.Seq, T: *l.T, N: *l.N, R: l.R})
 	case "hdr":
 		return errors.New("a second header line")
-	default:
-		return fmt.Errorf("unknown line kind %q", *probe.K)
+	}
+	return fmt.Errorf("unknown line kind %q", *l.K)
+}
+
+// explain turns the error of the strict decode of a body line into the most useful message: a line that
+// is not an object at all, a header line where a body line belongs, an unknown kind, or else the decoder's
+// own message (unknown key, duplicate key, wrong type, trailing data).
+func explain(b []byte, err error) error {
+	var pr probe
+	switch perr := jsonv2.Unmarshal(b, &pr); {
+	case perr != nil:
+		return fmt.Errorf("not a valid JSON object: %v", perr)
+	case pr.K == nil:
+		return errors.New(`line has no "k"`)
+	case *pr.K == "hdr":
+		return errors.New("a second header line")
+	case *pr.K != "cmd" && *pr.K != "s":
+		return fmt.Errorf("unknown line kind %q", *pr.K)
+	}
+	return err
+}
+
+// addHeader decodes and checks line 1.
+func (p *parser) addHeader(b []byte, pr probe) error {
+	if *pr.K != "hdr" {
+		return fmt.Errorf(`first line must be the header (k "hdr"), found k %q`, *pr.K)
+	}
+	if pr.RecSchema == nil {
+		return errors.New(`header has no "rec_schema"`)
+	}
+	if *pr.RecSchema != Schema {
+		return fmt.Errorf("rec_schema %d is not supported; this sil reads %d", *pr.RecSchema, Schema)
+	}
+	h := &p.rec.Header
+	if err := strict(b, h); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name, v string
+		max     int
+	}{{"tool", h.Tool, 128}, {"board", h.Board, 64}, {"date", h.Date, 64}, {"esphome", h.ESPHome, 64}} {
+		if err := checkText(f.name, f.v, f.max); err != nil {
+			return err
+		}
+	}
+	if h.Port < 1 || h.Port > 4 {
+		return fmt.Errorf("port %d is outside 1..4", h.Port)
+	}
+	if err := ValidateSamplePeriod(h.SampleMS); err != nil {
+		return err
+	}
+	if h.Seed != nil && *h.Seed > maxSeed {
+		return fmt.Errorf("seed %d is above %d", *h.Seed, uint64(maxSeed))
+	}
+	if err := ValidatePlan(h.Plan, h.SampleMS); err != nil {
+		return fmt.Errorf("plan: %w", err)
 	}
 	return nil
 }
 
-// strict decodes b into v, refusing unknown keys and trailing data.
-func strict(b []byte, v any) error {
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil {
+// addCmd checks and keeps one cmd line.
+func (p *parser) addCmd(line int, c Cmd) error {
+	r := p.rec
+	segs := len(r.Header.Plan.Segments)
+	switch {
+	case len(r.Cmds) >= segs:
+		return fmt.Errorf("more cmd lines than the plan's %d segments", segs)
+	case c.Seg != len(r.Cmds):
+		return fmt.Errorf("cmd seg %d is not the next segment %d", c.Seg, len(r.Cmds))
+	case math.IsNaN(c.Duty) || c.Duty < 0 || c.Duty > 1:
+		return fmt.Errorf("cmd duty %g is outside 0..1", c.Duty)
+	}
+	if err := p.checkTime(c.T); err != nil {
 		return err
 	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("trailing data after the JSON object")
+	if len(r.Cmds) == 0 {
+		p.origin = c.T
+	}
+	p.lastT, p.haveT = c.T, true
+	r.Cmds = append(r.Cmds, c)
+	p.cmdLines = append(p.cmdLines, line)
+	return nil
+}
+
+// addSample checks and keeps one sample line.
+func (p *parser) addSample(s Sample) error {
+	r := p.rec
+	n := len(r.Samples)
+	switch {
+	case len(r.Cmds) == 0:
+		return errors.New("sample before the first cmd line")
+	case n >= maxSamples:
+		return fmt.Errorf("more than %d samples", maxSamples)
+	case s.Seq < 0:
+		return fmt.Errorf("seq %d is negative", s.Seq)
+	case s.N < 0:
+		return fmt.Errorf("n %d is negative", s.N)
+	case s.R != nil && (math.IsNaN(*s.R) || math.IsInf(*s.R, 0) || *s.R < 0 || *s.R > maxRPM):
+		return fmt.Errorf("r %g is outside 0..%d", *s.R, maxRPM)
+	}
+	if err := p.checkTime(s.T); err != nil {
+		return err
+	}
+	if n > 0 {
+		prev := r.Samples[n-1]
+		switch {
+		case s.T <= prev.T:
+			return errors.New("sample t_us does not increase")
+		case s.Seq <= prev.Seq:
+			return fmt.Errorf("seq %d does not increase (previous %d)", s.Seq, prev.Seq)
+		case s.N < prev.N:
+			return fmt.Errorf("n decreases from %d to %d", prev.N, s.N)
+		}
+		r.Gaps += int(s.Seq - prev.Seq - 1)
+	}
+	p.lastT = s.T
+	r.Samples = append(r.Samples, s)
+	return nil
+}
+
+// checkTime applies the time rules shared by cmd and sample lines: not negative, not earlier than the
+// previous line, within maxSpanUS of the first cmd.
+func (p *parser) checkTime(t int64) error {
+	switch {
+	case t < 0:
+		return fmt.Errorf("t_us %d is negative", t)
+	case p.haveT && t < p.lastT:
+		return fmt.Errorf("t_us %d is earlier than the previous line's %d", t, p.lastT)
+	case len(p.rec.Cmds) > 0 && t-p.origin > maxSpanUS:
+		return errors.New("t_us is more than 4 h after the first cmd")
+	}
+	return nil
+}
+
+// finish applies the end-of-input rules; last is the number of the last line.
+func (p *parser) finish(last int) error {
+	r := p.rec
+	segs := len(r.Header.Plan.Segments)
+	switch {
+	case last == 0:
+		return &lineError{msg: "recording is empty"}
+	case len(r.Cmds) == 0:
+		return &lineError{msg: "recording has no cmd line"}
+	case len(r.Samples) == 0:
+		return &lineError{msg: "recording has no sample (s) line"}
+	case len(r.Cmds) < segs:
+		return &lineError{line: last, msg: fmt.Sprintf("the recording ends after segment %d of %d (truncated)", len(r.Cmds), segs)}
+	}
+	for i, c := range r.Cmds {
+		to := r.Samples[len(r.Samples)-1].T
+		if i+1 < len(r.Cmds) {
+			to = r.Cmds[i+1].T
+		}
+		k := sort.Search(len(r.Samples), func(k int) bool { return r.Samples[k].T > c.T })
+		if k == len(r.Samples) || r.Samples[k].T > to {
+			return &lineError{line: p.cmdLines[i], msg: fmt.Sprintf("segment %d (cmd seg %d) has no sample inside its span", i+1, c.Seg)}
+		}
+	}
+	return nil
+}
+
+// strict decodes b into v with encoding/json/v2: an unknown key, a duplicate key (v1 would keep the last),
+// invalid UTF-8 and trailing data after the object are all refused.
+func strict(b []byte, v any) error {
+	return jsonv2.Unmarshal(b, v, jsonv2.RejectUnknownMembers(true))
+}
+
+// checkText checks a header or plan string: 1..max bytes and no control character.
+func checkText(name, v string, max int) error {
+	switch {
+	case v == "":
+		return fmt.Errorf("%s is empty", name)
+	case len(v) > max:
+		return fmt.Errorf("%s is %d bytes, at most %d", name, len(v), max)
+	case slices.ContainsFunc([]rune(v), unicode.IsControl):
+		return fmt.Errorf("%s holds a control character", name)
 	}
 	return nil
 }
@@ -349,9 +566,70 @@ func (e *PlanRuleError) Error() string {
 	return e.Msg
 }
 
-// ValidateSamplePeriod accepts a sample period in ms of 10..10000 that is a whole multiple of model.Tick.
-func ValidateSamplePeriod(ms int) error { return nil }
+var groupRE = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
-// ValidatePlan checks a plan against the rules of the format; sampleMS 0 skips the rules that depend on the
-// sample period.
-func ValidatePlan(p Plan, sampleMS int) error { return nil }
+// tickMS is model.Tick in milliseconds, the grain of the model and of every dwell.
+const tickMS = int(model.Tick / time.Millisecond)
+
+// ValidateSamplePeriod accepts a sample period in ms of 10..10000 that is a whole multiple of model.Tick.
+func ValidateSamplePeriod(ms int) error {
+	if ms < 10 || ms > 10000 || ms%tickMS != 0 {
+		return fmt.Errorf("sample period %d ms must be a multiple of %d ms (the model tick) between 10 and 10000 ms", ms, tickMS)
+	}
+	return nil
+}
+
+// ValidatePlan checks a plan against the rules of the format: a name of 1..64 bytes, 1..2000 segments of a
+// known role, a duty in [0, 1], a dwell_s above 0 and at most 600 that is a whole multiple of model.Tick
+// (a 1e-9 tolerance on the float), a group of at most 32 bytes of [a-z0-9_], and at most 2 h of plan in
+// all. A nonzero sampleMS is checked with ValidateSamplePeriod first and every dwell must then be at least
+// one sample period long; 0 skips both. The first broken rule is returned as a *PlanRuleError.
+func ValidatePlan(p Plan, sampleMS int) error {
+	fail := func(seg int, format string, args ...any) error {
+		return &PlanRuleError{Segment: seg, Msg: fmt.Sprintf(format, args...)}
+	}
+	if sampleMS != 0 {
+		if err := ValidateSamplePeriod(sampleMS); err != nil {
+			return fail(0, "%s", err)
+		}
+	}
+	if err := checkText("plan name", p.Name, 64); err != nil {
+		return fail(0, "%s", err)
+	}
+	switch n := len(p.Segments); {
+	case n == 0:
+		return fail(0, "plan has no segments")
+	case n > maxSegments:
+		return fail(0, "plan has %d segments, at most %d", n, maxSegments)
+	}
+	ticks := 0
+	for i, s := range p.Segments {
+		k := i + 1
+		switch {
+		case !slices.Contains(Roles, s.Role):
+			return fail(k, "role %q is not one of %v", s.Role, Roles)
+		case math.IsNaN(s.Duty) || s.Duty < 0 || s.Duty > 1:
+			return fail(k, "duty %g is outside 0..1", s.Duty)
+		case math.IsNaN(s.DwellS) || math.IsInf(s.DwellS, 0):
+			return fail(k, "dwell_s must be a finite number")
+		case s.DwellS <= 0:
+			return fail(k, "dwell_s %g must be above 0", s.DwellS)
+		case s.DwellS > maxDwellS:
+			return fail(k, "dwell_s %g is above the %d s maximum", s.DwellS, maxDwellS)
+		case s.Group != "" && !groupRE.MatchString(s.Group):
+			return fail(k, "group %q must be 1..32 bytes of [a-z0-9_]", s.Group)
+		}
+		t := s.DwellS * 1000 / float64(tickMS)
+		if math.Abs(t-math.Round(t)) > 1e-9 {
+			return fail(k, "dwell_s %g is not a multiple of %d ms (the model tick)", s.DwellS, tickMS)
+		}
+		if sampleMS != 0 && math.Round(s.DwellS*1000) < float64(sampleMS) {
+			return fail(k, "dwell_s %g is shorter than the sample period of %d ms", s.DwellS, sampleMS)
+		}
+		ticks += int(math.Round(t))
+	}
+	if ticks > maxPlanSeconds*1000/tickMS {
+		return fail(0, "plan lasts %g s, more than 2 h (%d s)", float64(ticks*tickMS)/1000, maxPlanSeconds)
+	}
+	return nil
+}
