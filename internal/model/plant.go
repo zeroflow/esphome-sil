@@ -243,6 +243,7 @@ func (pl *Plant) stepTach(duty float64, dt time.Duration) {
 		}
 		g.pulses += kept
 		g.gatePulses += kept
+		pl.total += kept
 
 		pl.t += piece
 		rem -= piece
