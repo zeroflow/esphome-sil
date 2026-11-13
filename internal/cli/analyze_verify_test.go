@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 )
 
 // validTolerance is a complete tolerance file (schema 1, every key) of the values of the built-in tolerance,
@@ -201,6 +203,23 @@ func TestFanAnalyzeVerify(t *testing.T) {
 		// against a recording it was not fitted from, the same file is a hold-out verdict
 		if o := run(t, "fan-analyze", "verify", fitted, hold).object(t); o["holdout"] != true {
 			t.Errorf("holdout = %v against another recording, want true", o["holdout"])
+		}
+	})
+
+	t.Run("a recording with no segment verify can score is recording_invalid", func(t *testing.T) {
+		rest := filepath.Join(dir, "rest-only.ndjson")
+		writeRecording(t, rest, recording.Plan{Name: "rest", Segments: []recording.Segment{
+			{Role: recording.RoleRest, Duty: 0, DwellS: 0.5}}})
+		r := run(t, "fan-analyze", "verify", arcticFan, rest)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		d := r.detail(t)
+		if d["file"] != rest || d["line"] != float64(0) {
+			t.Errorf("detail = %v, want file %s and line 0", d, rest)
+		}
+		if !strings.Contains(r.stderr, rest) {
+			t.Errorf("stderr %q does not name the recording %s", r.stderr, rest)
 		}
 	})
 }

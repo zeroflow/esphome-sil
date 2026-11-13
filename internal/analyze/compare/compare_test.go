@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -506,4 +508,39 @@ func TestSteadyBiasLeavesOutThresholdPoints(t *testing.T) {
 	if _, _, n := steadyBias([]steadyPoint{{Up: true, M: 80, R: 50}}, true); n != 0 {
 		t.Errorf("a 50 rpm point counts")
 	}
+}
+
+// TestVerifySentinels: the two ways Verify can refuse are exported sentinels, so a caller can tell which
+// input is at fault (the fan or the recording) with errors.Is, also through a %w wrapping (WR-04).
+func TestVerifySentinels(t *testing.T) {
+	fan := loadFan(t, arcticFile)
+
+	t.Run("a fan without a tach table", func(t *testing.T) {
+		rec := simulate(t, fan, recording.Plan{Name: "rest", Segments: []recording.Segment{
+			{Role: recording.RoleRest, Duty: 0, DwellS: 0.5}}}, testSeed)
+		noTach := fan.Clone()
+		noTach.Tach.PPR = 0
+		_, err := Verify(rec, noTach, "fan-sha", DefaultTolerance)
+		if !errors.Is(err, ErrNoTach) {
+			t.Fatalf("err = %v, want ErrNoTach", err)
+		}
+		if errors.Is(err, ErrNothingToScore) {
+			t.Errorf("err = %v is also ErrNothingToScore", err)
+		}
+	})
+
+	t.Run("a recording with no segment verify can score", func(t *testing.T) {
+		rec := simulate(t, fan, recording.Plan{Name: "rest", Segments: []recording.Segment{
+			{Role: recording.RoleRest, Duty: 0, DwellS: 0.5}}}, testSeed)
+		_, err := Verify(rec, fan, "fan-sha", DefaultTolerance)
+		if !errors.Is(err, ErrNothingToScore) {
+			t.Fatalf("err = %v, want ErrNothingToScore", err)
+		}
+		if errors.Is(err, ErrNoTach) {
+			t.Errorf("err = %v is also ErrNoTach", err)
+		}
+		if wrapped := fmt.Errorf("render: %w", err); !errors.Is(wrapped, ErrNothingToScore) {
+			t.Errorf("errors.Is does not find ErrNothingToScore through %%w: %v", wrapped)
+		}
+	})
 }
