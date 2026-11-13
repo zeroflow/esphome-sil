@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 06
 current_phase_name: fan-analyze Offline Core
 status: executing
-stopped_at: Completed 06-02-PLAN.md
-last_updated: "2026-11-13T09:19:25.183Z"
+stopped_at: Completed 06-03-PLAN.md
+last_updated: "2026-11-13T09:23:24.913Z"
 last_activity: 2026-11-13
 last_activity_desc: Phase 06 execution started
-state_head: 93247324779282230f955cc6b0d4a6705b6b930c
+state_head: 544f438d4af83982776d56798e086a55687460e2
 progress:
   total_phases: 5
   completed_phases: 2
   total_plans: 29
-  completed_plans: 23
+  completed_plans: 24
   percent: 40
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-12)
 ## Current Position
 
 Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 3 of 8
+Plan: 4 of 8
 Status: Ready to execute
 Last activity: 2026-11-13 — Phase 06 execution started
 
@@ -122,6 +122,7 @@ Progress: [████░░░░░░] 40%
 | Phase 05 P07 | 62 min | 2 tasks | 4 files |
 | Phase 06 P01 | 45 min | 3 tasks | 15 files |
 | Phase 06 P02 | 75min | 3 tasks | 13 files |
+| Phase 06 P03 | 25min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -267,6 +268,7 @@ Recent decisions affecting current work:
 - [Phase 06]: TIMING-RULE: one rule set (ValidateSamplePeriod, ValidatePlan) for plans, runner, FakeBoard and reader; a violation is plan_invalid exit 1 before any write
 - [Phase 06]: Reader decodes with encoding/json/v2: the v1 API keeps the last duplicate key in Go 1.27
 - [Phase 06]: D25-NOCTUA: the never-stops fixture is a pinned copy of the shipped Noctua
+- [Phase 06]: 06-03: replay.Run equals the engine bit for bit on the Manual clock; engine cadence constants are aliases of model.Tick/FrameStep/SampleStep
 
 ### Pending Todos
 
@@ -306,8 +308,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T09:19:25.127Z
-Stopped at: Completed 06-02-PLAN.md
+Last session: 2026-11-13T09:23:24.858Z
+Stopped at: Completed 06-03-PLAN.md
 Resume file: None
 
 ## Needs Human
