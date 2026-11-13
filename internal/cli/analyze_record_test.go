@@ -125,6 +125,29 @@ func TestFanAnalyzeRecordingRefused(t *testing.T) {
 		kindless(t, bad, out, "fan-analyze", "report", arcticFan, "--fit", valid, "--holdout", bad, "--out", out)
 	})
 
+	t.Run("a cmd duty off its plan is recording_invalid at that line", func(t *testing.T) {
+		// Line 2 is the first cmd (seg 0, duty 0 of the opening rest); a duty of 0.5 disagrees with the plan.
+		if !strings.Contains(lines[1], `"k":"cmd"`) || !strings.Contains(lines[1], `"duty":0}`) {
+			t.Fatalf("line 2 is not the first cmd at duty 0: %q", lines[1])
+		}
+		bad := filepath.Join(dir, "duty.ndjson")
+		edited := append([]string(nil), lines...)
+		edited[1] = strings.Replace(edited[1], `"duty":0}`, `"duty":0.5}`, 1)
+		if err := os.WriteFile(bad, []byte(strings.Join(edited, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "verify", arcticFan, bad)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if d := r.detail(t); d["line"] != float64(2) || d["file"] != bad {
+			t.Errorf("detail = %v, want line 2 of %s", d, bad)
+		}
+		if !strings.Contains(r.stderr, bad+":2:") {
+			t.Errorf("stderr %q lacks %s:2:", r.stderr, bad)
+		}
+	})
+
 	t.Run("a truncated recording is recording_invalid at its last line", func(t *testing.T) {
 		bad := filepath.Join(dir, "cut.ndjson")
 		if err := os.WriteFile(bad, []byte(strings.Join(lines[:200], "\n")+"\n"), 0o644); err != nil {

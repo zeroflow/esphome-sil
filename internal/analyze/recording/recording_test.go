@@ -163,6 +163,7 @@ func TestReadRefuses(t *testing.T) {
 		}, line: len(ok) + 1, want: "segments"},
 		{name: "cmd duty above 1", lines: func(t testing.TB) []string { return sub(t, ok, cmd1L, `"duty":1`, `"duty":1.5`) }, line: cmd1L + 1, want: "duty"},
 		{name: "cmd duty negative", lines: func(t testing.TB) []string { return sub(t, ok, cmd1L, `"duty":1`, `"duty":-0.1`) }, line: cmd1L + 1, want: "duty"},
+		{name: "cmd duty differs from the plan", lines: func(t testing.TB) []string { return sub(t, ok, cmd1L, `"duty":1`, `"duty":0.9`) }, line: cmd1L + 1, want: "differs from the plan"},
 		{name: "cmd t earlier than the previous line", lines: func(t testing.TB) []string { return sub(t, ok, cmd1L, `"t_us":500000`, `"t_us":400000`) }, line: cmd1L + 1, want: "earlier"},
 		{name: "cmd t negative", lines: func(t testing.TB) []string { return sub(t, ok, cmd0L, `"t_us":0`, `"t_us":-5`) }, line: cmd0L + 1, want: "negative"},
 		{name: "sample t equal to the previous sample", lines: func(t testing.TB) []string { return sub(t, ok, s1L+1, `"t_us":200000`, `"t_us":100000`) }, line: s1L + 2, want: "does not increase"},
@@ -207,6 +208,48 @@ func TestReadRefuses(t *testing.T) {
 			}
 			if c.line > 0 && !strings.HasPrefix(err.Error(), "f.ndjson:"+strconv.Itoa(c.line)+": ") {
 				t.Errorf("Error() = %q, want the f.ndjson:%d: prefix", err.Error(), c.line)
+			}
+		})
+	}
+}
+
+// TestReadCmdDutyMatchesPlan pins the boundary of the cmd-duty rule: a cmd may differ from the duty of the
+// plan segment it names by cmdDutyTol (0.005) and no more. The small plan has duty 0 in segment 0 and 1 in
+// segment 1.
+func TestReadCmdDutyMatchesPlan(t *testing.T) {
+	ok := small(t)
+	cases := []struct {
+		name    string
+		line    int
+		old     string
+		duty    string
+		refused bool
+	}{
+		{"0.995 against the plan's 1", cmd1L, `"duty":1`, `"duty":0.995`, false},
+		{"0.005 against the plan's 0", cmd0L, `"duty":0`, `"duty":0.005`, false},
+		{"0.9949 against the plan's 1", cmd1L, `"duty":1`, `"duty":0.9949`, true},
+		{"0.0051 against the plan's 0", cmd0L, `"duty":0`, `"duty":0.0051`, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := Read(strings.NewReader(join(sub(t, ok, c.line, c.old, c.duty))), "f.ndjson")
+			if !c.refused {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			var re *Error
+			if !errors.As(err, &re) {
+				t.Fatalf("err = %v, want a *Error", err)
+			}
+			seg := "1" // the 1-based segment the plan numbers it by: cmd0L is segment 1, cmd1L segment 2
+			if c.line == cmd1L {
+				seg = "2"
+			}
+			if re.Line != c.line+1 || !strings.Contains(re.Msg, "differs from the plan") ||
+				!strings.Contains(re.Msg, "segment "+seg) {
+				t.Errorf("error = %+v, want line %d and a message naming the duties and segment %s", re, c.line+1, seg)
 			}
 		})
 	}
