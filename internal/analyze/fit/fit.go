@@ -230,6 +230,8 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 
 	// Stage 4: thresholds with the fitted dynamics, then one more simplex.
 	var stopScan scan
+	// stopWhole: stopScan is the whole-recording profile of stage 6, not a grid scan.
+	var stopWhole bool
 	if !hold {
 		if startScan, stopScan, err = scanThresholds(pr, &w, spans); err != nil {
 			return Result{}, err
@@ -280,9 +282,16 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 		// regulated target), so tau_down and coast_tau are fitted again for each ramp_down candidate near the
 		// scan's best; the scan's result stands unless a candidate has a lower objective. A moved stop duty
 		// moves the ramp steps that count as tails, so those are read again.
+		//
+		// That selection judges the candidates over stopRange only. The range leaves out the stop test and the
+		// steps that pin coast_tau and tau_down, so two candidates can tie there (Arctic seed 33: 759 against
+		// 759) although the whole recording separates them by 112 noise variances. The flatness rule of the
+		// stop duty therefore reads the evidence of stopProfileWhole, run once the final stop duty and
+		// dynamics are settled; the selection, and so every fitted number, is unchanged.
 		var cands scan
 		var moved bool
-		w, bestX, moved, cands = pr.profileStop(w, spans, bestX)
+		var optima map[float64][]float64
+		w, bestX, moved, cands, optima = pr.profileStop(w, spans, bestX)
 		if !math.IsInf(cands.SecondV, 1) {
 			stopScan = cands
 		}
@@ -290,6 +299,11 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 			apply(bestX)
 			if !tails() {
 				refit()
+			}
+		}
+		if !math.IsInf(cands.SecondV, 1) {
+			if whole := pr.stopProfileWhole(w, spans, bestX, optima); !math.IsInf(whole.SecondV, 1) {
+				stopScan, stopWhole = whole, true
 			}
 		}
 	}
@@ -321,9 +335,9 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 		for i, id := range ids {
 			switch {
 			case id.Path == "start.duty" && !hold:
-				ids[i] = scanFlat(id, startScan, sigma2)
+				ids[i] = scanFlat(id, startScan, sigma2, false)
 			case id.Path == "stop.duty" && !hold:
-				ids[i] = scanFlat(id, stopScan, sigma2)
+				ids[i] = scanFlat(id, stopScan, sigma2, stopWhole)
 			}
 		}
 		next := maps.Clone(fixed)
@@ -379,18 +393,13 @@ func (pr *problem) dynamics(w working, from, to int64) func([]float64) float64 {
 // candidates run concurrently into index-ordered slots, so scheduling never changes the result. The scan's
 // result is kept unless a candidate has a lower objective than the scan's own under x; then the new stop
 // duty and taus are returned and moved reports true (the caller fits the dynamics over the whole recording
-// again). The returned scan holds the profiled objective of every candidate (the best and the next) for the
-// flatness rule.
-func (pr *problem) profileStop(w working, spans []recording.Span, x []float64) (out working, bx []float64, moved bool, sc scan) {
+// again). The returned scan holds the profiled objective of every candidate (the best and the next) over
+// stopRange; it decides the selection only, because two candidates can tie there although the whole
+// recording separates them (see stopProfileWhole). optima holds each candidate's dynamics vector (where its
+// simplex ended) by duty: the starting points of stopProfileWhole.
+func (pr *problem) profileStop(w working, spans []recording.Span, x []float64) (out working, bx []float64, moved bool, sc scan, optima map[float64][]float64) {
 	from, to := pr.stopRange(spans)
-	var duties []float64
-	for _, d := range rampDuties(spans, recording.RoleRampDown) {
-		c := w
-		c.stop = d
-		if d > 0 && d <= w.start && math.Abs(d-w.stop) <= profileWindow+1e-9 && c.validDown() {
-			duties = append(duties, d)
-		}
-	}
+	duties := pr.stopCandidates(w, spans)
 	type cand struct {
 		x []float64
 		f float64
@@ -413,29 +422,117 @@ func (pr *problem) profileStop(w working, spans []recording.Span, x []float64) (
 	}
 	wg.Wait()
 	sc = newScan()
+	optima = make(map[float64][]float64, len(duties))
 	best := -1
 	for i, d := range duties {
+		optima[d] = outs[i].x
 		if sc.offer(d, outs[i].f) {
 			best = i
 		}
 	}
 	if best >= 0 && duties[best] != w.stop && outs[best].f < pr.dynamics(w, from, to)(x) {
 		w.stop = duties[best]
-		return w, outs[best].x, true, sc
+		return w, outs[best].x, true, sc, optima
 	}
-	return w, x, false, sc
+	return w, x, false, sc, optima
 }
 
-// scanFlat folds the grid-scan rule of D-10 into the one-at-a-time entry of a threshold: when the best
-// candidate beats the next by less than FlatDelta noise variances, the ramp cannot separate the two and the
-// threshold is flat.
-func scanFlat(id Ident, sc scan, sigma2 float64) Ident {
+// stopCandidates is the ramp_down duties the stop-duty profile admits for w: above 0, at most the start
+// duty, within profileWindow of w.stop, and leaving a loadable down curve.
+func (pr *problem) stopCandidates(w working, spans []recording.Span) []float64 {
+	var duties []float64
+	for _, d := range rampDuties(spans, recording.RoleRampDown) {
+		c := w
+		c.stop = d
+		if d > 0 && d <= w.start && math.Abs(d-w.stop) <= profileWindow+1e-9 && c.validDown() {
+			duties = append(duties, d)
+		}
+	}
+	return duties
+}
+
+// stopProfileWhole is the evidence of the stop duty's flatness rule (D-10): a profile over the whole
+// recording. The chosen stop duty w.stop is scored over the whole recording at the dynamics the fit writes
+// (x). Each ramp_down candidate directly below and directly above it (those profileStop admits) is fitted
+// again, tau_down and coast_tau only with tau_up and the delay held at x, by one simplex run of profileEvals
+// evaluations over the whole recording, from its stage-6 optimum in optima (x without one). The returned scan
+// has the chosen duty as BestDuty and the neighbour with the lower whole-recording objective as SecondDuty.
+// When that neighbour is lower than the chosen duty, SecondV < BestV and the gap is negative: the whole
+// recording prefers the neighbour, and scanFlat calls the stop duty flat. SecondV is +Inf without a
+// neighbour; the caller then keeps the earlier evidence.
+//
+// Why the whole recording: stage 6 judges the candidates over stopRange, which leaves out the stop test and
+// the steps that pin coast_tau and tau_down. There two candidates can tie exactly (Arctic seed 33, 759 against
+// 759: the objective is a sum of squared whole-pulse differences) although the whole recording separates
+// them by 112 noise variances. Only the adjacent duties are re-fitted (assumption A-W1-ADJ): over 40 fits
+// (Arctic and fan2, seeds 21 to 40) the smallest whole-recording gap was always at an adjacent duty, and the
+// two neighbours cost about 2 s of CPU per fit against 9 s for every candidate of the window. The candidates
+// run concurrently into index-ordered slots, so scheduling never changes the result.
+func (pr *problem) stopProfileWhole(w working, spans []recording.Span, x []float64, optima map[float64][]float64) scan {
+	from, to := pr.full()
+	var below, above float64
+	var hasBelow, hasAbove bool
+	for _, d := range pr.stopCandidates(w, spans) {
+		switch {
+		case d < w.stop && (!hasBelow || d > below):
+			below, hasBelow = d, true
+		case d > w.stop && (!hasAbove || d < above):
+			above, hasAbove = d, true
+		}
+	}
+	var duties []float64
+	if hasBelow {
+		duties = append(duties, below)
+	}
+	if hasAbove {
+		duties = append(duties, above)
+	}
+	vals := make([]float64, len(duties))
+	var wg sync.WaitGroup
+	for i, d := range duties {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := w
+			c.stop = d
+			start := x
+			if o, ok := optima[d]; ok {
+				start = o
+			}
+			full := pr.dynamics(c, from, to)
+			with := func(y []float64) []float64 { return []float64{x[0], y[0], y[1], x[3]} }
+			_, fi, _ := NelderMead(func(y []float64) float64 { return full(with(y)) }, []float64{start[1], start[2]}, refineScale, profileEvals, profileTol)
+			vals[i] = fi
+		}()
+	}
+	wg.Wait()
+	sc := newScan()
+	sc.BestDuty, sc.BestV = w.stop, pr.dynamics(w, from, to)(x)
+	for i, d := range duties {
+		if vals[i] < sc.SecondV {
+			sc.SecondDuty, sc.SecondV = d, vals[i]
+		}
+	}
+	return sc
+}
+
+// scanFlat folds the scan rule of D-10 into the one-at-a-time entry of a threshold: when the best candidate
+// beats the next by less than FlatDelta noise variances (or the next is the better one), the recording cannot
+// separate the two and the threshold is flat. whole says sc is the whole-recording profile of the stop duty
+// (stopProfileWhole), which has its own wording; otherwise sc is a grid scan.
+func scanFlat(id Ident, sc scan, sigma2 float64, whole bool) Ident {
 	if id.Flat || math.IsInf(sc.SecondV, 1) || sc.SecondV-sc.BestV >= FlatDelta*sigma2 {
 		return id
 	}
 	id.Flat = true
+	gap := (sc.SecondV - sc.BestV) / sigma2
+	if whole {
+		id.Reason = fmt.Sprintf("the recording cannot separate stop duty %g from %g even with tau_down and coast_tau re-fitted to the whole recording: the objective differs by %.3g noise variances (< %d)",
+			sc.BestDuty, sc.SecondDuty, gap, FlatDelta)
+		return id
+	}
 	id.Reason = fmt.Sprintf("the ramp cannot separate duty %g from %g: the fit objective differs by %.3g noise variances (< %d)",
-		sc.BestDuty, sc.SecondDuty, (sc.SecondV-sc.BestV)/sigma2, FlatDelta)
+		sc.BestDuty, sc.SecondDuty, gap, FlatDelta)
 	return id
 }
 
