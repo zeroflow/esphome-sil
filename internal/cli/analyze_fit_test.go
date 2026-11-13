@@ -316,3 +316,67 @@ func TestLibraryGuard(t *testing.T) {
 		}
 	})
 }
+
+const noctuaFan = "../../testdata/fans-v2/analyze-noctua.toml"
+
+// TestFanAnalyzeFitHoldFan: the fit of a fan that never stops says so through the CLI. The JSON result lists
+// the start and coast values as unobservable with reasons, the identifiability array has one
+// {path, delta_lo, delta_hi, flat} object per tested value, and the written file's [provenance] agrees.
+func TestFanAnalyzeFitHoldFan(t *testing.T) {
+	dir := t.TempDir()
+	rec := filepath.Join(dir, "noctua.ndjson")
+	if r := run(t, "fan-analyze", "simulate", noctuaFan, "--seed", tracerSeed, "--out", rec); r.exit != 0 {
+		t.Fatalf("simulate: exit %d: %s %s", r.exit, r.stdout, r.stderr)
+	}
+	out := filepath.Join(dir, "fit.toml")
+	r := run(t, "fan-analyze", "fit", rec, "--base", noctuaFan, "--out", out)
+	if r.exit != 0 {
+		t.Fatalf("fit: exit %d: %s %s", r.exit, r.stdout, r.stderr)
+	}
+	o := r.object(t)
+
+	reasons := map[string]string{}
+	for _, u := range o["unobservable"].([]any) {
+		f := u.(map[string]any)
+		reasons[f["path"].(string)], _ = f["reason"].(string)
+	}
+	for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
+		if reasons[path] == "" {
+			t.Errorf("%s is not unobservable with a reason in %v", path, o["unobservable"])
+		}
+		if slices.Contains(strList(t, o["measured"]), path) {
+			t.Errorf("%s is listed as measured", path)
+		}
+	}
+
+	ids, ok := o["identifiability"].([]any)
+	if !ok || len(ids) == 0 {
+		t.Fatalf("identifiability %v, want a non-empty array", o["identifiability"])
+	}
+	flat := map[string]bool{}
+	for _, e := range ids {
+		m := e.(map[string]any)
+		for _, k := range []string{"path", "delta_lo", "delta_hi", "flat"} {
+			if _, ok := m[k]; !ok {
+				t.Errorf("identifiability entry %v has no %q", m, k)
+			}
+		}
+		flat[m["path"].(string)], _ = m["flat"].(bool)
+	}
+	if !flat["dynamics.coast_tau_s"] {
+		t.Errorf("identifiability does not mark coast_tau flat: %v", ids)
+	}
+	if !strings.Contains(r.stderr, "dynamics.coast_tau_s") {
+		t.Errorf("stderr does not list the unobservable path with its reason:\n%s", r.stderr)
+	}
+
+	file := string(readFile(t, out))
+	for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
+		if !strings.Contains(file, `"`+path+`" = "unobservable"`) {
+			t.Errorf("[provenance] of the written file has no unobservable %s:\n%s", path, file)
+		}
+	}
+	if _, _, err := fanlib.LoadFile(out); err != nil {
+		t.Errorf("the written file does not load: %v", err)
+	}
+}

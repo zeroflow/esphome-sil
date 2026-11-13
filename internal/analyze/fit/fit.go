@@ -55,8 +55,11 @@ type Result struct {
 	Copied       []string
 	Unobservable []Finding
 	Warnings     []Warning
-	Objective    float64
-	Evaluations  int
+	// Identifiability is the flatness test of every fitted scalar (D-10): how far the objective rises when
+	// the value is moved alone; a Flat entry is never in Measured.
+	Identifiability []Ident
+	Objective       float64
+	Evaluations     int
 }
 
 // Priors are the generic starting values of the fit and the stand-ins for what a recording cannot tell.
