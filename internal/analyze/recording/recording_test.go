@@ -127,6 +127,9 @@ func TestReadRefuses(t *testing.T) {
 		{name: "blank line", lines: func(testing.TB) []string { return set(ok, s1L+1, "") }, line: s1L + 2, want: "blank"},
 		{name: "first line is a cmd", lines: func(testing.TB) []string { return ok[cmd0L:] }, line: 1, want: "header"},
 		{name: "line 1 is {}", lines: func(testing.TB) []string { return set(ok, hdrL, "{}") }, line: 1, want: `no "k"`},
+		{name: "line 1 is null", lines: func(testing.TB) []string { return set(ok, hdrL, "null") }, line: 1, want: `no "k"`},
+		{name: "line 1 is {\"rec_schema\":1}", lines: func(testing.TB) []string { return set(ok, hdrL, `{"rec_schema":1}`) }, line: 1, want: `no "k"`},
+		{name: "line 1 is {\"k\":null,...}", lines: func(testing.TB) []string { return set(ok, hdrL, `{"k":null,"rec_schema":1}`) }, line: 1, want: `no "k"`},
 		{name: "second header", lines: func(testing.TB) []string {
 			return append(append([]string{ok[0]}, ok[0]), ok[1:]...)
 		}, line: 2, want: "second header"},
@@ -206,6 +209,24 @@ func TestReadRefuses(t *testing.T) {
 				t.Errorf("Error() = %q, want the f.ndjson:%d: prefix", err.Error(), c.line)
 			}
 		})
+	}
+}
+
+// TestReadFileKindlessHeader checks the file path of the reader: a first line without a kind is a *Error
+// carrying the file's path and line 1, not a panic.
+func TestReadFileKindlessHeader(t *testing.T) {
+	ok := small(t)
+	path := filepath.Join(t.TempDir(), "nok.ndjson")
+	if err := os.WriteFile(path, []byte(join(set(ok, hdrL, "{}"))), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := ReadFile(path)
+	var re *Error
+	if !errors.As(err, &re) {
+		t.Fatalf("err = %v, want a *Error", err)
+	}
+	if re.File != path || re.Line != 1 || !strings.Contains(re.Msg, `no "k"`) {
+		t.Errorf("error = %+v, want file %s line 1 and no \"k\"", re, path)
 	}
 }
 

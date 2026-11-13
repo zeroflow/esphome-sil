@@ -61,6 +61,70 @@ func TestFanAnalyzeRecordingRefused(t *testing.T) {
 		}
 	})
 
+	// kindless runs one command against a recording whose first line is first and asserts the refusal:
+	// exit 2, one JSON object, recording_invalid at line 1 of bad, a <bad>:1: stderr line, no panic text
+	// and no --out file.
+	kindless := func(t *testing.T, bad, out string, args ...string) {
+		t.Helper()
+		r := run(t, args...)
+		if r.exit != 2 || r.errCode(t) != "recording_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if d := r.detail(t); d["line"] != float64(1) || d["file"] != bad {
+			t.Errorf("detail = %v, want line 1 of %s", d, bad)
+		}
+		if !strings.Contains(r.stderr, bad+":1:") {
+			t.Errorf("stderr %q lacks %s:1:", r.stderr, bad)
+		}
+		for _, s := range []string{r.stdout, r.stderr} {
+			if strings.Contains(s, "panic:") || strings.Contains(s, "goroutine ") {
+				t.Errorf("panic text in output: %q", s)
+			}
+		}
+		if out != "" {
+			if _, err := os.Stat(out); err == nil {
+				t.Errorf("%s was written", out)
+			}
+		}
+	}
+	badWith := func(t *testing.T, name, first string) string {
+		t.Helper()
+		bad := filepath.Join(dir, name)
+		edited := append([]string(nil), lines...)
+		edited[0] = first
+		if err := os.WriteFile(bad, []byte(strings.Join(edited, "\n")), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return bad
+	}
+
+	for i, first := range []string{`{}`, `null`, `{"rec_schema":1}`} {
+		t.Run("verify refuses a first line "+first, func(t *testing.T) {
+			bad := badWith(t, "nok"+strconv.Itoa(i)+".ndjson", first)
+			kindless(t, bad, "", "fan-analyze", "verify", arcticFan, bad)
+		})
+	}
+
+	t.Run("fit refuses a first line without k and writes nothing", func(t *testing.T) {
+		bad := badWith(t, "nok-fit.ndjson", "{}")
+		out := filepath.Join(dir, "nok-fit.toml")
+		kindless(t, bad, out, "fan-analyze", "fit", bad, "--out", out)
+	})
+
+	t.Run("report refuses a first line without k as --fit and writes nothing", func(t *testing.T) {
+		bad := badWith(t, "nok-rfit.ndjson", "{}")
+		out := filepath.Join(dir, "nok-rfit.html")
+		kindless(t, bad, out, "fan-analyze", "report", arcticFan, "--fit", bad, "--out", out)
+	})
+
+	t.Run("report refuses a first line without k as --holdout and writes nothing", func(t *testing.T) {
+		bad := badWith(t, "nok-rho.ndjson", "{}")
+		valid := filepath.Join(dir, "valid-fit.ndjson")
+		writeRecording(t, valid, miniPlan())
+		out := filepath.Join(dir, "nok-rho.html")
+		kindless(t, bad, out, "fan-analyze", "report", arcticFan, "--fit", valid, "--holdout", bad, "--out", out)
+	})
+
 	t.Run("a truncated recording is recording_invalid at its last line", func(t *testing.T) {
 		bad := filepath.Join(dir, "cut.ndjson")
 		if err := os.WriteFile(bad, []byte(strings.Join(lines[:200], "\n")+"\n"), 0o644); err != nil {
