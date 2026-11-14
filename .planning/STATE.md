@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-02-PLAN.md
-last_updated: "2026-11-14T22:05:51.118Z"
+stopped_at: Completed 07-03-PLAN.md
+last_updated: "2026-11-14T22:18:19.158Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: a5552a92db80e49c2a737277527d27cf02895f06
+state_head: bb05f5951f3fa1db3568dd6fda42b1bf8b30a448
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 35
+  completed_plans: 36
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 3 of 13
+Plan: 4 of 13
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -134,6 +134,7 @@ Progress: [██████░░░░] 60%
 | Phase 06 P11 | 35 min | 3 tasks | 13 files |
 | Phase 07 P01 | 45min | 3 tasks | 6 files |
 | Phase 07 P02 | 14 min | 3 tasks | 7 files |
+| Phase 07 P03 | 25 min | 3 tasks | 8 files |
 
 ## Accumulated Context
 
@@ -304,6 +305,8 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-02: Need keys its result by entity name so wanted names must be unique; kind and name match as exact UTF-8 bytes
 - [Phase 07]: 07-02: Close sends DisconnectRequest, waits at most RequestTimeout for the answer, then closes; a full states buffer ends the connection with a protocol error while logs drop and count
 - [Phase 07]: 07-02: apitest closes after answering a DisconnectRequest like the device and offers HoldEntities and NoDisconnectAnswer options
+- [Phase 07]: 07-03: Board seam is the fused Segment(seg, next) plus Info; SetDuty and Hold removed (D-13)
+- [Phase 07]: 07-03: Span.Duty is the plan duty and Span.CmdDuty the applied one (G-WR-03 fixed, D-12); FakeBoard quantiser is opt-in via --duty-bits, default 0 byte-identical
 
 ### Pending Todos
 
@@ -348,8 +351,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T22:05:51.031Z
-Stopped at: Completed 07-02-PLAN.md
+Last session: 2026-11-14T22:18:19.090Z
+Stopped at: Completed 07-03-PLAN.md
 Resume file: None
 
 ## Needs Human
