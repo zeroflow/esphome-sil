@@ -196,12 +196,12 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 1/13 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12)
+**Plans**: 2/13 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12)
 
 Plans:
 **Wave 1** *(no board)*
 - [x] 07-01-PLAN.md — Tracer: portable measuring-firmware core (sequencer FIFO, batched sample lines, fail-safe) and its wire grammar pinned by vectors read by the C++ test and the Go meterline parser
-- [ ] 07-02-PLAN.md — Go native API client: Noise-only transport split from probe.go, golden-tested message codec, long-lived Conn (pings, disconnect, entities by name), fake server
+- [x] 07-02-PLAN.md — Go native API client: Noise-only transport split from probe.go, golden-tested message codec, long-lived Conn (pings, disconnect, entities by name), fake server
 - [ ] 07-03-PLAN.md — Board.Segment seam with lookahead (D-13), 11-bit FakeBoard (`simulate --duty-bits`), G-WR-03 fix (Span.Duty is the plan duty, D-12)
 
 **Wave 2** *(blocked on Wave 1 completion)*
@@ -255,5 +255,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 1/13 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 2/13 | In Progress|  |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

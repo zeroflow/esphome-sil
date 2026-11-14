@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-01-PLAN.md
-last_updated: "2026-11-14T21:47:03.682Z"
+stopped_at: Completed 07-02-PLAN.md
+last_updated: "2026-11-14T22:05:51.118Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: bc9f137679ce12849af9849561e449b0f90b538a
+state_head: a5552a92db80e49c2a737277527d27cf02895f06
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 34
+  completed_plans: 35
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 2 of 13
+Plan: 3 of 13
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -133,6 +133,7 @@ Progress: [██████░░░░] 60%
 | Phase 06 P10 | 2 sessions | 2 tasks | 2 files |
 | Phase 06 P11 | 35 min | 3 tasks | 13 files |
 | Phase 07 P01 | 45min | 3 tasks | 6 files |
+| Phase 07 P02 | 14 min | 3 tasks | 7 files |
 
 ## Accumulated Context
 
@@ -299,6 +300,10 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-01: sample seq starts at 1, ring (64) drops the newest record on overflow so a drop is a hole in seq; loop() merges events and samples by device-time stamp
 - [Phase 07]: 07-01: switch_due fired early re-arms the planned target; fail-safe writes ports 1..4 unconditionally and stamps fs after the last write
 - [Phase 07]: 07-01: meter_lines.tsv cmd_bad rows may carry ;after=<cmd>|<cmd> preludes; bad rows pick the Go parser by name prefix
+- [Phase 07]: 07-02: Entities are requested once and cached on the Conn; a ctx-cancelled Entities call leaves the connection usable and a later call gets the late answer
+- [Phase 07]: 07-02: Need keys its result by entity name so wanted names must be unique; kind and name match as exact UTF-8 bytes
+- [Phase 07]: 07-02: Close sends DisconnectRequest, waits at most RequestTimeout for the answer, then closes; a full states buffer ends the connection with a protocol error while logs drop and count
+- [Phase 07]: 07-02: apitest closes after answering a DisconnectRequest like the device and offers HoldEntities and NoDisconnectAnswer options
 
 ### Pending Todos
 
@@ -343,8 +348,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T21:47:03.593Z
-Stopped at: Completed 07-01-PLAN.md
+Last session: 2026-11-14T22:05:51.031Z
+Stopped at: Completed 07-02-PLAN.md
 Resume file: None
 
 ## Needs Human
