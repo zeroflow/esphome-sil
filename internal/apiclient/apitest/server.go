@@ -37,6 +37,9 @@ type ServerOptions struct {
 	DeviceInfo      apiproto.DeviceInfo
 	Plaintext       bool // answer the plaintext API indicator instead of Noise
 	RejectHandshake bool // answer the handshake with an error frame
+
+	NoDisconnectAnswer bool // do not answer a DisconnectRequest (a silent peer)
+	HoldEntities       bool // forward ListEntitiesRequest to Received instead of answering it
 }
 
 // Message is one decrypted message received from the client.

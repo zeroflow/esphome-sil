@@ -438,3 +438,25 @@ func DecodeTextCommand(b []byte) (key uint32, s string, err error) {
 	}
 	return key, s, nil
 }
+
+// Log is one SubscribeLogsResponse.
+type Log struct {
+	Level   uint32
+	Message string
+}
+
+// Stubs of the messages beyond the tracer path; the behaviour follows.
+
+func EncodeNumberCommand(key uint32, v float32) []byte         { return nil }
+func EncodeButtonCommand(key uint32) []byte                    { return nil }
+func EncodeSwitchCommand(key uint32, on bool) []byte           { return nil }
+func EncodeSubscribeLogs(level uint32, dumpConfig bool) []byte { return nil }
+func EncodeSensorState(key uint32, v float32, missing bool) []byte {
+	return nil
+}
+func EncodeDeviceInfo(d DeviceInfo) []byte { return nil }
+func DecodeDeviceInfo(b []byte) (DeviceInfo, error) {
+	return DeviceInfo{}, ErrUnknownMessage
+}
+func EncodeLog(level uint32, msg []byte) []byte { return nil }
+func DecodeLog(b []byte) (Log, error)           { return Log{}, ErrUnknownMessage }

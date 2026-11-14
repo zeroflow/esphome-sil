@@ -403,3 +403,21 @@ func (c *Conn) TextCommand(ctx context.Context, key uint32, s string) error {
 	}
 	return c.send(apiproto.TextCommandRequest, apiproto.EncodeTextCommand(key, s))
 }
+
+// Stubs of the methods beyond the tracer path; the behaviour follows.
+
+func (c *Conn) DeviceInfo(ctx context.Context) (apiproto.DeviceInfo, error) {
+	return apiproto.DeviceInfo{}, perr(KindProtocol, "not implemented")
+}
+
+func (c *Conn) SubscribeLogs(ctx context.Context, level uint32) (<-chan apiproto.Log, error) {
+	return nil, perr(KindProtocol, "not implemented")
+}
+
+func (c *Conn) ButtonPress(ctx context.Context, key uint32) error {
+	return perr(KindProtocol, "not implemented")
+}
+
+func (c *Conn) NumberCommand(ctx context.Context, key uint32, v float32) error {
+	return perr(KindProtocol, "not implemented")
+}
