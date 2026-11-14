@@ -60,8 +60,13 @@ type NativeBoard struct {
 	recs []meterline.Record      // recorded-tag records not yet handed out, in stamp order
 
 	haveRec bool
-	lastT   int64 // stamp of the last record of any tag
-	stats   BoardStats
+	lastT   int64  // stamp of the last record of any tag
+	lastSeq uint32 // its seq
+
+	haveKept bool // a record of the run was kept
+	keptSeq  uint32
+	firstN   [4]int64 // the counts of the first kept record
+	stats    BoardStats
 }
 
 // NewNativeBoard configures the board for the run (the C command: sample period and batch), waits for it to
@@ -165,27 +170,89 @@ func (b *NativeBoard) queue(ctx context.Context, seg SegmentSpec) error {
 	return nil
 }
 
+// maxStockReadings bounds the stock readings kept (a plan lasts at most 2 h, one reading a second per port).
+const maxStockReadings = 4 * 7200 * 2
+
+// invalid is the measurement_invalid error of plan segment seg (-1: none in particular).
+func (b *NativeBoard) invalid(seg int, format string, a ...any) error {
+	var detail map[string]any
+	if seg >= 0 {
+		detail = map[string]any{"segment": seg}
+	}
+	return b.m.errf(CodeMeasurementInvalid, detail, format, a...)
+}
+
+// restarted is the board_unreachable error of a device that began again.
+func (b *NativeBoard) restarted(why string) error {
+	return b.m.errf(CodeBoardUnreachable, map[string]any{"reason": "restarted"}, "the board restarted (%s)", why)
+}
+
 // absorb files one item of the board.
 func (b *NativeBoard) absorb(it Item) error {
 	switch it.Kind {
 	case ItemSamples:
 		for _, r := range it.Records {
-			b.haveRec, b.lastT = true, r.T
-			if r.Seg >= 0 {
-				b.recs = append(b.recs, r)
-				b.stats.Records++
+			if b.haveRec && (r.T <= b.lastT || r.Seq <= b.lastSeq) {
+				return b.restarted("device time or sequence number went back")
 			}
+			b.haveRec, b.lastT, b.lastSeq = true, r.T, r.Seq
+			if r.Seg < 0 {
+				continue // the sampler runs while the board is idle; those records are not the run's
+			}
+			if b.haveKept {
+				// A hole in the seq is a lost batch: kept as a hole, never filled or asked for again (D-15).
+				b.stats.Holes += int(r.Seq - b.keptSeq - 1)
+			} else {
+				b.firstN = r.N
+			}
+			b.haveKept, b.keptSeq = true, r.Seq
+			for i := range r.N {
+				if i != b.o.Port-1 {
+					b.stats.OtherPulses[i] = r.N[i] - b.firstN[i]
+				}
+			}
+			b.recs = append(b.recs, r)
+			b.stats.Records++
+		}
+	case ItemStock:
+		if len(b.stats.Stock) < maxStockReadings {
+			b.stats.Stock = append(b.stats.Stock, StockReading{Port: it.Port, RPM: it.RPM, AfterT: b.lastT})
 		}
 	case ItemEvent:
-		ev := it.Event
-		switch ev.Kind {
-		case "cfg":
-			b.cfg = &ev
-		case "go":
-			b.gos[ev.Seg] = ev
-		case "end":
-			b.ends[ev.Seg] = ev
+		return b.absorbEvent(it.Event)
+	}
+	return nil
+}
+
+func (b *NativeBoard) absorbEvent(ev meterline.Event) error {
+	switch ev.Kind {
+	case "cfg":
+		b.cfg = &ev
+	case "go":
+		if _, dup := b.gos[ev.Seg]; dup {
+			return b.invalid(ev.Seg, "the board started segment %d twice", ev.Seg)
 		}
+		if ev.Port != b.o.Port {
+			return b.invalid(ev.Seg, "the board started segment %d on port %d, not on port %d", ev.Seg, ev.Port, b.o.Port)
+		}
+		if max := b.m.Info().MaxDuty; ev.Max != max {
+			return b.invalid(ev.Seg, "the board started segment %d with full scale %d, its info says %d", ev.Seg, ev.Max, max)
+		}
+		b.gos[ev.Seg] = ev
+	case "end":
+		b.ends[ev.Seg] = ev
+	case "fs":
+		if ev.Reason == "boot" {
+			return b.restarted("it ran its boot fail-safe")
+		}
+		if b.queued >= 0 {
+			return b.invalid(b.cur, "the board ran its fail-safe (%s) and stopped the plan", ev.Reason)
+		}
+	case "err":
+		if b.cfg == nil && ev.Code == "busy" {
+			return b.invalid(-1, "the board is running a plan; it falls back to 100 %% on its own when the old client is gone")
+		}
+		return b.invalid(b.cur, "the board refused a command: %s", ev.Code)
 	}
 	return nil
 }
@@ -195,8 +262,22 @@ func (b *NativeBoard) absorb(it Item) error {
 // segment, has ended the plan (the end event), and a sample record stamped at or after that time has arrived:
 // records leave the board in stamp order, so that record proves every sample of seg has been seen.
 func (b *NativeBoard) complete(seg SegmentSpec, next *SegmentSpec) (Effect, []recording.Sample, bool, error) {
+	if e, ended := b.ends[seg.Index]; ended && next != nil {
+		return Effect{}, nil, false, b.invalid(seg.Index,
+			"the device stopped the plan at segment %d: it ended its queue at %d us, so the next segment did not reach it in time or was never queued", seg.Index, e.T)
+	}
 	g, ok := b.gos[seg.Index]
 	if !ok {
+		for k := range b.gos {
+			if k > seg.Index {
+				return Effect{}, nil, false, b.invalid(seg.Index, "the board never acknowledged segment %d (no go event before segment %d)", seg.Index, k)
+			}
+		}
+		for _, r := range b.recs {
+			if r.Seg >= seg.Index {
+				return Effect{}, nil, false, b.invalid(seg.Index, "the board never acknowledged segment %d (a record of it came without a go event)", seg.Index)
+			}
+		}
 		return Effect{}, nil, false, nil
 	}
 	var tEnd int64
@@ -217,11 +298,21 @@ func (b *NativeBoard) complete(seg SegmentSpec, next *SegmentSpec) (Effect, []re
 		return Effect{}, nil, false, nil
 	}
 	eff := Effect{T: time.Duration(g.T) * time.Microsecond, Applied: meterline.Applied(g.K, g.Max)}
+	if d := eff.Applied - seg.Duty; d > 1/float64(g.Max) || d < -1/float64(g.Max) {
+		return Effect{}, nil, false, b.invalid(seg.Index, "the board applied duty %g for segment %d, which asked for %g", eff.Applied, seg.Index, seg.Duty)
+	}
 	var out []recording.Sample
 	keep := b.recs[:0]
 	for _, r := range b.recs {
 		switch {
 		case r.Seg == seg.Index:
+			if r.K != g.K {
+				return Effect{}, nil, false, b.invalid(seg.Index,
+					"a sample record of segment %d carries level %d, its go event %d: the board did not hold the duty it acknowledged", seg.Index, r.K, g.K)
+			}
+			if r.T < g.T || r.T > tEnd {
+				return Effect{}, nil, false, b.invalid(seg.Index, "a sample record of segment %d is stamped %d us, outside the segment (%d to %d us)", seg.Index, r.T, g.T, tEnd)
+			}
 			out = append(out, recording.Sample{Seq: int64(r.Seq), T: r.T, N: r.N[b.o.Port-1]})
 		case r.Seg > seg.Index:
 			keep = append(keep, r)

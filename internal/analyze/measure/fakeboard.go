@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/meterline"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
@@ -55,19 +55,6 @@ func (b *FakeBoard) SetDutyBits(bits int) error {
 	return nil
 }
 
-// quantiseDuty is the duty a PWM of bits resolution applies for the commanded duty: k = round half away
-// from zero of float32(duty) x (2^bits - 1), clamped to 0..2^bits - 1, applied k / (2^bits - 1). It is the
-// rule of meterline.Quantise of plan 07-01 (the firmware's rule, pinned by TestQuantise there and by
-// TestFakeBoardSegment here); plan 07-05 replaces this copy with that call.
-func quantiseDuty(duty float64, bits int) float64 {
-	top := float32(int(1)<<bits - 1)
-	p := float32(duty) * top
-	if !(p > 0) { // negative and NaN apply no duty
-		return 0
-	}
-	return math.Min(math.Round(float64(p)), float64(top)) / float64(top)
-}
-
 // Segment sets the duty (quantised when SetDutyBits asked for it), then steps the plant for seg.Dwell (a
 // multiple of model.Tick) and returns the Effect and the samples at every multiple of the period on the
 // way. The fake board is not device-timed, so it has no use for next.
@@ -77,7 +64,8 @@ func (b *FakeBoard) Segment(ctx context.Context, seg SegmentSpec, _ *SegmentSpec
 	}
 	b.duty = seg.Duty
 	if b.bits > 0 {
-		b.duty = quantiseDuty(seg.Duty, b.bits)
+		max := uint32(1)<<b.bits - 1
+		b.duty = meterline.Applied(meterline.Quantise(seg.Duty, max), max) // the firmware's rule (D-17)
 	}
 	eff := Effect{T: b.now, Applied: b.duty}
 	var out []recording.Sample
