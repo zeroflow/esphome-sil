@@ -116,6 +116,10 @@ Not in this phase: the calibration campaign, the pre-registered tolerance and pr
 - The maintainer's framing of the fail-safe: "it's for measurement only, no cooling". Don't build safety machinery beyond MEAS-02.
 - The board sits on the IoT network and is reachable from the dev host, so the agent can drive spikes and recordings itself, with the maintainer on call for the physical steps.
 - C6 has 4 PCNT units. Four custom count channels plus a stock `pulse_counter` cross-check would need 5. Research must settle how the cross-check coexists (share a unit, take one port's unit, or software counting on the cross-check pin) before the firmware design is fixed.
+- **Bench probe (2026-11-14, before execution):** from this dev host, the desk board is reachable on the IoT network. Native API port 6053 and ESPHome OTA port 3232 are open; port 80 is closed (no web server). The OTA handshake of the firmware currently on the board answers `OTA_RESPONSE_AUTH_OK` (0x41) without any auth challenge, so it accepts OTA **without a password**. The probe stopped after the auth step; nothing was uploaded. The first connect to 3232 failed once, then connected at once (watch for this in bench tests). Consequences:
+  - The **first flash** of the measuring firmware can go over OTA from this host (`firmware.ota.bin` via the pinned image) instead of USB. USB stays the fallback, and is the only path if the board ever stops answering. Who runs the flash stays as D-08 says (the maintainer), unless the maintainer hands the OTA step to the agent at the 07-06 Task 1 checkpoint.
+  - The measuring firmware itself sets `ota: password: !secret ota_password` (07-04, T-07-10), so OTA without a password ends with the first flash of the measuring firmware.
+  - The device address is never committed (D-02). It lives only in `${XDG_CONFIG_HOME:-$HOME/.config}/sil/bench.env`.
 
 </specifics>
 
