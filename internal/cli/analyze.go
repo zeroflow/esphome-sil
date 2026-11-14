@@ -19,10 +19,11 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
-// FanAnalyzeCmd is `sil fan-analyze`: the offline analysis verbs. None of them connects to an instance,
-// a run directory or a socket.
+// FanAnalyzeCmd is `sil fan-analyze`: the analysis verbs. Only run connects to anything, and then to a
+// measuring board on the network, never to a sil instance, a run directory or a socket.
 type FanAnalyzeCmd struct {
 	Simulate SimulateCmd `cmd:"" help:"Measure a fan file on the simulated board with a plan and write the recording (NDJSON)."`
+	Run      RunCmd      `cmd:"" help:"Measure a fan on a real board running the measuring firmware (analyze/firmware) and write the recording (NDJSON)."`
 	Verify   VerifyCmd   `cmd:"" help:"Judge a fan file against a recording: replay it through the model and print the verdict (exit 1 and code tolerance_exceeded when it fails)."`
 	Fit      FitCmd      `cmd:"" help:"Fit a recording to a schema 2 fan.toml (never into the fan library without --force-library)."`
 	Report   ReportCmd   `cmd:"" help:"Write a self-contained report.html: measured vs model, fitted parameters, unobservable values and the verdict."`
