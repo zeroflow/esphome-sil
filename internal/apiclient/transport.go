@@ -21,6 +21,18 @@ import (
 // big-endian length and the payload, one message per frame.
 
 const (
+	noisePrologue = "NoiseAPIInit\x00\x00"
+	keyLen        = 32
+
+	indicatorPlaintext = 0x00
+	indicatorNoise     = 0x01
+
+	// apiMajor and apiMinor are the API version the client announces.
+	apiMajor = 1
+	apiMinor = 10
+	// maxFramesRead is the number of messages skimmed for the HelloResponse.
+	maxFramesRead = 8
+
 	// maxFramePayload is the protocol limit of one frame (2 byte length).
 	maxFramePayload = 1<<16 - 1
 	// noiseOverhead is the ChaChaPoly tag appended to every encrypted frame.
@@ -147,26 +159,60 @@ func (s *session) read(r io.Reader, max int) (uint16, []byte, error) {
 }
 
 // helloExchange sends the HelloRequest and skims at most maxFramesRead
-// messages (each at most max bytes) for the HelloResponse.
-func helloExchange(conn net.Conn, s *session, info string, max int) (apiproto.Hello, error) {
+// messages (each at most max bytes) for the HelloResponse. The returned Hello
+// holds the HelloResponse fields; the caller adds the server hello frame's.
+func helloExchange(conn net.Conn, s *session, info string, max int) (Hello, error) {
 	if err := s.write(conn, apiproto.HelloRequest, apiproto.EncodeHelloRequest(info, apiMajor, apiMinor)); err != nil {
-		return apiproto.Hello{}, err
+		return Hello{}, err
 	}
 	for range maxFramesRead {
 		typ, payload, err := s.read(conn, max)
 		if err != nil {
-			return apiproto.Hello{}, err
+			return Hello{}, err
 		}
 		if typ != apiproto.HelloResponse {
 			continue
 		}
-		h, err := apiproto.DecodeHelloResponse(payload)
-		if err != nil {
-			return apiproto.Hello{}, perr(KindProtocol, "malformed HelloResponse")
+		var h Hello
+		if err := parseHelloResponse(payload, &h); err != nil {
+			return Hello{}, err
 		}
 		return h, nil
 	}
-	return apiproto.Hello{}, perr(KindProtocol, "no HelloResponse from the server")
+	return Hello{}, perr(KindProtocol, "no HelloResponse from the server")
+}
+
+// frame wraps payload as a noise frame: indicator 0x01, 2 byte big-endian
+// length, payload.
+func frame(payload []byte) []byte {
+	out := make([]byte, 3, 3+len(payload))
+	out[0] = indicatorNoise
+	binary.BigEndian.PutUint16(out[1:], uint16(len(payload)))
+	return append(out, payload...)
+}
+
+// readFrame reads one noise frame: indicator 0x01, 2 byte big-endian length,
+// payload. An indicator of 0x00 is the plaintext API.
+func readFrame(r io.Reader) ([]byte, error) {
+	var hdr [3]byte
+	if _, err := io.ReadFull(r, hdr[:1]); err != nil {
+		return nil, err
+	}
+	switch hdr[0] {
+	case indicatorNoise:
+	case indicatorPlaintext:
+		return nil, perr(KindPlaintextAPI, "the port answers the plaintext API (no encryption)")
+	default:
+		return nil, perr(KindProtocol, "unexpected frame indicator 0x%02x", hdr[0])
+	}
+	if _, err := io.ReadFull(r, hdr[1:]); err != nil {
+		return nil, err
+	}
+	payload := make([]byte, binary.BigEndian.Uint16(hdr[1:]))
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return nil, err
+	}
+	return payload, nil
 }
 
 // classifyWithin maps a failure to ctx's error (caller cancelled), a timeout

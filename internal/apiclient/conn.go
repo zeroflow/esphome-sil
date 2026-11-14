@@ -134,7 +134,7 @@ func Dial(ctx context.Context, addr string, key []byte, clk clock.Clock, o Optio
 	_ = nc.SetDeadline(clk.Deadline(o.DialTimeout))
 
 	sh, sess, err := handshake(nc, key)
-	var hr apiproto.Hello
+	var hr Hello
 	if err == nil {
 		hr, err = helloExchange(nc, sess, o.ClientInfo, o.MaxMessage)
 	}
@@ -149,20 +149,17 @@ func Dial(ctx context.Context, addr string, key []byte, clk clock.Clock, o Optio
 	_ = nc.SetDeadline(time.Time{}) // the device's keepalive governs a dead link
 
 	c := &Conn{
-		nc:   nc,
-		sess: sess,
-		clk:  clk,
-		opt:  o,
-		hello: Hello{
-			ServerName: sh.name, MAC: sh.mac,
-			APIMajor: hr.Major, APIMinor: hr.Minor,
-			ServerInfo: hr.ServerInfo, Name: hr.Name,
-		},
+		nc:       nc,
+		sess:     sess,
+		clk:      clk,
+		opt:      o,
+		hello:    hr,
 		done:     make(chan struct{}),
 		readFin:  make(chan struct{}),
 		discResp: make(chan struct{}),
 		listed:   make(chan struct{}),
 	}
+	c.hello.ServerName, c.hello.MAC = sh.name, sh.mac
 	go c.readLoop()
 	return c, nil
 }
