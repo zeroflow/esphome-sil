@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-05-PLAN.md
-last_updated: "2026-11-14T22:49:25.242Z"
+stopped_at: Completed 07-04-PLAN.md
+last_updated: "2026-11-14T23:10:12.395Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: a98b5339e5c9296dfd37afa86c629067dd0dfe4e
+state_head: f84b0de9a97ab4c31e5e5fa5609c0f010f03c1d3
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 37
+  completed_plans: 38
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 5 of 13
+Plan: 6 of 13
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -136,6 +136,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P02 | 14 min | 3 tasks | 7 files |
 | Phase 07 P03 | 25 min | 3 tasks | 8 files |
 | Phase 07 P05 | 75 min | 3 tasks | 12 files |
+| Phase 07 P04 | 20min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -311,6 +312,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-05: NativeBoard completes a segment on the next go event (end event for the last) plus a record stamped at or after it, and files records by their own segment tag, never by arrival
 - [Phase 07]: 07-05: the Meter stale timeout counts only sample and event lines on the injected clock; redaction runs before clipping so a cut inside the address cannot leak a fragment
 - [Phase 07]: 07-05: fake measuring device waits QueueWait 1 s of host time (not 200 ms) at an empty queue; EndEarlyAt 0 means off
+- [Phase 07]: 07-04: desk board pin table is hardware-rev-4.0a.yaml (B-sample), one stock cross-check on port 1 (choices pins:rev40a-b-sample, xcheck:one-port1); FanMeter::setup at HARDWARE - 1 is the only boot fail-safe
 
 ### Pending Todos
 
@@ -355,8 +357,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T22:49:25.162Z
-Stopped at: Completed 07-05-PLAN.md
+Last session: 2026-11-14T23:10:12.297Z
+Stopped at: Completed 07-04-PLAN.md
 Resume file: None
 
 ## Needs Human
