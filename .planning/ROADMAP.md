@@ -21,7 +21,7 @@ Full phase details: `milestones/v0.1.0-ROADMAP.md`. Requirements: `milestones/v0
 
 ## 🚧 v0.2.0 Real Fans
 
-**Milestone Goal:** The simulated fan behaves like a real, measured fan, including when it breaks, and its parameters come from measuring real fans on a Rev 3.3 board instead of assumptions.
+**Milestone Goal:** The simulated fan behaves like a real, measured fan, including when it breaks, and its parameters come from measuring real fans on a Rev 4.0 (ESP32-C6) board instead of assumptions.
 
 **Overview:** v0.2.0 moves from an assumed fan to a measured one in five vertical slices. Phase 4 replaces the linear model with fan model v2 behind one `model.Plant` and an explicit `fan.toml` schema 2, so every later phase builds on the same deterministic code path while schema 1 files keep behaving as in v0.1.0. Phase 5 puts runtime fault injection on top of that model, end to end from CLI/JSON to the web page. Phase 6 builds the whole analysis chain (recording, replay, fit, verify, report) offline against synthetic fans, in parallel with Phase 5. Phase 7 brings in the real board and is bench-first (corrected 2026-11-13: boards are plentiful, so bench time is not the scarce resource): hardware spikes open the phase, then the thinnest path to one real Arctic recording through fit, verify and report, and only then the hardening of the measuring firmware, the Go native API client and `sil fan-analyze run`. Synthetic recovery through the host firmware stays as a regression test and no longer gates real data. Phase 8 is the human-gated calibration campaign: the Arctic P12 is measured, fitted and verified on a held-out recording, closing assumption A1 (Noctua deferred to v0.3).
 
@@ -34,7 +34,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Fan Model v2** - Nonlinear up/down curves, start/stop and coast-down, quantised noisy tach, airflow and power, on an explicit `fan.toml` schema 2 with provenance; schema 1 unchanged (completed 2026-11-11)
 - [x] **Phase 5: Fault Injection** - Stuck, frozen, late/no start, tach faults, unplug/replug and degraded fans, switched at runtime from CLI/JSON and the web page, visible in status, watch and the scopes (completed 2026-11-12)
 - [x] **Phase 6: fan-analyze Offline Core** - Versioned recordings, model replay, fit to schema 2, held-out verify verdict and a self-contained `report.html`, working end to end on synthetic fans with no hardware (synthetic bands and tolerance are regression checks, not acceptance of real fans) (completed 2026-11-14)
-- [ ] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 3.3 measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test
+- [ ] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 4.0 (ESP32-C6) measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test
 - [ ] **Phase 8: Arctic P12 Calibration** - Arctic P12 measured on the real board, fitted, verified on a held-out recording within the stated tolerance and promoted into the library; A1 closed
 
 ## Phase Details
@@ -47,7 +47,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Requirements**: MODEL-05, MODEL-06, MODEL-07, MODEL-08, MODEL-09, MODEL-10, MODEL-11, MODEL-12
 **Gate**: none (offline, automated; no hardware)
 **Research**: standard patterns. One in-phase check (spike S7): confirm that the 30 rpm steps from the Go pulse accumulator survive the firmware's 1 s mean; analytic quantisation is the fallback
-**Open assumption (A11, to be confirmed on hardware in Phase 7/8)**: 30 rpm per pulse assumes that Rev 3.3 counts its tach like Rev 1.0-3.1 (`pulse_counter` with `multiply: 0.5`, `update_interval: 1s`). The Rev 3.3 hardware YAML read at plan revision (2026-11-10) has no `pulse_counter`. The sim side follows `sim_sensor.h` (1 s time-weighted mean), and the board constants are single values in `internal/model`.
+**Open assumption (A11, to be confirmed on hardware in Phase 7/8)**: 30 rpm per pulse assumes that Rev 3.3 counts its tach like Rev 1.0-3.1 (`pulse_counter` with `multiply: 0.5`, `update_interval: 1s`). The Rev 3.3 hardware YAML read at plan revision (2026-11-10) has no `pulse_counter`. The sim side follows `sim_sensor.h` (1 s time-weighted mean), and the board constants are single values in `internal/model`. Phase 7 measures on Rev 4.0 (ESP32-C6, 07-CONTEXT D-05), whose hardware package uses the same convention (`pulse_counter`, `multiply: 0.5`, `update_interval: 1s`); spikes S0 and S1 confirm it on the board (D-07).
 **Success Criteria** (what must be TRUE):
   1. With a schema 2 fan on a port, sweeping duty up and then down through the firmware's fan entity shows RPM in `sil status` and `sil watch` following the fan's separate up and down curves: monotone in each direction, interpolated between table points, and different on the way down than on the way up at the same duty.
   2. From standstill the fan stays at 0 rpm until duty reaches its start duty (at or above it; amended 2026-11-11 at plan revision), then spins up after its start delay; once running it keeps turning down to its lower stop duty and below that coasts to 0 with its own dynamics. A fan marked "never stops" holds its floor RPM at 0 % duty.
@@ -180,22 +180,52 @@ Plans:
 
 ### Phase 7: Measuring Firmware and Board Link
 
-**Goal**: A real fan on a real Rev 3.3 board is recorded as early as possible, and what the recording shows shapes the rest. Hardware spikes settle the instrument design, one real Arctic P12 recording goes through the Phase 6 chain, and then the measuring firmware (fail-safe at 100 %), the Go native API client and `sil fan-analyze run` are hardened so a board can be measured safely and repeatably.
+**Goal**: A real fan on a real Rev 4.0 (ESP32-C6) board is recorded as early as possible, and what the recording shows shapes the rest. Hardware spikes settle the instrument design, one real Arctic P12 recording goes through the Phase 6 chain, and then the measuring firmware (fail-safe at 100 %), the Go native API client and `sil fan-analyze run` are hardened so a board can be measured safely and repeatably.
 **Mode:** mvp
 **Depends on**: Phase 6 (recording format, fit, verify, report)
 **Requirements**: MEAS-01, MEAS-02, MEAS-03, MEAS-04, MEAS-05, MEAS-06, ANLZ-07
-**Gate**: hardware + human. A real Rev 3.3 board with a single Arctic P12 must be on the bench from the start of the phase (spikes, first flash, first recording, fail-safe checks). Boards are plentiful, so the bench is not a reason to defer any of this. The one-time toolchain fetch is the documented locality exception (accepted 2026-11-10)
+**Gate**: hardware + human. A real Rev 4.0 B-sample (ESP32-C6) board with a single Arctic P12 must be on the bench from the start of the phase (spikes, first flash, first recording, fail-safe checks). Boards are plentiful, so the bench is not a reason to defer any of this. The one-time toolchain fetch is the documented locality exception (accepted 2026-11-10)
 **Ordering rule (2026-11-13)**: bench-first. Plan the waves as spikes, then the thinnest path to a real recording (criterion 2), then hardening (criteria 3 to 5). Nothing synthetic gates real data. Any tolerance, band, plan or format choice that Phase 6 made on synthetic fans is open to change once the first real recording exists.
-**Research**: deeper research needed. Open questions: instrument design (cumulative counts first, ISR edge timestamps only if spike S1 shows counts are insufficient), ESP32-S2 PCNT unit count and ISR latency, device-stamped sample delivery over the native API, native API message IDs from the pinned 2026.10.1 `api.proto`, and how Rev 3.3 counts its tach (Phase 4 assumption A11: `multiply: 0.5`, 1 s window, 30 rpm per pulse)
+**Research**: deeper research needed. Open questions: instrument design (cumulative counts first, ISR edge timestamps only if spike S1 shows counts are insufficient), ESP32-C6 PCNT unit count (answered: 4 units, 07-RESEARCH Q1) and ISR latency, device-stamped sample delivery over the native API, native API message IDs from the pinned 2026.10.1 `api.proto`, and how Rev 4.0 counts its tach (Phase 4 assumption A11: `multiply: 0.5`, 1 s window, 30 rpm per pulse)
+**Board amendment (2026-11-14, 07-CONTEXT D-05)**: the bench board is a Rev 4.0 B-sample (ESP32-C6-MINI-1-N4, 4 MB, esp-idf), not a Rev 3.3 (ESP32-S2). The board wording of this phase, of Phase 8 criterion 1 and of the milestone goal names Rev 4.0 / ESP32-C6; Phase 2 and Phase 6 history is unchanged.
 **Success Criteria** (what must be TRUE):
-  1. The spike results from a real Rev 3.3 board are recorded (tach count fidelity under Wi-Fi load, achievable sample rate, cold-cache ESP32-S2 build, fail-safe behaviour), and the measuring firmware's design follows from them.
+  1. The spike results from a real Rev 4.0 (ESP32-C6) board are recorded (tach count fidelity under Wi-Fi load, achievable sample rate, cold-cache ESP32-C6 (esp-idf) build, fail-safe behaviour), and the measuring firmware's design follows from them.
   2. One real Arctic P12 recording, taken on the bench through the thinnest path that works (a single fan, the maintainer present, the full preflight and abort handling not yet required), is read by `fit`, `verify` and `report`. What it shows is written down: the sample rate and format the board really delivers, the real tach noise and repeatability, and every place the v2 model or the built-in plans do not fit. The changes that follow (a `rec_schema` bump, plan timings, a model iteration as a decimal phase if needed) are made or scheduled before the hardening work builds on them.
   3. `make analyze-firmware` builds the measuring firmware (`analyze/firmware/`) through the pinned ESPHome image, and after the documented one-time toolchain fetch a rebuild with the network off succeeds. On the board, the firmware sets all fans to 100 % on boot and whenever the client disconnects, with no host attached and no flash writes.
   4. On command the board runs step, start and stop sequences itself and delivers device-timestamped, sequence-numbered tach counts at the rate the spikes established, with one stock `pulse_counter` channel alongside as a cross-check.
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: TBD
+**Plans**: 13 plans (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12)
+
+Plans:
+**Wave 1** *(no board)*
+- [ ] 07-01-PLAN.md — Tracer: portable measuring-firmware core (sequencer FIFO, batched sample lines, fail-safe) and its wire grammar pinned by vectors read by the C++ test and the Go meterline parser
+- [ ] 07-02-PLAN.md — Go native API client: Noise-only transport split from probe.go, golden-tested message codec, long-lived Conn (pings, disconnect, entities by name), fake server
+- [ ] 07-03-PLAN.md — Board.Segment seam with lookahead (D-13), 11-bit FakeBoard (`simulate --duty-bits`), G-WR-03 fix (Span.Duty is the plan duty, D-12)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 07-04-PLAN.md — Firmware-surface decision checkpoint (pin table, stock cross-check layout, ramp primitive), fan_meter ESPHome component (PCNT x4, esp_timer, ledc 11-bit, stock ISR cross-check), meter-c6.yaml, `make analyze-firmware` with cold-cache build (S3) and offline rebuild, bench README
+- [ ] 07-05-PLAN.md — Meter session, NativeBoard, fake measuring device, bare `sil fan-analyze run` (D-09), codes board_unreachable / board_firmware_mismatch / measurement_invalid
+
+**Wave 3** *(blocked on Wave 2 completion; 07-06 needs board + maintainer, 07-13 runs alongside)*
+- [ ] 07-06-PLAN.md — First flash (human), spikes S0 (pins, ppr), S5 (duty), S6 (timing), S1 (count fidelity), S2 (rate); a named route for every firmware-changing spike outcome; 07-SPIKES.md; run defaults from S2
+- [ ] 07-13-PLAN.md — Firmware guards split from 07-04: `make analyze-firmware-offline-check` (MEAS-04), config lint with mutation subtests (fail-safe wiring, no flash writes, measurement defaults), pin and cross-check golden with the drift test
+
+**Wave 4** *(blocked on Wave 3 completion; board + maintainer)*
+- [ ] 07-07-PLAN.md — Spike S4 on the board: fail-safe on kill, abort, silent link and power cycle (human), flash-write audit, stray connection; 07-SPIKES.md decisions
+
+**Wave 5** *(blocked on Wave 4 completion; board + maintainer)*
+- [ ] 07-08-PLAN.md — First real Arctic P12 recording (default + holdout, plans unchanged) through fit, verify and report; 07-FINDINGS.md; scrubbed fixtures in testdata/real/; maintainer decision on dispositions
+
+**Wave 6** *(blocked on Wave 5 completion; hardening)*
+- [ ] 07-09-PLAN.md — `run` hardening: abort to 100 % on every exit path, gap rule with `<out>.invalid`, stock cross-check report, preflight (D-19), bench check
+- [ ] 07-10-PLAN.md — Host twin of the measuring firmware (sim_bus mode count, meter-host.yaml) and the MEAS-05 contract test against `sil up`
+- [ ] 07-11-PLAN.md — Phase 6 review debt on real data: stop-duty profile at true minima (G-WR-01, G-IN-01), pinned rule (G-WR-02), G-IN-02..04
+
+**Wave 7** *(blocked on Wave 6 completion)*
+- [ ] 07-12-PLAN.md — ANLZ-07 legs (quantised fake board, host firmware via the real `run`), README, all gates, requirements closed
+
 **UI hint**: no
 
 ### Phase 8: Arctic P12 Calibration
@@ -207,7 +237,7 @@ Plans:
 **Gate**: hardware + human checkpoints: (1) bench setup, with the fan SKU recorded (repo cites ACFAN00120A, research fetched ACFAN00170A; both pages are identical, so Phase 4 deferred the SKU here, D-04 amendment) and a single fan on the chosen port; (2) preflight; (3) device-side run including the repeatability pass; (4) maintainer review of the report
 **Research**: none beyond Phases 6 and 7. First contact with real fan behaviour happens in Phase 7 (criterion 2), so a model iteration is scheduled there; this phase keeps a budget of one more decimal phase in case the campaign still shows behaviour the v2 model cannot express
 **Success Criteria** (what must be TRUE):
-  1. The Arctic P12 is measured on the real Rev 3.3 board with a repeatability pass, and the tolerance (`floor` and `k` in `max(floor, k × repeatability)`) is set from that real repeatability, not carried over from the provisional synthetic `DefaultTolerance`, and recorded before the held-out recording is taken.
+  1. The Arctic P12 is measured on the real Rev 4.0 (ESP32-C6) board with a repeatability pass, and the tolerance (`floor` and `k` in `max(floor, k × repeatability)`) is set from that real repeatability, not carried over from the provisional synthetic `DefaultTolerance`, and recorded before the held-out recording is taken.
   2. `fans/arctic-p12-pwm-pst.toml` is replaced by the measured schema 2 file through a reviewed change (never auto-promoted). `sil fans` shows every value the campaign could observe as `measured` and the rest as `datasheet` or `unobservable`. The test suite and `make test-contract` pass with the new file, and A1 is closed in STATE.md.
   3. `sil fan-analyze verify` on a held-out recording that was not used in the fit returns pass within the stated tolerance.
   4. The maintainer checks `report.html` (measured vs. model for sweep, step and start/stop, fitted parameters, verdict) and accepts it; the Noctua NF-A12x25 entry stays marked `assumed` (CAL-03 deferred to v0.3).
@@ -225,5 +255,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 0/12 | Planned | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

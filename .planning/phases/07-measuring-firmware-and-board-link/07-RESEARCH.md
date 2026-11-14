@@ -518,17 +518,25 @@ Text amendments (D-05): ROADMAP.md lines 24, 37, 50, 183, 187, 189, 191, 210 ("R
 | A8 | ISR cross-check and PCNT can share a pad at runtime | Q1 | cross-check unusable; fall back to cross-checking against nominal rpm, S1 decides |
 | A9 | Existing Phase 6 recovery bands hold for the host leg | Q7 | ANLZ-07 needs its own calibration |
 
-## Open Questions
+## Open Questions (RESOLVED)
+
+Annotated at plan revision (2026-11-14): every question carries its disposition, **RESOLVED** (decided, with the owning plan) or **GATED** (decided at the named blocking checkpoint, and not before).
 
 1. **Which hardware package is the bench board?**
    - Known: B-sample YAML -> `hardware-rev-4.0a.yaml` (verified); CONTEXT cites the C-sample base file.
    - Unclear: whether the desk board matches (reworked boards exist: the C-sample 4 MB variant is a separate file).
    - Recommendation: ask the maintainer to confirm the silkscreen revision before S0; S0 is the proof either way.
+   - **GATED:** decided by the maintainer at the 07-04 Task 1 `checkpoint:decision` (option group `pins:`) before any pin is written; proven by spike S0 at 07-06 Task 2, whose failure takes route R-S0-PINS (07-06); the choice is pinned by the golden and TestPinDrift of 07-13.
 2. **Immediate fail-safe on Wi-Fi loss (`wifi: on_disconnect`)?** Beyond MEAS-02 and D-18's "no extra machinery" but only one trigger; recommend adding it and noting it in the README, maintainer decides.
+   - **RESOLVED:** not adopted, because locked decision D-18 rules out safety machinery beyond MEAS-02 (07-04, assumption OQ2-WIFI). Spike S4(d) at 07-07 measures the silent-link latency through the API keepalive, and 07-SPIKES.md records it for the maintainer (route R-S4-SILENT); a Wi-Fi-loss trigger is added only with the maintainer's agreement there.
 3. **Overlapped last-record publishing as loss insurance** if S2 shows coalescing loss: contradicts the spirit of D-15 (a one-record ring); only adopt with the maintainer's agreement.
+   - **RESOLVED:** not adopted, per D-15 (gaps recorded, no resend); 07-07 Task 3 states it in the 07-SPIKES.md Decisions section. If S2 shows coalescing loss, route R-S2-RATE (07-06) takes it to the maintainer, who alone can adopt it.
 4. **Where invalid recordings go** (`<out>.invalid` recommended) and whether the gap defaults need flags beyond the three numbers.
+   - **RESOLVED:** `<out>.invalid` (atomic write, named in the error detail); the gap defaults are the three numbers of Q10 plus the other-port and reset rules, all flags, with defaults from 07-SPIKES.md S2 and 07-FINDINGS.md (07-09, assumption OQ4-INVALID).
 5. **ANLZ-07 run length and bands:** the full `default` plan is ~21 min real time. Opt-in long target vs a trimmed plan with relaxed bands is a planner/maintainer call.
+   - **RESOLVED:** the full `default` plan once, in the opt-in long target `make e2e-meter-recovery` (not in `make check` or `make e2e`), judged with the unchanged Phase 6 bands; a band miss goes to the maintainer and is never widened by the executor (07-12, assumption OQ5-LENGTH).
 6. **`rec_schema` additions** (header fields for ledc bits, firmware id, per-sample segment index) are decided in `07-FINDINGS.md`; the segment index in sample records is firmware-side only until then.
+   - **GATED:** decided in 07-FINDINGS.md at the 07-08 Task 3 `checkpoint:decision` (assumption OQ6-REC-SCHEMA), after the first real recording; until then the segment index and the applied duty k travel only in the device's sample records (07-01 grammar), and a bump keeps the rec_schema 1 reader for the committed fixtures (D-11).
 
 ## Environment Availability
 
