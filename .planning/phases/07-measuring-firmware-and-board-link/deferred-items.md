@@ -1,3 +1,4 @@
 # Phase 7 deferred items
 
 - **internal/engine flaky test (found in 07-05, out of scope):** `TestEngineReplugHoldFanClimbsToMinRPM` once failed `make check` with "Fail in goroutine after TestEngineReplugHoldFanClimbsToMinRPM has completed" (`internal/engine/engine_test.go:64`, the firmware double's `readLoop` calling `t.Errorf` after the test ended) while `internal/cli` ran in parallel. The package passes `go test -race -count=3` on its own. Not touched by any Phase 7 plan.
+- **internal/engine second timing flake (found in 07-04, out of scope):** `TestReplayMatchesEngine/pulse_tach` failed once in a full `make check` ("rpm frames: engine 252, replay 265 (after send-on-change)", `internal/engine/replay_equivalence_test.go:166`) under heavy parallel load (about 28 CPU-minutes across packages). It passes alone with `go test -race -count=1 -run TestReplayMatchesEngine ./internal/engine/`. 07-04 changed no Go file.
