@@ -344,7 +344,7 @@ func (m *Meter) decode(st apiproto.State) (it Item, ok bool, err error) {
 				if errors.As(perr, &le) {
 					msg = le.Msg
 				}
-				return Item{}, false, m.errf(CodeBoardFirmwareMismatch, nil, "the info text of the board is not the measuring firmware's: %s", clip(msg))
+				return Item{}, false, m.errf(CodeBoardFirmwareMismatch, nil, "the info text of the board is not the measuring firmware's: %s", m.clip(msg))
 			}
 			return Item{}, false, m.badLine("info text", perr)
 		}
@@ -362,12 +362,14 @@ func (m *Meter) badLine(what string, err error) error {
 	if errors.As(err, &le) {
 		msg = le.Msg
 	}
-	return m.errf(CodeMeasurementInvalid, map[string]any{"reason": "malformed_line"}, "the board sent a malformed %s: %s", what, clip(msg))
+	return m.errf(CodeMeasurementInvalid, map[string]any{"reason": "malformed_line"}, "the board sent a malformed %s: %s", what, m.clip(msg))
 }
 
-// clip bounds device-controlled text in a message.
-func clip(s string) string {
+// clip bounds device-controlled or network-controlled text in a message. It redacts first and cuts
+// afterwards: a cut that fell inside the address would leave a fragment the redactor no longer matches.
+func (m *Meter) clip(s string) string {
 	const max = 160
+	s = m.red.apply(s)
 	if len(s) > max {
 		return s[:max] + "..."
 	}
@@ -392,7 +394,7 @@ func (m *Meter) connError(ctx context.Context, err error) error {
 	}
 	var pe *apiclient.ProbeError
 	if !errors.As(err, &pe) {
-		return m.errf(CodeBoardUnreachable, nil, "the connection to the board failed: %s", clip(err.Error()))
+		return m.errf(CodeBoardUnreachable, nil, "the connection to the board failed: %s", m.clip(err.Error()))
 	}
 	detail := map[string]any{"kind": pe.Kind}
 	switch pe.Kind {
