@@ -394,9 +394,8 @@ func TestConnRefuses(t *testing.T) {
 				t.Fatal(err)
 			}
 			for i := range 10 {
-				if err := sc.Send(apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(2, "s"+string(rune('a'+i)), false)); err != nil {
-					t.Fatal(err)
-				}
+				// The client ends the connection at the third state; later sends may fail.
+				_ = sc.Send(apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(2, "s"+string(rune('a'+i)), false))
 			}
 		}},
 	}

@@ -123,8 +123,8 @@ func (s *session) write(w io.Writer, typ uint16, payload []byte) error {
 }
 
 // read reads and decrypts one message. A message that declares more payload
-// than its frame holds is a protocol error.
-func (s *session) read(r io.Reader) (uint16, []byte, error) {
+// than its frame holds, or more than max bytes, is a protocol error.
+func (s *session) read(r io.Reader, max int) (uint16, []byte, error) {
 	enc, err := readFrame(r)
 	if err != nil {
 		return 0, nil, err
@@ -140,17 +140,20 @@ func (s *session) read(r io.Reader) (uint16, []byte, error) {
 	if 4+n > len(dec) {
 		return 0, nil, perr(KindProtocol, "truncated server message")
 	}
+	if n > max {
+		return 0, nil, perr(KindProtocol, "a server message of %d bytes exceeds the limit of %d", n, max)
+	}
 	return typ, dec[4 : 4+n], nil
 }
 
 // helloExchange sends the HelloRequest and skims at most maxFramesRead
-// messages for the HelloResponse.
-func helloExchange(conn net.Conn, s *session, info string) (apiproto.Hello, error) {
+// messages (each at most max bytes) for the HelloResponse.
+func helloExchange(conn net.Conn, s *session, info string, max int) (apiproto.Hello, error) {
 	if err := s.write(conn, apiproto.HelloRequest, apiproto.EncodeHelloRequest(info, apiMajor, apiMinor)); err != nil {
 		return apiproto.Hello{}, err
 	}
 	for range maxFramesRead {
-		typ, payload, err := s.read(conn)
+		typ, payload, err := s.read(conn, max)
 		if err != nil {
 			return apiproto.Hello{}, err
 		}

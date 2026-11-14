@@ -125,7 +125,7 @@ func IsListEntity(msgType uint16) bool {
 // IsState reports whether msgType is a state message DecodeState handles.
 func IsState(msgType uint16) bool {
 	switch msgType {
-	case SensorStateResponse, TextSensorStateResponse:
+	case SensorStateResponse, SwitchStateResponse, TextSensorStateResponse, NumberStateResponse, TextStateResponse:
 		return true
 	}
 	return false
@@ -375,15 +375,31 @@ func EncodeTextSensorState(key uint32, s string, missing bool) []byte {
 	return appendBool(b, 3, missing)
 }
 
-// DecodeState reads a state message of the given type.
+// EncodeSensorState is SensorStateResponse{key=1, state=2 float,
+// missing_state=3} (server side).
+func EncodeSensorState(key uint32, v float32, missing bool) []byte {
+	b := appendFixed32(nil, 1, key)
+	b = appendFloat(b, 2, v)
+	return appendBool(b, 3, missing)
+}
+
+// DecodeState reads a state message of the given type. All five share
+// key=1 (fixed32) and state=2; the type of state and the number of the
+// missing_state field differ (the switch has it at 4, the others at 3).
 func DecodeState(msgType uint16, b []byte) (State, error) {
 	var st State
 	missingField := uint32(3)
 	switch msgType {
 	case SensorStateResponse:
 		st.Kind = KindSensor
+	case SwitchStateResponse:
+		st.Kind, missingField = KindSwitch, 4
 	case TextSensorStateResponse:
 		st.Kind = KindTextSensor
+	case NumberStateResponse:
+		st.Kind = KindNumber
+	case TextStateResponse:
+		st.Kind = KindText
 	default:
 		return State{}, ErrUnknownMessage
 	}
@@ -396,9 +412,11 @@ func DecodeState(msgType uint16, b []byte) (State, error) {
 		switch {
 		case f.num == 1:
 			st.Key, err = f.fixed32()
-		case f.num == 2 && st.Kind == KindSensor:
+		case f.num == 2 && (st.Kind == KindSensor || st.Kind == KindNumber):
 			st.Value, err = f.float()
-		case f.num == 2 && st.Kind == KindTextSensor:
+		case f.num == 2 && st.Kind == KindSwitch:
+			st.Bool, err = f.boolean()
+		case f.num == 2:
 			st.Text, err = f.str()
 		case f.num == missingField:
 			st.Missing, err = f.boolean()
@@ -439,24 +457,102 @@ func DecodeTextCommand(b []byte) (key uint32, s string, err error) {
 	return key, s, nil
 }
 
+// EncodeNumberCommand is NumberCommandRequest{key=1, state=2 float}.
+func EncodeNumberCommand(key uint32, v float32) []byte {
+	b := appendFixed32(nil, 1, key)
+	return appendFloat(b, 2, v)
+}
+
+// EncodeButtonCommand is ButtonCommandRequest{key=1}.
+func EncodeButtonCommand(key uint32) []byte { return appendFixed32(nil, 1, key) }
+
+// EncodeSwitchCommand is SwitchCommandRequest{key=1, state=2 bool}.
+func EncodeSwitchCommand(key uint32, on bool) []byte {
+	return appendBool(appendFixed32(nil, 1, key), 2, on)
+}
+
+// EncodeSubscribeLogs is SubscribeLogsRequest{level=1 (enum LogLevel, DEBUG
+// is 5), dump_config=2}.
+func EncodeSubscribeLogs(level uint32, dumpConfig bool) []byte {
+	return appendBool(appendUint(nil, 1, level), 2, dumpConfig)
+}
+
+// EncodeDeviceInfo is DeviceInfoResponse{name=2, mac_address=3,
+// esphome_version=4, compilation_time=5, model=6, friendly_name=13} (server
+// side).
+func EncodeDeviceInfo(d DeviceInfo) []byte {
+	b := appendString(nil, 2, d.Name)
+	b = appendString(b, 3, d.MAC)
+	b = appendString(b, 4, d.ESPHomeVersion)
+	b = appendString(b, 5, d.CompilationTime)
+	b = appendString(b, 6, d.Model)
+	return appendString(b, 13, d.FriendlyName)
+}
+
+// DecodeDeviceInfo reads a DeviceInfoResponse; other fields are skipped.
+func DecodeDeviceInfo(b []byte) (DeviceInfo, error) {
+	var d DeviceInfo
+	for len(b) > 0 {
+		f, rest, err := nextField(b)
+		if err != nil {
+			return DeviceInfo{}, err
+		}
+		b = rest
+		switch f.num {
+		case 2:
+			d.Name, err = f.str()
+		case 3:
+			d.MAC, err = f.str()
+		case 4:
+			d.ESPHomeVersion, err = f.str()
+		case 5:
+			d.CompilationTime, err = f.str()
+		case 6:
+			d.Model, err = f.str()
+		case 13:
+			d.FriendlyName, err = f.str()
+		}
+		if err != nil {
+			return DeviceInfo{}, err
+		}
+	}
+	return d, nil
+}
+
 // Log is one SubscribeLogsResponse.
 type Log struct {
 	Level   uint32
 	Message string
 }
 
-// Stubs of the messages beyond the tracer path; the behaviour follows.
+// EncodeLog is SubscribeLogsResponse{level=1, message=3 bytes} (server side).
+func EncodeLog(level uint32, msg []byte) []byte {
+	b := appendUint(nil, 1, level)
+	if len(msg) == 0 {
+		return b
+	}
+	b = binary.AppendUvarint(appendTag(b, 3, 2), uint64(len(msg)))
+	return append(b, msg...)
+}
 
-func EncodeNumberCommand(key uint32, v float32) []byte         { return nil }
-func EncodeButtonCommand(key uint32) []byte                    { return nil }
-func EncodeSwitchCommand(key uint32, on bool) []byte           { return nil }
-func EncodeSubscribeLogs(level uint32, dumpConfig bool) []byte { return nil }
-func EncodeSensorState(key uint32, v float32, missing bool) []byte {
-	return nil
+// DecodeLog reads a SubscribeLogsResponse; the message is kept byte for byte.
+func DecodeLog(b []byte) (Log, error) {
+	var l Log
+	for len(b) > 0 {
+		f, rest, err := nextField(b)
+		if err != nil {
+			return Log{}, err
+		}
+		b = rest
+		switch f.num {
+		case 1:
+			l.Level, err = f.uint()
+		case 3:
+			l.Message, err = f.str()
+		}
+		if err != nil {
+			return Log{}, err
+		}
+	}
+	return l, nil
 }
-func EncodeDeviceInfo(d DeviceInfo) []byte { return nil }
-func DecodeDeviceInfo(b []byte) (DeviceInfo, error) {
-	return DeviceInfo{}, ErrUnknownMessage
-}
-func EncodeLog(level uint32, msg []byte) []byte { return nil }
-func DecodeLog(b []byte) (Log, error)           { return Log{}, ErrUnknownMessage }

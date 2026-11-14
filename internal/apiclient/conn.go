@@ -3,10 +3,12 @@ package apiclient
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +24,9 @@ const (
 	// KindMissingEntity: the board does not offer a wanted entity.
 	KindMissingEntity = "missing_entity"
 )
+
+// maxText is the longest text command (bytes) a text entity accepts.
+const maxText = 255
 
 // Defaults of Options.
 const (
@@ -100,6 +105,12 @@ type Conn struct {
 	listing    []apiproto.Entity
 	listed     chan struct{} // closed when the entity list is complete
 	states     chan apiproto.State
+	logs       chan apiproto.Log
+	diWait     chan struct{} // closed by the reader when the DeviceInfo answer arrives
+	devInfo    apiproto.DeviceInfo
+
+	diMu        sync.Mutex // one DeviceInfo request at a time
+	droppedLogs atomic.Uint64
 }
 
 // Dial connects to addr (host:port), runs the Noise handshake with the raw
@@ -125,7 +136,7 @@ func Dial(ctx context.Context, addr string, key []byte, clk clock.Clock, o Optio
 	sh, sess, err := handshake(nc, key)
 	var hr apiproto.Hello
 	if err == nil {
-		hr, err = helloExchange(nc, sess, o.ClientInfo)
+		hr, err = helloExchange(nc, sess, o.ClientInfo, o.MaxMessage)
 	}
 	if err == nil && !stop() {
 		err = dctx.Err() // the budget ended while the exchange finished
@@ -191,8 +202,24 @@ func (c *Conn) isDone() bool {
 	}
 }
 
-// Close ends the connection. A second call returns nil.
+// Close tells the board it is leaving (DisconnectRequest), waits at most
+// Options.RequestTimeout for the answer and closes the connection, so the
+// board sees a clean disconnect. A second call returns nil once the first has
+// finished.
 func (c *Conn) Close() error {
+	if !c.closing.CompareAndSwap(false, true) {
+		<-c.readFin
+		return nil
+	}
+	if !c.isDone() && c.send(apiproto.DisconnectRequest, nil) == nil {
+		rctx, cancel := clock.WithTimeout(context.Background(), c.clk, c.opt.RequestTimeout)
+		select {
+		case <-c.discResp:
+		case <-c.done:
+		case <-rctx.Done():
+		}
+		cancel()
+	}
 	c.fail(perr(KindClosed, "the connection was closed by the client"))
 	<-c.readFin
 	return nil
@@ -258,7 +285,7 @@ func (c *Conn) readLoop() {
 	defer close(c.readFin)
 	defer c.readerExit()
 	for {
-		typ, payload, err := c.sess.read(c.nc)
+		typ, payload, err := c.sess.read(c.nc, c.opt.MaxMessage)
 		if err != nil {
 			c.fail(c.ioErr(err))
 			return
@@ -280,6 +307,9 @@ func (c *Conn) readerExit() {
 	c.readerDone = true
 	if c.states != nil {
 		close(c.states)
+	}
+	if c.logs != nil {
+		close(c.logs)
 	}
 }
 
@@ -324,7 +354,37 @@ func (c *Conn) dispatch(typ uint16, payload []byte) error {
 		if ch != nil {
 			select {
 			case ch <- st:
-			case <-c.done:
+			default:
+				// The measurement layer counts on seeing every state or
+				// failing: a full buffer ends the connection, nothing is dropped.
+				return perr(KindProtocol, "the state buffer of %d is full: the reader of the states channel is too slow", cap(ch))
+			}
+		}
+	case typ == apiproto.DeviceInfoResponse:
+		d, err := apiproto.DecodeDeviceInfo(payload)
+		if err != nil {
+			return perr(KindProtocol, "malformed device info: %v", err)
+		}
+		c.mu.Lock()
+		if c.diWait != nil {
+			c.devInfo = d
+			close(c.diWait)
+			c.diWait = nil
+		}
+		c.mu.Unlock()
+	case typ == apiproto.SubscribeLogsResponse:
+		l, err := apiproto.DecodeLog(payload)
+		if err != nil {
+			return perr(KindProtocol, "malformed log message: %v", err)
+		}
+		c.mu.Lock()
+		ch := c.logs
+		c.mu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- l:
+			default:
+				c.droppedLogs.Add(1) // logs are diagnostics: never worth ending a measurement
 			}
 		}
 	}
@@ -353,22 +413,48 @@ func (c *Conn) Entities(ctx context.Context) ([]apiproto.Entity, error) {
 	return slices.Clone(c.listing), nil
 }
 
-// Need finds the wanted entities by kind and exact name and returns them by
-// name. Every missing one is reported in a single missing_entity error.
+// Need finds the wanted entities by kind and exact name (case-sensitive
+// UTF-8 bytes, no normalisation, no trimming) and returns them by name, so
+// the names in want must be unique. Every missing one is reported in a single
+// missing_entity error that also lists what the board offered.
 func (c *Conn) Need(ctx context.Context, want []Want) (map[string]apiproto.Entity, error) {
+	for i, w := range want {
+		if slices.ContainsFunc(want[:i], func(o Want) bool { return o.Name == w.Name }) {
+			return nil, perr(KindProtocol, "Need: the name %q is wanted twice", w.Name)
+		}
+	}
 	ents, err := c.Entities(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]apiproto.Entity, len(want))
+	var missing []Want
 	for _, w := range want {
 		i := slices.IndexFunc(ents, func(e apiproto.Entity) bool { return e.Kind == w.Kind && e.Name == w.Name })
 		if i < 0 {
-			return nil, perr(KindMissingEntity, "%s %q not found", w.Kind, w.Name)
+			missing = append(missing, w)
+			continue
 		}
 		out[w.Name] = ents[i]
 	}
+	if len(missing) > 0 {
+		return nil, missingError(missing, ents)
+	}
 	return out, nil
+}
+
+func missingError(missing []Want, offered []apiproto.Entity) error {
+	var m, o []string
+	for _, w := range missing {
+		m = append(m, fmt.Sprintf("%s %q", w.Kind, w.Name))
+	}
+	if len(offered) == 0 {
+		return perr(KindMissingEntity, "the board does not offer %s; it offers no entity", strings.Join(m, ", "))
+	}
+	for _, e := range offered {
+		o = append(o, fmt.Sprintf("%s %q", e.Kind, e.Name))
+	}
+	return perr(KindMissingEntity, "the board does not offer %s; it offers %s", strings.Join(m, ", "), strings.Join(o, ", "))
 }
 
 // SubscribeStates subscribes to state changes and returns the channel they
@@ -396,28 +482,87 @@ func (c *Conn) SubscribeStates(ctx context.Context) (<-chan apiproto.State, erro
 	return ch, nil
 }
 
-// TextCommand sets the text entity with the given key.
+// TextCommand sets the text entity with the given key. The text is limited
+// to 255 bytes (bytes, not characters); a longer one is refused before
+// anything is sent.
 func (c *Conn) TextCommand(ctx context.Context, key uint32, s string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if len(s) > maxText {
+		return perr(KindProtocol, "a text command is limited to %d bytes, this one has %d", maxText, len(s))
+	}
 	return c.send(apiproto.TextCommandRequest, apiproto.EncodeTextCommand(key, s))
 }
 
-// Stubs of the methods beyond the tracer path; the behaviour follows.
-
-func (c *Conn) DeviceInfo(ctx context.Context) (apiproto.DeviceInfo, error) {
-	return apiproto.DeviceInfo{}, perr(KindProtocol, "not implemented")
-}
-
-func (c *Conn) SubscribeLogs(ctx context.Context, level uint32) (<-chan apiproto.Log, error) {
-	return nil, perr(KindProtocol, "not implemented")
-}
-
+// ButtonPress presses the button entity with the given key.
 func (c *Conn) ButtonPress(ctx context.Context, key uint32) error {
-	return perr(KindProtocol, "not implemented")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.send(apiproto.ButtonCommandRequest, apiproto.EncodeButtonCommand(key))
 }
 
+// NumberCommand sets the number entity with the given key.
 func (c *Conn) NumberCommand(ctx context.Context, key uint32, v float32) error {
-	return perr(KindProtocol, "not implemented")
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return c.send(apiproto.NumberCommandRequest, apiproto.EncodeNumberCommand(key, v))
 }
+
+// DeviceInfo asks the board for its device info.
+func (c *Conn) DeviceInfo(ctx context.Context) (apiproto.DeviceInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return apiproto.DeviceInfo{}, err
+	}
+	c.diMu.Lock()
+	defer c.diMu.Unlock()
+	ready := make(chan struct{})
+	c.mu.Lock()
+	c.diWait = ready
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		c.diWait = nil
+		c.mu.Unlock()
+	}()
+	if err := c.send(apiproto.DeviceInfoRequest, nil); err != nil {
+		return apiproto.DeviceInfo{}, err
+	}
+	if err := c.await(ctx, ready); err != nil {
+		return apiproto.DeviceInfo{}, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.devInfo, nil
+}
+
+// SubscribeLogs asks the board to stream its log at level (5 is DEBUG) and
+// returns the channel the lines arrive on; it is closed when the connection
+// ends. Logs are diagnostics: when the consumer is too slow a line is dropped
+// and counted (DroppedLogs) instead of ending the connection. A second call
+// changes the level and returns the same channel.
+func (c *Conn) SubscribeLogs(ctx context.Context, level uint32) (<-chan apiproto.Log, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if c.readerDone {
+		c.mu.Unlock()
+		return nil, c.err
+	}
+	if c.logs == nil {
+		c.logs = make(chan apiproto.Log, c.opt.StateBuffer)
+	}
+	ch := c.logs
+	c.mu.Unlock()
+	if err := c.send(apiproto.SubscribeLogsRequest, apiproto.EncodeSubscribeLogs(level, false)); err != nil {
+		return nil, err
+	}
+	return ch, nil
+}
+
+// DroppedLogs is the number of log lines dropped because the consumer of the
+// SubscribeLogs channel was too slow.
+func (c *Conn) DroppedLogs() uint64 { return c.droppedLogs.Load() }

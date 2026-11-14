@@ -215,6 +215,17 @@ func (s *Server) serve(c net.Conn) {
 	s.loop(sc)
 }
 
+// forward hands a message to Received; it reports false once the connection
+// was closed.
+func (sc *ServerConn) forward(typ uint16, payload []byte) bool {
+	select {
+	case sc.received <- Message{Type: typ, Payload: append([]byte(nil), payload...)}:
+		return true
+	case <-sc.quit:
+		return false
+	}
+}
+
 // loop answers the requests the server owns and forwards the rest.
 func (s *Server) loop(sc *ServerConn) {
 	for {
@@ -234,7 +245,21 @@ func (s *Server) loop(sc *ServerConn) {
 		switch typ {
 		case apiproto.HelloRequest:
 			_ = sc.Send(apiproto.HelloResponse, apiproto.EncodeHelloResponse(1, 19, "2026.10.1", s.opt.Name))
+		case apiproto.DeviceInfoRequest:
+			_ = sc.Send(apiproto.DeviceInfoResponse, apiproto.EncodeDeviceInfo(s.opt.DeviceInfo))
+		case apiproto.DisconnectRequest:
+			sc.forward(typ, payload)
+			if !s.opt.NoDisconnectAnswer {
+				_ = sc.Send(apiproto.DisconnectResponse, nil)
+				return // like the device, close after the answer
+			}
 		case apiproto.ListEntitiesRequest:
+			if s.opt.HoldEntities {
+				if !sc.forward(typ, payload) {
+					return
+				}
+				continue
+			}
 			for _, e := range s.opt.Entities {
 				mt, b, err := apiproto.EncodeListEntity(e.Kind, e.Key, e.ObjectID, e.Name)
 				if err != nil {
@@ -245,9 +270,7 @@ func (s *Server) loop(sc *ServerConn) {
 			}
 			_ = sc.Send(apiproto.ListEntitiesDoneResponse, nil)
 		default:
-			select {
-			case sc.received <- Message{Type: typ, Payload: append([]byte(nil), payload...)}:
-			case <-sc.quit:
+			if !sc.forward(typ, payload) {
 				return
 			}
 		}
