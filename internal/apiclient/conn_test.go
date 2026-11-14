@@ -152,6 +152,7 @@ func TestConnPing(t *testing.T) {
 	c, _, sc := dialMeter(t, Options{}, apitest.ServerOptions{})
 	ctx, cancel := within(60 * time.Second)
 	defer cancel()
+	clk := clock.NewReal()
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -166,6 +167,10 @@ func TestConnPing(t *testing.T) {
 				default:
 				}
 				if err := c.TextCommand(ctx, 0x11111111, "I"); err != nil {
+					return
+				}
+				// Steady write load, not a spin that starves the scheduler on one CPU.
+				if err := clk.Sleep(ctx, 200*time.Microsecond); err != nil {
 					return
 				}
 			}

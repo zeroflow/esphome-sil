@@ -58,6 +58,7 @@ type Server struct {
 
 	mu     sync.Mutex
 	raw    []net.Conn
+	sconns []*ServerConn
 	closed bool
 	wg     sync.WaitGroup
 }
@@ -85,11 +86,14 @@ func (s *Server) Conns() <-chan *ServerConn { return s.conns }
 func (s *Server) close() {
 	s.mu.Lock()
 	s.closed = true
-	raw := s.raw
+	raw, sconns := s.raw, s.sconns
 	s.mu.Unlock()
 	_ = s.ln.Close()
 	for _, c := range raw {
 		_ = c.Close()
+	}
+	for _, sc := range sconns {
+		sc.Close() // also frees a loop blocked on a full Received buffer
 	}
 	s.wg.Wait()
 }
@@ -207,6 +211,13 @@ func (s *Server) serve(c net.Conn) {
 
 	sc := &ServerConn{c: c, csR: csR, csW: csW, received: make(chan Message, 1024), quit: make(chan struct{})}
 	defer close(sc.received)
+	s.mu.Lock()
+	s.sconns = append(s.sconns, sc)
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
 	select {
 	case s.conns <- sc:
 	default:
