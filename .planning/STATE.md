@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Phase 7 context gathered
-last_updated: "2026-11-14T21:25:25.504Z"
+stopped_at: Completed 07-01-PLAN.md
+last_updated: "2026-11-14T21:47:03.682Z"
 last_activity: 2026-11-14
-last_activity_desc: Phase 6 complete, transitioned to Phase 7
-state_head: 3b5c634704163377f365e3490412e3e78c15e5e9
+last_activity_desc: Phase 07 execution started
+state_head: bc9f137679ce12849af9849561e449b0f90b538a
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 33
+  completed_plans: 34
   percent: 60
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-11-14)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 7 — Measuring Firmware and Board Link
+**Current focus:** Phase 07 — Measuring Firmware and Board Link
 
 ## Current Position
 
-Phase: 07 (Measuring Firmware and Board Link) — READY TO EXECUTE
-Plan: Not started
+Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
+Plan: 2 of 13
 Status: Ready to execute
-Last activity: 2026-11-14 — Phase 6 complete, transitioned to Phase 7
+Last activity: 2026-11-14 — Phase 07 execution started
 
 Progress: [██████░░░░] 60%
 
@@ -132,6 +132,7 @@ Progress: [██████░░░░] 60%
 | Phase 06 P09 | 4 min | 3 tasks | 3 files |
 | Phase 06 P10 | 2 sessions | 2 tasks | 2 files |
 | Phase 06 P11 | 35 min | 3 tasks | 13 files |
+| Phase 07 P01 | 45min | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -295,6 +296,9 @@ Recent decisions affecting current work:
 - [Phase 06]: 06-10: Arctic seed 28 stop.duty accepted as honestly unobservable (whole-recording gap -4.17 noise variances < FlatDelta 20); TestRecoveryThresholds allows stop measured-in-band OR unobservable-with-reason; FlatDelta and profileWindow untouched; 06-12 must record it in deferred-items.md
 - [Phase 06]: 06-11: start_latency is scored with k 0 and repeatability 0 (limit is floor_s alone); LoadTolerance refuses start_latency.k other than 0
 - [Phase 06]: 06-11: compare.ErrNothingToScore maps to recording_invalid (exit 2, file = recording or hold-out), ErrNoTach to invalid_argument (fan), unknown verify errors to internal
+- [Phase 07]: 07-01: sample seq starts at 1, ring (64) drops the newest record on overflow so a drop is a hole in seq; loop() merges events and samples by device-time stamp
+- [Phase 07]: 07-01: switch_due fired early re-arms the planned target; fail-safe writes ports 1..4 unconditionally and stamps fs after the last write
+- [Phase 07]: 07-01: meter_lines.tsv cmd_bad rows may carry ;after=<cmd>|<cmd> preludes; bad rows pick the Go parser by name prefix
 
 ### Pending Todos
 
@@ -339,9 +343,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-14T18:22:42.060Z
-Stopped at: Phase 7 context gathered
-Resume file: .planning/phases/07-measuring-firmware-and-board-link/07-CONTEXT.md
+Last session: 2026-11-14T21:47:03.593Z
+Stopped at: Completed 07-01-PLAN.md
+Resume file: None
 
 ## Needs Human
 
