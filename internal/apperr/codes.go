@@ -31,6 +31,7 @@ var Registry = map[string]int{
 	"library_write_refused":   ExitFailed,
 	"lint_rejected":           ExitFailed,
 	"not_running":             ExitFailed,
+	"measurement_invalid":     ExitFailed, // a run cannot yield a valid recording: the board stopped, refused, contradicted itself, or the run was interrupted
 	"operation_not_allowed":   ExitFailed,
 	"origin_rejected":         ExitFailed,
 	"plan_invalid":            ExitFailed,

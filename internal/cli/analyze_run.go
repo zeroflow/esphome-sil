@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/analyze/meterline"
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/clock"
 )
@@ -64,7 +66,7 @@ func (c *RunCmd) Run(env *runEnv) error {
 		return err
 	}
 	inputs := []outInput{{"key", c.KeyFile}}
-	if c.Plan != "" && c.Plan != "default" && c.Plan != "holdout" { // a built-in name is not a file
+	if measure.IsPlanFile(c.Plan) {
 		inputs = append(inputs, outInput{"plan", c.Plan})
 	}
 	if err := checkOutNotInput(c.Out, inputs...); err != nil {
@@ -73,6 +75,23 @@ func (c *RunCmd) Run(env *runEnv) error {
 	period := time.Duration(c.SampleMS) * time.Millisecond
 	plan, err := measure.ResolvePlan(c.Plan, period)
 	if err != nil {
+		return planError(err)
+	}
+	if _, err := meterline.FormatC(c.SampleMS, c.Batch); err != nil {
+		detail := map[string]any{"batch": c.Batch}
+		if c.SampleMS > 1000 {
+			detail = map[string]any{"sample_ms": c.SampleMS}
+		}
+		return apperr.Failed("invalid_argument", fmt.Sprintf(
+			"--sample-ms %d --batch %d: the board takes a sample period of 10 to 1000 ms, 1 to 10 records per publish and at most 2000 ms of samples per publish",
+			c.SampleMS, c.Batch), detail)
+	}
+	if err := measure.CheckLookahead(plan, c.SampleMS, c.Batch); err != nil {
+		var pe *measure.PlanError
+		if errors.As(err, &pe) && measure.IsPlanFile(c.Plan) {
+			pe.File = c.Plan
+			pe.Msg = fmt.Sprintf("segment %d: %s", pe.Segment, pe.Msg)
+		}
 		return planError(err)
 	}
 
@@ -114,8 +133,10 @@ func (c *RunCmd) Run(env *runEnv) error {
 // 32 bytes; no error carries it.
 func (c *RunCmd) loadKey() ([]byte, error) {
 	var text string
+	var detail map[string]any
 	switch {
 	case c.KeyFile != "":
+		detail = map[string]any{"key_file": c.KeyFile}
 		b, err := readKeyFile(c.KeyFile)
 		if err != nil {
 			return nil, apperr.Failed("invalid_argument", "cannot read the key file: "+err.Error(), map[string]any{"key_file": c.KeyFile})
@@ -131,7 +152,7 @@ func (c *RunCmd) loadKey() ([]byte, error) {
 	}
 	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(text))
 	if err != nil || len(key) != 32 {
-		return nil, apperr.Failed("invalid_argument", "the board key must be the base64 of 32 bytes", nil)
+		return nil, apperr.Failed("invalid_argument", "the board key must be the base64 of 32 bytes", detail)
 	}
 	return key, nil
 }
@@ -174,7 +195,22 @@ func (c *RunCmd) failure(env *runEnv, err error, meter *measure.Meter, board *me
 			return apperr.Infra("board_unreachable", scrub(me.Msg), detail)
 		case measure.CodeBoardFirmwareMismatch:
 			return apperr.Failed("board_firmware_mismatch", scrub(me.Msg), detail)
+		case measure.CodeMeasurementInvalid:
+			return apperr.Failed("measurement_invalid", scrub(me.Msg), detail)
+		case measure.CodePlaintextAPI:
+			return apperr.Infra("plaintext_api", scrub(me.Msg), detail)
+		case measure.CodeHandshakeRejected:
+			return apperr.Infra("handshake_rejected", scrub(me.Msg), detail)
 		}
+	}
+	if errors.Is(err, context.Canceled) && env.context.Err() != nil {
+		detail := map[string]any{"reason": "interrupted"}
+		msg := "the run was interrupted"
+		if board != nil && board.Current() >= 0 {
+			detail["segment"] = board.Current()
+			msg = fmt.Sprintf("the run was interrupted during segment %d", board.Current())
+		}
+		return apperr.Failed("measurement_invalid", msg+"; nothing was written, and the board falls back to 100 % when this client is gone", detail)
 	}
 	var pe *measure.PlanError
 	if errors.As(err, &pe) {

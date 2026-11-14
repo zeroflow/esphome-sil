@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -115,7 +116,7 @@ func ResolvePlan(arg string, period time.Duration) (recording.Plan, error) {
 		plan = DefaultPlan()
 	case arg == "holdout":
 		plan = HoldoutPlan()
-	case strings.HasSuffix(arg, ".toml") || strings.ContainsRune(arg, filepath.Separator):
+	case IsPlanFile(arg):
 		return LoadPlanFile(arg, period)
 	default:
 		return recording.Plan{}, &PlanError{Msg: fmt.Sprintf("unknown plan %q (built in: default, holdout; or a path to a plan .toml)", arg)}
@@ -297,11 +298,36 @@ func (e *PlanError) Error() string {
 	return e.Msg
 }
 
-// IsPlanFile reports whether a --plan argument names a plan file.
-func IsPlanFile(arg string) bool { return false }
+// IsPlanFile reports whether a --plan argument names a plan file rather than a built-in plan: it ends in
+// ".toml" or holds a path separator. ResolvePlan decides by this predicate, and so do the commands that must
+// not write over their own plan file.
+func IsPlanFile(arg string) bool {
+	return strings.HasSuffix(arg, ".toml") || strings.ContainsRune(arg, filepath.Separator)
+}
 
-// MinDwell is the shortest middle dwell NativeBoard's lookahead can follow.
-func MinDwell(sampleMS, batch int) time.Duration { return 0 }
+// MinDwell is the shortest dwell of a middle segment that NativeBoard's one-segment lookahead can follow:
+// batch x sampleMS + 1 s. NativeBoard sends the next segment only once a sample of the current one has
+// arrived, and the board publishes that sample together with its batch, at most batch x sampleMS after the
+// segment began; the 1 s covers the 500 ms arrival latency that spike S2 accepts and as much again for the
+// command to cross back. A segment shorter than that lets the board's queue run dry, and it ends the plan.
+func MinDwell(sampleMS, batch int) time.Duration {
+	return time.Duration(batch*sampleMS)*time.Millisecond + time.Second
+}
 
-// CheckLookahead refuses a plan with a segment NativeBoard cannot follow.
-func CheckLookahead(p recording.Plan, sampleMS, batch int) error { return nil }
+// CheckLookahead refuses a plan that NativeBoard cannot follow with this sample period and batch: the first
+// segment among 2..n-1 (1-based) whose dwell is below MinDwell, compared in whole milliseconds, inclusive at
+// the bound. The first segment is exempt (its successor is queued with it) and so is the last (it has no
+// successor). The error is a *PlanError carrying the segment; the caller adds the plan file. FakeBoard owns
+// no dwell timing and does not need the check.
+func CheckLookahead(p recording.Plan, sampleMS, batch int) error {
+	min := MinDwell(sampleMS, batch)
+	minMS := int(min / time.Millisecond)
+	for i := 1; i < len(p.Segments)-1; i++ {
+		if ms := int(math.Round(p.Segments[i].DwellS * 1e3)); ms < minMS {
+			return &PlanError{Segment: i + 1, Msg: fmt.Sprintf(
+				"dwell %g s is below the %g s minimum that run can follow with --sample-ms %d --batch %d (batch x sample period + 1 s): the board must receive the next segment before this one ends",
+				float64(ms)/1e3, min.Seconds(), sampleMS, batch)}
+		}
+	}
+	return nil
+}
