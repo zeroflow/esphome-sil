@@ -33,7 +33,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 4: Fan Model v2** - Nonlinear up/down curves, start/stop and coast-down, quantised noisy tach, airflow and power, on an explicit `fan.toml` schema 2 with provenance; schema 1 unchanged (completed 2026-11-11)
 - [x] **Phase 5: Fault Injection** - Stuck, frozen, late/no start, tach faults, unplug/replug and degraded fans, switched at runtime from CLI/JSON and the web page, visible in status, watch and the scopes (completed 2026-11-12)
-- [ ] **Phase 6: fan-analyze Offline Core** - Versioned recordings, model replay, fit to schema 2, held-out verify verdict and a self-contained `report.html`, working end to end on synthetic fans with no hardware (synthetic bands and tolerance are regression checks, not acceptance of real fans)
+- [x] **Phase 6: fan-analyze Offline Core** - Versioned recordings, model replay, fit to schema 2, held-out verify verdict and a self-contained `report.html`, working end to end on synthetic fans with no hardware (synthetic bands and tolerance are regression checks, not acceptance of real fans) (completed 2026-11-14)
 - [ ] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 3.3 measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test
 - [ ] **Phase 8: Arctic P12 Calibration** - Arctic P12 measured on the real board, fitted, verified on a held-out recording within the stated tolerance and promoted into the library; A1 closed
 
@@ -145,7 +145,7 @@ Plans:
   4. `sil fan-analyze verify <fan.toml> <held-out recording>` prints a JSON pass/fail verdict against the stated tolerance `max(floor, k × repeatability)`. Measured and replayed series go through the same estimator, so quantisation alone never fails a run, and a deliberately wrong `fan.toml` fails.
   5. `sil fan-analyze report` writes one self-contained `report.html` (vendored uPlot inlined, no network reference) with measured vs. model plots for sweep, step and start/stop, the fitted parameters and the verdict, and it opens offline in a browser.
 
-**Plans**: 12/12 plans executed (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08; gap closure from 06-VERIFICATION.md and 06-REVIEW.md, 3 waves: 09 ∥ 10 → 11 → 12)
+**Plans**: 12/12 plans complete (5 waves: 01 → 02 ∥ 03 ∥ 04 → 05 ∥ 06 → 07 → 08; gap closure from 06-VERIFICATION.md and 06-REVIEW.md, 3 waves: 09 ∥ 10 → 11 → 12)
 
 Plans:
 **Wave 1**
@@ -224,6 +224,6 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 |-------|-----------|----------------|--------|-----------|
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
-| 6. fan-analyze Offline Core | v0.2.0 | 12/12 | In Progress|  |
+| 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 0/TBD | Not started | - |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

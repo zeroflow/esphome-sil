@@ -2,44 +2,44 @@
 gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
-current_phase: 06
-current_phase_name: fan-analyze Offline Core
-status: executing
-stopped_at: Completed 06-11-PLAN.md
-last_updated: "2026-11-13T22:42:07.517Z"
-last_activity: 2026-11-13
-last_activity_desc: Phase 06 execution started
-state_head: bd1e4826747aeb2edd0ae48f9d3edc704cb8b298
+current_phase: 7
+current_phase_name: Measuring Firmware and Board Link
+status: planning
+stopped_at: Phase 6 complete, ready to plan Phase 7
+last_updated: "2026-11-14T08:27:21.336Z"
+last_activity: 2026-11-14
+last_activity_desc: Phase 6 complete, transitioned to Phase 7
+state_head: 2514c791c917a32d07a3e9a06c4999422ad35efb
 progress:
   total_phases: 5
-  completed_phases: 2
+  completed_phases: 3
   total_plans: 33
   completed_plans: 33
-  percent: 40
+  percent: 60
 ---
 
 # Project State
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-12)
+See: .planning/PROJECT.md (updated 2026-11-14)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 06 — fan-analyze Offline Core
+**Current focus:** Phase 7 — Measuring Firmware and Board Link
 
 ## Current Position
 
-Phase: 06 (fan-analyze Offline Core) — EXECUTING
-Plan: 5 of 12
-Status: Ready to execute
-Last activity: 2026-11-13 — Phase 06 execution started
+Phase: 7 — Measuring Firmware and Board Link
+Plan: Not started
+Status: Ready to plan
+Last activity: 2026-11-14 — Phase 6 complete, transitioned to Phase 7
 
-Progress: [████░░░░░░] 40%
+Progress: [██████░░░░] 60%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 57
+- Total plans completed: 69
 - Average duration: -
 - Total execution time: 0.0 hours
 
@@ -53,6 +53,7 @@ Progress: [████░░░░░░] 40%
 | 03.1 | 3 | - | - |
 | 4 | 10 | - | - |
 | 05 | 11 | - | - |
+| 6 | 12 | - | - |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -310,7 +311,7 @@ None yet.
 - [Later] Host `select()` timeout lives in `core/wake/wake_host.cpp::wakeable_delay` in 2026.10.1, not `core/application.cpp` as PROJECT.md says (affects the time-factor milestone)
 - 01-05 A1 (non-blocking): Arctic start_duty 0.10, tau_up 1.0 s, tau_down 2.5 s are ASSUMED; closed by measurement in Phase 8 (CAL-01/CAL-02)
 - [Phase 4] RESOLVED: tach accumulator — S7b passed on live runs (spread 40-62 rpm vs 90 limit), no analytic quantisation fallback needed
-- [Phase 6] Fit identifiability of tau and start delay in the count domain is MEDIUM confidence; Nelder-Mead may need the LM fallback on real data
+- [Phase 7] (from Phase 6) Fit identifiability of tau and start delay in the count domain is MEDIUM confidence on synthetic data; Nelder-Mead may need the LM fallback on real data
 - [Phase 7] ESP32-S2 PCNT unit count and ISR latency unverified; Rev 3.3 schematic (tach pull-up, supply) unchecked; 100 ms device-stamped sample publish rate over the API unconfirmed (fallback: host-stamped `total` with Wi-Fi jitter)
 - [Phase 7] Native API: confirm message IDs/fields from the pinned 2026.10.1 `api.proto` and that no password/`ConnectRequest` step is needed for an encrypted API
 - [Phase 7] Review of the Phase 6 gap-closure diff (`06-REVIEW-GAPS.md`, 0 critical, 3 warning, 4 info): all seven deferred to Phase 7 by maintainer decision 2026-11-14. G-WR-03 first: quantised cmd duty from a real board drops `start_latency` silently and breaks metric names; fix before the first real recording is verified. G-WR-01/02 and G-IN-01 (stop-duty rule of 06-10) are revisited when a real stop duty is fitted; the Arctic seed 28 gap is -31.4, not -4.17. G-IN-02..04 before milestone close. Details in the Phase 6 `deferred-items.md`
@@ -338,8 +339,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-13T22:09:44.330Z
-Stopped at: Completed 06-11-PLAN.md
+Last session: 2026-11-14T08:30:00Z
+Stopped at: Phase 6 complete (UAT 1/1 passed, SECURITY.md threats_open 0), ready to plan Phase 7
 Resume file: None
 
 ## Needs Human

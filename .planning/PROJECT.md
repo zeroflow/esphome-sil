@@ -35,6 +35,7 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 - ✓ Injectable clock, `dt`-based model integration and sim timestamps on the sim-bus (wall-clock lint enforced), so the time factor can be added without a rewrite — v0.1.0
 - ✓ Fan model v2: separate up/down duty→RPM curves, start/stop thresholds with start delay and coast-down, fans that do not stop at duty 0, pulse tach with ppr, 1 s gate quantisation and seeded noise, airflow and power from datasheet values by fan laws; driven by `fan.toml` schema 2 with per-value provenance, v0.1.0 fan files behave exactly as before (MODEL-05..12) — Phase 4 (constants still `assumed`/`datasheet`; measurement is the Phase 8 item below)
 - ✓ Fan faults (stuck, frozen, late/no start, dead tach, wrong ppr, intermittent tach, unplug/replug, degraded) injected and cleared at runtime from `sil fault set/clear/list`, the JSON API and the web page's per-port fault key bank; visible in status, watch, history and as marks on the scopes (FAULT-01..11) — Phase 5
+- ✓ `sil fan-analyze` offline chain on synthetic fans: versioned NDJSON recordings from the model-backed fake board (located refusals for malformed input), replay identical to the engine on the Manual clock, `fit` to a strict schema 2 `fan.toml` with unobservable marking and a library write guard, `verify` against `max(floor, k × repeatability)` on a hold-out, self-contained offline `report.html` — Phase 6 (tolerance still provisional; real recordings and ANLZ-07 through the host firmware are Phase 7)
 
 ### Active
 
@@ -106,6 +107,9 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 | Faults live only in the engine's plants, one per conflict group (MECH / TACH / PLUG); the supervisor records none, so `sil sim restart` and `sil down` clear them and a set in a restart gap is refused (D-01, D-20, D-21) | One source of truth, no record/engine desync; lifecycle clears and replacements are `fault` events with a reason | ✓ Good (Phase 5) |
 | Fault params are factors and offsets on the fan's own values, sent as text and validated server-side (finite, range, whole-number) | One parameter set works for every library fan; the page stays a pure client with no validation logic of its own | ✓ Good (Phase 5) |
 | Fault history kept exact for 300 s of sim time with a `fault_history_full` valve (32768 events) that refuses new sets instead of dropping history; clears always pass | Scope marks survive a reload exactly; memory stays bounded under a set flood | ✓ Good (Phase 5) |
+| Scope correction 2026-11-13 (D-33..D-35): bench hardware is plentiful, so real recordings lead and synthetic-fan proofs are regression checks; no further synthetic tuning in Phase 6, residual seed misses and thin mutant margins revisited on real data in Phase 7 | Forensics showed the "bench time is scarce" premise was false; tuning against synthetic seeds was chasing noise | ✓ Good (Phase 6 closed on it) |
+| `fit`, `simulate` and `report` refuse to write into the shipped `fans/` library or over any of their own inputs (`library_write_refused`, `input_write_refused` via `os.SameFile`) | A fitted file is promoted only after a human reviews its report (D-09); a mistyped `--out` must never destroy a recording | ✓ Good (Phase 6) |
+| `DefaultTolerance` stays labelled provisional; Phase 8 freezes floors and k from real repeatability before the held-out recording | Synthetic calibration proves the mechanism, not the numbers | — Pending (Phase 8) |
 
 ## Evolution
 
@@ -125,4 +129,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-12 after Phase 5*
+*Last updated: 2026-11-14 after Phase 6*
