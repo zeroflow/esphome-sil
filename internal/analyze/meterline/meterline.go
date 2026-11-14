@@ -238,7 +238,7 @@ func parseRecord(s string) (Record, error) {
 	return r, nil
 }
 
-// ParseEvent reads one E line.
+// ParseEvent reads one E line: `E|<kind>,<fields...>`.
 func ParseEvent(line string) (Event, error) {
 	if line == "" {
 		return Event{}, refuse(ErrEmpty, "empty event line")
@@ -249,13 +249,101 @@ func ParseEvent(line string) (Event, error) {
 	if !strings.HasPrefix(line, "E|") {
 		return Event{}, refuse(ErrKind, "event line does not start with E|")
 	}
+	if strings.HasSuffix(line, ",") {
+		return Event{}, refuse(ErrTrailing, "trailing field separator")
+	}
 	f := strings.Split(line[2:], ",")
 	ev := Event{Kind: f[0]}
+	want := map[string]int{"go": 6, "end": 3, "fs": 3, "cfg": 4, "err": 3, "ledc": 5}
+	n, known := want[ev.Kind]
+	if !known {
+		return Event{}, refuse(ErrKind, "unknown event kind %q", ev.Kind)
+	}
+	if len(f) != n {
+		return Event{}, refuse(ErrField, "%s event has %d fields, want %d", ev.Kind, len(f), n)
+	}
+	var err error
 	switch ev.Kind {
 	case "go":
 		return parseGo(ev, f)
+	case "end":
+		if ev.Seg, err = parseSeg(f[1]); err != nil {
+			return Event{}, err
+		}
+		if ev.Seg < 0 {
+			return Event{}, refuse(ErrRange, "end event with seg %d", ev.Seg)
+		}
+		ev.T, err = parseInt64(f[2], "t_us")
+	case "fs":
+		if ev.Reason = f[1]; !validFSReason(ev.Reason, false) {
+			return Event{}, refuse(ErrField, "unknown fail-safe reason %q", ev.Reason)
+		}
+		ev.T, err = parseInt64(f[2], "t_us")
+	case "cfg":
+		var ms, batch uint64
+		if ms, err = parseUint(f[1], 32, "sample_ms"); err != nil {
+			return Event{}, err
+		}
+		if batch, err = parseUint(f[2], 32, "batch"); err != nil {
+			return Event{}, err
+		}
+		if !cfgValid(ms, batch) {
+			return Event{}, refuse(ErrRange, "cfg %d ms x %d outside the grammar", ms, batch)
+		}
+		ev.SampleMS, ev.Batch = int(ms), int(batch)
+		ev.T, err = parseInt64(f[3], "t_us")
+	case "err":
+		if ev.Code = f[1]; !validErrCode(ev.Code) {
+			return Event{}, refuse(ErrField, "unknown error code %q", ev.Code)
+		}
+		ev.T, err = parseInt64(f[2], "t_us")
+	case "ledc":
+		var port, reg, freq uint64
+		if port, err = parseUint(f[1], 32, "port"); err != nil {
+			return Event{}, err
+		}
+		if port < 1 || port > Ports {
+			return Event{}, refuse(ErrRange, "port %d outside 1..%d", port, Ports)
+		}
+		if reg, err = parseUint(f[2], 32, "duty_reg"); err != nil {
+			return Event{}, err
+		}
+		if freq, err = parseUint(f[3], 32, "freq_hz"); err != nil {
+			return Event{}, err
+		}
+		ev.Port, ev.DutyReg, ev.FreqHz = int(port), uint32(reg), uint32(freq)
+		ev.T, err = parseInt64(f[4], "t_us")
 	}
-	return Event{}, refuse(ErrKind, "unknown event kind %q", ev.Kind)
+	if err != nil {
+		return Event{}, err
+	}
+	return ev, nil
+}
+
+// cfgValid is the sample period / batch rule of the C command and the cfg event: sample_ms a multiple of
+// 10 in 10..1000, batch 1..MaxRecords, and at most 2000 ms of samples per publish.
+func cfgValid[T int | uint64](sampleMS, batch T) bool {
+	return sampleMS >= 10 && sampleMS <= 1000 && sampleMS%10 == 0 && batch >= 1 && batch <= MaxRecords &&
+		sampleMS*batch <= 2000
+}
+
+// validFSReason: the fail-safe triggers; the info text may also carry "none" before the first boot.
+func validFSReason(r string, allowNone bool) bool {
+	switch r {
+	case "boot", "abort", "disconnect":
+		return true
+	case "none":
+		return allowNone
+	}
+	return false
+}
+
+func validErrCode(c string) bool {
+	switch c {
+	case "bad_command", "bad_port", "out_of_range", "queue_full", "busy":
+		return true
+	}
+	return false
 }
 
 func parseGo(ev Event, f []string) (Event, error) {
@@ -310,6 +398,16 @@ func FormatEvent(ev Event) string {
 	switch ev.Kind {
 	case "go":
 		return fmt.Sprintf("E|go,%d,%d,%d,%d,%d", ev.Seg, ev.T, ev.Port, ev.K, ev.Max)
+	case "end":
+		return fmt.Sprintf("E|end,%d,%d", ev.Seg, ev.T)
+	case "fs":
+		return fmt.Sprintf("E|fs,%s,%d", ev.Reason, ev.T)
+	case "cfg":
+		return fmt.Sprintf("E|cfg,%d,%d,%d", ev.SampleMS, ev.Batch, ev.T)
+	case "err":
+		return fmt.Sprintf("E|err,%s,%d", ev.Code, ev.T)
+	case "ledc":
+		return fmt.Sprintf("E|ledc,%d,%d,%d,%d", ev.Port, ev.DutyReg, ev.FreqHz, ev.T)
 	}
 	return ""
 }
@@ -338,26 +436,144 @@ func FormatQ(seg, port int, duty float64, dwellMS int) (string, error) {
 	return s, nil
 }
 
-// ParseInfo reads the info text sensor (Task 3 stub: not implemented yet).
+var infoKeys = [...]string{"proto", "fw", "sample_ms", "batch", "ports", "max_duty", "fs", "drops"}
+
+// ParseInfo reads the info text sensor: `key=value` pairs separated by `;`, exactly the keys of infoKeys
+// in that order. A missing proto, or a proto other than Proto, is refused first so a firmware of another
+// generation is never read with this grammar.
 func ParseInfo(line string) (Info, error) {
-	return Info{}, refuse(ErrKind, "ParseInfo is not implemented")
+	if line == "" {
+		return Info{}, refuse(ErrEmpty, "empty info text")
+	}
+	if len(line) > MaxInfo {
+		return Info{}, refuse(ErrTooLong, "info text is %d bytes, over %d", len(line), MaxInfo)
+	}
+	if strings.HasSuffix(line, ";") {
+		return Info{}, refuse(ErrTrailing, "trailing pair separator")
+	}
+	var keys, vals []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(line, ";") {
+		k, v, ok := strings.Cut(part, "=")
+		if !ok || k == "" {
+			return Info{}, refuse(ErrField, "info pair %q is not key=value", part)
+		}
+		if seen[k] {
+			return Info{}, refuse(ErrDupKey, "info key %q appears twice", k)
+		}
+		seen[k] = true
+		known := false
+		for _, want := range infoKeys {
+			known = known || k == want
+		}
+		if !known {
+			return Info{}, refuse(ErrField, "unknown info key %q", k)
+		}
+		keys, vals = append(keys, k), append(vals, v)
+	}
+	if !seen["proto"] {
+		return Info{}, refuse(ErrProto, "info text has no proto")
+	}
+	for i, k := range keys {
+		if k == "proto" && vals[i] != strconv.Itoa(Proto) {
+			return Info{}, refuse(ErrProto, "proto=%s, want %d", vals[i], Proto)
+		}
+	}
+	if len(keys) != len(infoKeys) {
+		return Info{}, refuse(ErrField, "info text has %d keys, want %d", len(keys), len(infoKeys))
+	}
+	for i, k := range keys {
+		if k != infoKeys[i] {
+			return Info{}, refuse(ErrField, "info key %q at position %d, want %q", k, i, infoKeys[i])
+		}
+	}
+	in := Info{Proto: Proto}
+	if !validFW(vals[1]) {
+		return Info{}, refuse(ErrField, "fw %q is not 1..32 of [A-Za-z0-9._+-]", vals[1])
+	}
+	in.FW = vals[1]
+	ms, err := parseUint(vals[2], 32, "sample_ms")
+	if err != nil {
+		return Info{}, err
+	}
+	batch, err := parseUint(vals[3], 32, "batch")
+	if err != nil {
+		return Info{}, err
+	}
+	if !cfgValid(ms, batch) {
+		return Info{}, refuse(ErrRange, "sample_ms %d x batch %d outside the grammar", ms, batch)
+	}
+	in.SampleMS, in.Batch = int(ms), int(batch)
+	ports, err := parseUint(vals[4], 32, "ports")
+	if err != nil {
+		return Info{}, err
+	}
+	if ports != Ports {
+		return Info{}, refuse(ErrRange, "ports=%d, want %d", ports, Ports)
+	}
+	in.Ports = Ports
+	maxDuty, err := parseUint(vals[5], 32, "max_duty")
+	if err != nil {
+		return Info{}, err
+	}
+	if maxDuty < 1 || maxDuty > MaxLevel {
+		return Info{}, refuse(ErrRange, "max_duty %d outside 1..%d", maxDuty, MaxLevel)
+	}
+	in.MaxDuty = uint32(maxDuty)
+	reason, at, ok := strings.Cut(vals[6], "@")
+	if !ok || !validFSReason(reason, true) {
+		return Info{}, refuse(ErrField, "fs %q is not <reason>@<t_us>", vals[6])
+	}
+	in.FSReason = reason
+	if in.FST, err = parseInt64(at, "fs time"); err != nil {
+		return Info{}, err
+	}
+	drops, err := parseUint(vals[7], 32, "drops")
+	if err != nil {
+		return Info{}, err
+	}
+	in.Drops = uint32(drops)
+	return in, nil
 }
 
-// FormatInfo renders the info text (Task 3 stub: not implemented yet).
-func FormatInfo(in Info) string { return "" }
+func validFW(s string) bool {
+	if s == "" || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		ok := c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '_' || c == '-' || c == '+'
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
 
-// FormatX is the fail-safe-now command (Task 3 stub: not implemented yet).
-func FormatX() string { return "" }
+// FormatInfo renders the info text (the device side, used by the fake device).
+func FormatInfo(in Info) string {
+	return fmt.Sprintf("proto=%d;fw=%s;sample_ms=%d;batch=%d;ports=%d;max_duty=%d;fs=%s@%d;drops=%d",
+		in.Proto, in.FW, in.SampleMS, in.Batch, in.Ports, in.MaxDuty, in.FSReason, in.FST, in.Drops)
+}
 
-// FormatI asks the device to republish its info text (Task 3 stub: not implemented yet).
-func FormatI() string { return "" }
+// FormatX is the fail-safe-now command: all four ports to 100 %, queue cleared.
+func FormatX() string { return "X" }
 
-// FormatC sets the sample period and records per publish (Task 3 stub: not implemented yet).
+// FormatI asks the device to republish its info text.
+func FormatI() string { return "I" }
+
+// FormatC sets the sample period and the records per publish; the device accepts it only while idle.
 func FormatC(sampleMS, batch int) (string, error) {
-	return "", refuse(ErrKind, "FormatC is not implemented")
+	if !cfgValid(sampleMS, batch) {
+		return "", refuse(ErrRange, "sample_ms %d x batch %d outside the grammar", sampleMS, batch)
+	}
+	return fmt.Sprintf("C,%d,%d", sampleMS, batch), nil
 }
 
-// FormatD asks for a duty-register diagnostic event (Task 3 stub: not implemented yet).
+// FormatD asks for a duty-register diagnostic event (the C6 backend only).
 func FormatD(port int) (string, error) {
-	return "", refuse(ErrKind, "FormatD is not implemented")
+	if port < 1 || port > Ports {
+		return "", refuse(ErrRange, "port %d outside 1..%d", port, Ports)
+	}
+	return fmt.Sprintf("D,%d", port), nil
 }

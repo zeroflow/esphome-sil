@@ -358,8 +358,9 @@ func TestFormatRefuses(t *testing.T) {
 	if got, err := FormatQ(5, 2, math.Copysign(0, -1), 10); err != nil || got != "Q,5,2,0,10" {
 		t.Errorf("FormatQ with negative zero = %q, %v", got, err)
 	}
-	if got, err := FormatQ(1, 1, 0.1+0.2, 1000); err != nil || got != "Q,1,1,0.30000000000000004,1000" {
-		t.Errorf("FormatQ(0.1+0.2) = %q, %v (the fewest digits that round-trip)", got, err)
+	tenth, fifth := 0.1, 0.2 // variables: constant arithmetic would be exact and give 0.3
+	if got, err := FormatQ(1, 1, tenth+fifth, 1000); err != nil || got != "Q,1,1,0.30000000000000004,1000" {
+		t.Errorf("FormatQ(0.1+0.2 as float64) = %q, %v (the fewest digits that round-trip)", got, err)
 	}
 	q := []struct {
 		name      string

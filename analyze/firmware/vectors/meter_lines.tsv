@@ -91,7 +91,7 @@ bad_sample_empty_record	bad	S||1,100000,0,1024,12,0,0,0	bad_field
 bad_sample_no_records	bad	S|	bad_field
 bad_sample_seq_overflow	bad	S|4294967296,100000,0,1024,12,0,0,0	bad_range
 bad_event_empty	bad		empty
-bad_event_too_long	bad	E|err,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	too_long
+bad_event_too_long	bad	E|err,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	too_long
 bad_event_unknown_kind	bad	E|zap,1,2	bad_kind
 bad_event_k_over_max	bad	E|go,0,0,1,2048,2047	bad_range
 bad_event_max_zero	bad	E|go,0,0,1,0,0	bad_range
