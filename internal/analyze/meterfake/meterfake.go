@@ -13,6 +13,7 @@ package meterfake
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,6 +48,28 @@ type Options struct {
 	QueueWait time.Duration
 	// Clock times QueueWait; default clock.NewReal().
 	Clock clock.Clock
+
+	// The faults. Each is off in the zero value.
+
+	// DropPublishes are the 1-based numbers of the S line publishes the device loses: the line is never sent,
+	// its records are a hole in the seq (D-15).
+	DropPublishes []int
+	// EndEarlyAt, when above 0, makes the device end its queue at the end of that plan segment index (the end
+	// event, 100 %) whatever has been queued, without waiting for another Q.
+	EndEarlyAt int
+	// RebootAt, when above 0, reboots the device once at that device time: time and seq restart, the queue is
+	// gone, everything is 100 % and an fs boot event is published.
+	RebootAt time.Duration
+	// Silent makes the device stop publishing anything at device time SilentAfter (the connection stays up);
+	// Silenced closes at that moment.
+	Silent      bool
+	SilentAfter time.Duration
+	// OmitEntity is the name of an entity the device does not offer.
+	OmitEntity string
+	// OtherPortPulsesPerS are the pulse rates of the ports other than Port, counted from device time zero.
+	OtherPortPulsesPerS [4]float64
+	// SkewRecordK makes every sample record of a running segment report k+1 instead of the applied level.
+	SkewRecordK bool
 }
 
 func (o Options) withDefaults() Options {
@@ -115,6 +138,9 @@ type Device struct {
 	commands []string
 	sessions []*apitest.ServerConn
 
+	silenced   chan struct{} // closed when the device goes silent
+	silentOnce sync.Once
+
 	// Device state, touched only by the goroutine of the client being served.
 	now        time.Duration // virtual device time
 	seq        uint32
@@ -131,6 +157,8 @@ type Device struct {
 	fsReason   string
 	fsT        int64
 	dead       bool // a write to the client failed
+	silent     bool // the device has gone silent: it publishes nothing more
+	rebooted   bool
 }
 
 // New starts a fake device that simulates the fan p on Options.Port with the noise seed seed and accepts one
@@ -139,7 +167,7 @@ func New(t testing.TB, p model.Params, seed uint64, key []byte, o Options) *Devi
 	t.Helper()
 	o = o.withDefaults()
 	d := &Device{
-		o: o, clk: o.Clock, plant: model.NewPlant(p, o.Port, seed), quit: make(chan struct{}),
+		o: o, clk: o.Clock, plant: model.NewPlant(p, o.Port, seed), quit: make(chan struct{}), silenced: make(chan struct{}),
 		seq: 1, curSeg: -1, sampleMS: o.SampleMS, batch: o.Batch, fsReason: "boot",
 	}
 	for i := range d.levels {
@@ -166,6 +194,9 @@ func (d *Device) entities() []apiproto.Entity {
 	for _, p := range d.stockPorts() {
 		ents = append(ents, apiproto.Entity{Kind: apiproto.KindSensor, Key: keyStock(p), ObjectID: fmt.Sprintf("stock_fan_%d_speed", p), Name: meterline.EntityStock(p)})
 	}
+	if d.o.OmitEntity != "" {
+		ents = slices.DeleteFunc(ents, func(e apiproto.Entity) bool { return e.Name == d.o.OmitEntity })
+	}
 	return ents
 }
 
@@ -178,6 +209,9 @@ func (d *Device) stockPorts() []int {
 
 // Addr is the host:port the device listens on.
 func (d *Device) Addr() string { return d.srv.Addr() }
+
+// Silenced is closed once the device has gone silent (Options.Silent).
+func (d *Device) Silenced() <-chan struct{} { return d.silenced }
 
 // Duties are the duties on the four ports now: 1.0 at boot, after an X command, after the end of the queue
 // and once the client is gone (the firmware's fail-safe).
@@ -275,7 +309,7 @@ func (d *Device) sendInitialStates(sc *apitest.ServerConn) {
 }
 
 func (d *Device) send(sc *apitest.ServerConn, typ uint16, payload []byte) {
-	if d.dead {
+	if d.dead || d.silent {
 		return
 	}
 	if err := sc.Send(typ, payload); err != nil {
@@ -421,6 +455,14 @@ func (d *Device) record() meterline.Record {
 	r := meterline.Record{Seq: d.seq, T: d.now.Microseconds(), Seg: -1, K: d.o.MaxDuty}
 	if d.running {
 		r.Seg, r.K = d.curSeg, d.curK
+		if d.o.SkewRecordK {
+			r.K++
+		}
+	}
+	for i, rate := range d.o.OtherPortPulsesPerS {
+		if i != d.o.Port-1 {
+			r.N[i] = int64(rate * d.now.Seconds())
+		}
 	}
 	r.N[d.o.Port-1] = d.plant.Pulses()
 	d.seq++
@@ -445,6 +487,9 @@ func (d *Device) flush(sc *apitest.ServerConn) {
 		line := meterline.FormatSamples(d.batchBuf[:n])
 		d.batchBuf = d.batchBuf[n:]
 		d.publishes++
+		if slices.Contains(d.o.DropPublishes, d.publishes) {
+			continue
+		}
 		d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keySamples, line, false))
 	}
 	d.batchBuf = nil
@@ -488,6 +533,13 @@ func (d *Device) runPlan(sc *apitest.ServerConn) bool {
 		}
 		d.plant.Step(d.plantDuty(), model.Tick)
 		d.now += model.Tick
+		if d.o.Silent && d.now >= d.o.SilentAfter {
+			return d.hold(sc)
+		}
+		if d.o.RebootAt > 0 && !d.rebooted && d.now >= d.o.RebootAt {
+			d.reboot(sc)
+			return d.dead
+		}
 		var rec *meterline.Record
 		if d.now%d.period() == 0 {
 			r := d.record()
@@ -519,6 +571,10 @@ func (d *Device) dwellEnd(sc *apitest.ServerConn, rec *meterline.Record) bool {
 	if !d.running { // an X command arrived
 		return false
 	}
+	early := d.o.EndEarlyAt > 0 && d.curSeg == d.o.EndEarlyAt
+	if early {
+		d.queue = nil
+	}
 	if len(d.queue) > 0 {
 		// The event goes first on a tie of stamps, the record of the instant follows it in the new batch.
 		q := d.queue[0]
@@ -533,7 +589,7 @@ func (d *Device) dwellEnd(sc *apitest.ServerConn, rec *meterline.Record) bool {
 		d.push(sc, *rec)
 	}
 	d.flush(sc)
-	if d.waitForQueue(sc) {
+	if !early && d.waitForQueue(sc) {
 		return true
 	}
 	if len(d.queue) > 0 {
@@ -586,4 +642,38 @@ func (d *Device) waitForQueue(sc *apitest.ServerConn) bool {
 		}
 	}
 	return false
+}
+
+// hold is the silent device: it publishes nothing more and ignores the client until it goes.
+func (d *Device) hold(sc *apitest.ServerConn) bool {
+	d.silent = true
+	d.silentOnce.Do(func() { close(d.silenced) })
+	for {
+		select {
+		case msg, ok := <-sc.Received():
+			if !ok || msg.Type == apiproto.DisconnectRequest {
+				return true
+			}
+		case <-d.quit:
+			return true
+		}
+	}
+}
+
+// reboot restarts the device: a new boot with time and seq at the start, nothing queued, every port at
+// 100 %, the plant at rest, and the fs boot event.
+func (d *Device) reboot(sc *apitest.ServerConn) {
+	d.rebooted = true
+	d.mu.Lock()
+	for i := range d.levels {
+		d.levels[i] = d.o.MaxDuty
+		d.duties[i] = 1
+	}
+	d.mu.Unlock()
+	d.queue, d.running, d.curSeg, d.batchBuf = nil, false, -1, nil
+	d.now, d.seq = 0, 1
+	d.plant = model.NewPlant(d.plant.Params(), d.o.Port, 1)
+	d.fsReason, d.fsT = "boot", 0
+	d.event(sc, meterline.Event{Kind: "fs", Reason: "boot", T: 0})
+	d.publishInfo(sc)
 }
