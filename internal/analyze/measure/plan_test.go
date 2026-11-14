@@ -246,3 +246,79 @@ func TestPlanResolve(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanIsPlanFile(t *testing.T) {
+	for arg, want := range map[string]bool{
+		"": false, "default": false, "holdout": false, "plan.toml": true, "dir/plan": true, "./p": true, "nope": false,
+	} {
+		if got := IsPlanFile(arg); got != want {
+			t.Errorf("IsPlanFile(%q) = %v, want %v", arg, got, want)
+		}
+	}
+	// ResolvePlan decides by the same predicate: a name that is not a file is not loaded as one.
+	if _, err := ResolvePlan("nope", ms100); err == nil || !strings.Contains(err.Error(), "unknown plan") {
+		t.Errorf("ResolvePlan(nope) = %v", err)
+	}
+}
+
+func TestPlanMinDwell(t *testing.T) {
+	for _, c := range []struct {
+		ms, batch int
+		want      time.Duration
+	}{{100, 5, 1500 * time.Millisecond}, {100, 10, 2 * time.Second}, {200, 10, 3 * time.Second}, {10, 1, 1010 * time.Millisecond}} {
+		if got := MinDwell(c.ms, c.batch); got != c.want {
+			t.Errorf("MinDwell(%d, %d) = %s, want %s", c.ms, c.batch, got, c.want)
+		}
+	}
+}
+
+func lookaheadPlan(dwells ...float64) recording.Plan {
+	p := recording.Plan{Name: "look"}
+	for _, d := range dwells {
+		p.Segments = append(p.Segments, recording.Segment{Role: recording.RoleStep, Duty: 0.5, DwellS: d})
+	}
+	return p
+}
+
+func TestPlanLookahead(t *testing.T) {
+	t.Run("the first and the last segment are exempt, the bound is inclusive", func(t *testing.T) {
+		for _, p := range []recording.Plan{
+			lookaheadPlan(0.5, 1.5, 0.5), lookaheadPlan(0.5, 6, 0.5), lookaheadPlan(0.5), lookaheadPlan(0.5, 0.5),
+			lookaheadPlan(1, 1.5, 1.5, 1),
+		} {
+			if err := CheckLookahead(p, 100, 5); err != nil {
+				t.Errorf("%v: %v", p.Segments, err)
+			}
+		}
+	})
+	t.Run("the first middle segment below the bound is refused with its 1-based number", func(t *testing.T) {
+		err := CheckLookahead(lookaheadPlan(1, 1.45, 1), 100, 5)
+		var pe *PlanError
+		if !errors.As(err, &pe) || pe.Segment != 2 {
+			t.Fatalf("got %v, want a PlanError for segment 2", err)
+		}
+		for _, want := range []string{"1.45 s", "1.5 s", "--sample-ms 100", "--batch 5"} {
+			if !strings.Contains(pe.Msg, want) {
+				t.Errorf("message %q lacks %q", pe.Msg, want)
+			}
+		}
+		err = CheckLookahead(lookaheadPlan(1, 2, 1.49, 1.2, 1), 100, 5)
+		if !errors.As(err, &pe) || pe.Segment != 3 {
+			t.Fatalf("got %v, want the first short segment, 3", err)
+		}
+	})
+	t.Run("the bound follows the batch", func(t *testing.T) {
+		err := CheckLookahead(lookaheadPlan(1, 1.5, 1), 100, 10)
+		var pe *PlanError
+		if !errors.As(err, &pe) || !strings.Contains(pe.Msg, "2 s") {
+			t.Fatalf("got %v, want a refusal naming the 2 s minimum", err)
+		}
+	})
+	t.Run("the built-in plans pass at the largest configuration the core accepts", func(t *testing.T) {
+		for _, p := range []recording.Plan{DefaultPlan(), HoldoutPlan()} {
+			if err := CheckLookahead(p, 200, 10); err != nil {
+				t.Errorf("%s: %v", p.Name, err)
+			}
+		}
+	})
+}

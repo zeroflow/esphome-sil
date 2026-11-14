@@ -1,16 +1,24 @@
 package cli
 
 import (
+	"bytes"
+	"context"
 	"encoding/base64"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/meterfake"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
+	"github.com/zeroflow/esphome-sil/internal/apiclient/apitest"
+	"github.com/zeroflow/esphome-sil/internal/clock"
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
@@ -132,4 +140,336 @@ func TestFanAnalyzeRunTracer(t *testing.T) {
 	}
 
 	noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out)), v.stdout, v.stderr)
+}
+
+// writePlan writes a plan file: the first and the last segment are rests, the others steps at 0.5 duty. dwells
+// are the dwell_s values in order.
+func writePlan(t *testing.T, dir, name string, dwells ...float64) string {
+	t.Helper()
+	var b strings.Builder
+	fmt.Fprintf(&b, "name = %q\n", "t-"+name)
+	for i, d := range dwells {
+		role, duty := "step", 0.5
+		if i == 0 || i == len(dwells)-1 {
+			role, duty = "rest", 0.0
+		}
+		fmt.Fprintf(&b, "\n[[segment]]\nrole = %q\nduty = %g\ndwell_s = %g\n", role, duty, d)
+	}
+	p := filepath.Join(dir, name+".toml")
+	if err := os.WriteFile(p, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// sixSegments is a plan file of six segments and 12 s.
+func sixSegments(t *testing.T, dir string) string {
+	return writePlan(t, dir, "six", 2, 2, 2, 3, 2, 1)
+}
+
+// countingListener is an address that counts the connections made to it; it never answers.
+func countingListener(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			n.Add(1)
+			c.Close()
+		}
+	}()
+	t.Cleanup(func() { ln.Close() })
+	return ln.Addr().String(), &n
+}
+
+// noSecrets fails the test when a text holds one of secrets.
+func noSecrets(t *testing.T, secrets []string, texts ...string) {
+	t.Helper()
+	for _, text := range texts {
+		for _, s := range secrets {
+			if s != "" && strings.Contains(text, s) {
+				t.Errorf("output holds %q: %.300s", s, text)
+			}
+		}
+	}
+}
+
+func addrSecrets(addr string) []string {
+	host, _, _ := net.SplitHostPort(addr)
+	return []string{addr, host + ":", fakeMAC, fakeName, base64.StdEncoding.EncodeToString(benchKey())}
+}
+
+func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// TestFanAnalyzeRunRefuses: every bad input is refused before the board is touched, with its code, and
+// nothing is written.
+func TestFanAnalyzeRunRefuses(t *testing.T) {
+	dir := t.TempDir()
+	key := writeBenchKey(t, dir)
+	plan := writePlan(t, dir, "p", 1, 2, 1)
+	t.Setenv("SIL_BENCH_KEY", "")
+	short := filepath.Join(dir, "short.key")
+	if err := os.WriteFile(short, []byte(base64.StdEncoding.EncodeToString(make([]byte, 31))+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name   string
+		args   []string
+		code   string
+		detail string
+	}{
+		{"port 0", []string{"--port", "0", "--key-file", key}, "invalid_argument", "port"},
+		{"port 5", []string{"--port", "5", "--key-file", key}, "invalid_argument", "port"},
+		{"board id with a capital", []string{"--board-id", "Wifi-rev4.0b", "--key-file", key}, "invalid_argument", "board_id"},
+		{"board id without a revision", []string{"--board-id", "wifi-fancontroller", "--key-file", key}, "invalid_argument", "board_id"},
+		{"no key at all", nil, "invalid_argument", ""},
+		{"key of 31 bytes", []string{"--key-file", short}, "invalid_argument", "key_file"},
+		{"key file missing", []string{"--key-file", filepath.Join(dir, "absent.key")}, "invalid_argument", "key_file"},
+		{"sample period 15", []string{"--sample-ms", "15", "--key-file", key}, "plan_invalid", "flag"},
+		{"sample period 1500", []string{"--sample-ms", "1500", "--key-file", key}, "invalid_argument", "sample_ms"},
+		{"batch 11", []string{"--batch", "11", "--key-file", key}, "invalid_argument", "batch"},
+		{"2000 ms of samples exceeded", []string{"--sample-ms", "300", "--batch", "7", "--key-file", key}, "invalid_argument", "batch"},
+		{"out is the plan file", []string{"--plan", plan, "--key-file", key, "--out", plan}, "input_write_refused", "input"},
+		{"out is the key file", []string{"--key-file", key, "--out", key}, "input_write_refused", "input"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			addr, accepted := countingListener(t)
+			out := filepath.Join(dir, "refused.ndjson")
+			args := []string{"fan-analyze", "run", "--device", addr}
+			args = append(args, c.args...)
+			if !slicesContain(c.args, "--out") {
+				args = append(args, "--out", out)
+			}
+			before := map[string][]byte{plan: readFile(t, plan), key: readFile(t, key)}
+			r := run(t, args...)
+			if r.exit != 1 || r.errCode(t) != c.code {
+				t.Fatalf("exit %d code %q, want 1 %q: %s", r.exit, r.errCode(t), c.code, r.stdout)
+			}
+			if c.detail != "" {
+				if _, ok := r.detail(t)[c.detail]; !ok {
+					t.Errorf("detail %v has no %q", r.detail(t), c.detail)
+				}
+			}
+			if n := accepted.Load(); n != 0 {
+				t.Errorf("the board saw %d connections", n)
+			}
+			if fileExists(out) {
+				t.Error("a file was written")
+			}
+			for p, want := range before {
+				if !bytes.Equal(readFile(t, p), want) {
+					t.Errorf("%s was changed", p)
+				}
+			}
+			noSecrets(t, addrSecrets(addr), r.stdout, r.stderr)
+		})
+	}
+}
+
+func slicesContain(a []string, s string) bool {
+	for _, x := range a {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// TestFanAnalyzeRunKeySources: --key-file wins over SIL_BENCH_KEY, which wins over --key; --key warns.
+func TestFanAnalyzeRunKeySources(t *testing.T) {
+	dir := t.TempDir()
+	plan := writePlan(t, dir, "k", 1, 1.5, 1)
+	good := base64.StdEncoding.EncodeToString(benchKey())
+	wrong := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	keyFile := writeBenchKey(t, dir)
+	for _, c := range []struct {
+		name string
+		env  string
+		args []string
+		warn bool
+	}{
+		{"--key", "", []string{"--key", good}, true},
+		{"environment", good, nil, false},
+		{"key file beats environment and --key", wrong, []string{"--key-file", keyFile, "--key", wrong}, true},
+		{"environment beats --key", good, []string{"--key", wrong}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("SIL_BENCH_KEY", c.env)
+			dev := newFakeMeter(t, meterfake.Options{})
+			out := filepath.Join(dir, "ks.ndjson")
+			args := append([]string{"fan-analyze", "run", "--device", dev.Addr(), "--plan", plan, "--out", out}, c.args...)
+			r := run(t, args...)
+			if r.exit != 0 {
+				t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+			}
+			if warned := strings.Contains(r.stderr, "process list"); warned != c.warn {
+				t.Errorf("warning = %v, want %v: %s", warned, c.warn, r.stderr)
+			}
+			noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out)))
+		})
+	}
+}
+
+// TestFanAnalyzeRunRefusesShortDwell: a segment the one-segment lookahead cannot follow is refused before
+// the dial; the bound is inclusive, the first and the last segment are exempt, and it follows the batch.
+func TestFanAnalyzeRunRefusesShortDwell(t *testing.T) {
+	dir := t.TempDir()
+	key := writeBenchKey(t, dir)
+	t.Setenv("SIL_BENCH_KEY", "")
+	refuse := func(t *testing.T, plan string, extra ...string) result {
+		addr, accepted := countingListener(t)
+		out := filepath.Join(dir, "sd.ndjson")
+		args := append([]string{"fan-analyze", "run", "--device", addr, "--plan", plan, "--key-file", key, "--out", out}, extra...)
+		r := run(t, args...)
+		if r.exit != 1 || r.errCode(t) != "plan_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if accepted.Load() != 0 || fileExists(out) {
+			t.Error("the board was dialled or a file written")
+		}
+		return r
+	}
+	t.Run("1.45 s in the middle", func(t *testing.T) {
+		plan := writePlan(t, dir, "short145", 1, 1.45, 1)
+		r := refuse(t, plan)
+		d := r.detail(t)
+		if d["segment"] != float64(2) || d["file"] != plan {
+			t.Errorf("detail = %v", d)
+		}
+		msg := r.object(t)["error"].(map[string]any)["message"].(string)
+		for _, want := range []string{"1.45 s", "1.5 s", "--sample-ms 100", "--batch 5"} {
+			if !strings.Contains(msg, want) {
+				t.Errorf("message %q lacks %q", msg, want)
+			}
+		}
+	})
+	t.Run("1.5 s in the middle runs", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", writePlan(t, dir, "ok15", 1, 1.5, 1), "--key-file", key, "--out", filepath.Join(dir, "ok15.ndjson"))
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+	})
+	t.Run("short ends around a long middle run", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", writePlan(t, dir, "ends", 0.5, 6, 0.5), "--key-file", key, "--out", filepath.Join(dir, "ends.ndjson"))
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+	})
+	t.Run("the bound follows the batch", func(t *testing.T) {
+		r := refuse(t, writePlan(t, dir, "b10", 1, 1.5, 1), "--batch", "10")
+		msg := r.object(t)["error"].(map[string]any)["message"].(string)
+		if !strings.Contains(msg, "2 s") || !strings.Contains(msg, "--batch 10") {
+			t.Errorf("message %q", msg)
+		}
+	})
+}
+
+// TestFanAnalyzeRunBoardFailures: every way the board cannot carry a measurement ends with its code and
+// exit class, nothing at --out and nothing of the board in the output.
+func TestFanAnalyzeRunBoardFailures(t *testing.T) {
+	dir := t.TempDir()
+	key := writeBenchKey(t, dir)
+	plan := sixSegments(t, dir)
+	t.Setenv("SIL_BENCH_KEY", "")
+	check := func(t *testing.T, addr string, exit int, code string, extra ...string) result {
+		t.Helper()
+		out := filepath.Join(t.TempDir(), "bf.ndjson")
+		args := append([]string{"fan-analyze", "run", "--device", addr, "--plan", plan, "--key-file", key, "--out", out}, extra...)
+		r := run(t, args...)
+		if r.exit != exit || r.errCode(t) != code {
+			t.Fatalf("exit %d code %q, want %d %q: %s", r.exit, r.errCode(t), exit, code, r.stdout)
+		}
+		if fileExists(out) {
+			t.Error("a file was written")
+		}
+		noSecrets(t, addrSecrets(addr), r.stdout, r.stderr)
+		return r
+	}
+	t.Run("closed port", func(t *testing.T) {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		ln.Close()
+		check(t, addr, 2, "board_unreachable")
+	})
+	t.Run("plaintext board", func(t *testing.T) {
+		srv := apitest.NewServer(t, benchKey(), apitest.ServerOptions{Name: fakeName, MAC: fakeMAC, Plaintext: true})
+		check(t, srv.Addr(), 2, "plaintext_api")
+	})
+	t.Run("wrong key", func(t *testing.T) {
+		wrong := make([]byte, 32)
+		dev := meterfake.New(t, arcticParams(t), 21, wrong, meterfake.Options{Name: fakeName, MAC: fakeMAC})
+		check(t, dev.Addr(), 2, "handshake_rejected")
+	})
+	t.Run("missing entity", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{OmitEntity: "Meter Events"})
+		check(t, dev.Addr(), 1, "board_firmware_mismatch")
+	})
+	t.Run("device ends the plan early", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{EndEarlyAt: 3})
+		r := check(t, dev.Addr(), 1, "measurement_invalid")
+		if r.detail(t)["segment"] != float64(3) {
+			t.Errorf("detail = %v", r.detail(t))
+		}
+	})
+	t.Run("device restarts", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{RebootAt: 5 * time.Second})
+		check(t, dev.Addr(), 2, "board_unreachable")
+	})
+	t.Run("interrupted", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: 5 * time.Second})
+		out := filepath.Join(t.TempDir(), "int.ndjson")
+		var so, se bytes.Buffer
+		done := make(chan int, 1)
+		go func() {
+			done <- Execute([]string{"fan-analyze", "run", "--device", dev.Addr(), "--plan", plan, "--key-file", key, "--out", out}, &so, &se)
+		}()
+		real := clock.NewReal()
+		ctx, cancel := clock.WithTimeout(context.Background(), real, 30*time.Second)
+		defer cancel()
+		select {
+		case <-dev.Silenced(): // Execute has installed its signal handler: it is dialling and measuring
+		case <-ctx.Done():
+			t.Fatal("the board never went silent")
+		}
+		if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+			t.Fatal(err)
+		}
+		var exit int
+		select {
+		case exit = <-done:
+		case <-ctx.Done():
+			t.Fatal("run did not end after SIGINT")
+		}
+		r := result{so.String(), se.String(), exit}
+		if exit != 1 || r.errCode(t) != "measurement_invalid" || r.detail(t)["reason"] != "interrupted" {
+			t.Fatalf("exit %d: %s", exit, r.stdout)
+		}
+		if _, ok := r.detail(t)["segment"]; !ok {
+			t.Errorf("detail %v names no segment", r.detail(t))
+		}
+		if fileExists(out) {
+			t.Error("a file was written")
+		}
+		for {
+			if dev.Duties() == [4]float64{1, 1, 1, 1} {
+				break
+			}
+			if real.Sleep(ctx, 5*time.Millisecond) != nil {
+				t.Fatalf("duties %v after the client was gone, want all 1.0", dev.Duties())
+			}
+		}
+		noSecrets(t, addrSecrets(dev.Addr()), r.stdout, r.stderr)
+	})
 }

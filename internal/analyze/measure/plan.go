@@ -296,3 +296,12 @@ func (e *PlanError) Error() string {
 	}
 	return e.Msg
 }
+
+// IsPlanFile reports whether a --plan argument names a plan file.
+func IsPlanFile(arg string) bool { return false }
+
+// MinDwell is the shortest middle dwell NativeBoard's lookahead can follow.
+func MinDwell(sampleMS, batch int) time.Duration { return 0 }
+
+// CheckLookahead refuses a plan with a segment NativeBoard cannot follow.
+func CheckLookahead(p recording.Plan, sampleMS, batch int) error { return nil }
