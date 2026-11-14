@@ -255,6 +255,42 @@ func TestReadCmdDutyMatchesPlan(t *testing.T) {
 	}
 }
 
+// TestSpansPlanDuty pins G-WR-03 (D-12): a recording whose cmd duties are what an 11-bit PWM applied gives
+// spans whose Duty is the plan duty (names, roles and the from-rest test read it) and whose CmdDuty is the
+// cmd line's duty, and the replay script keeps the cmd duty, so the model sees what was applied.
+func TestSpansPlanDuty(t *testing.T) {
+	plan := Plan{Name: "q", Segments: []Segment{
+		{Role: RoleRest, Duty: 0, DwellS: 0.5},
+		{Role: RoleStep, Duty: 0.35, DwellS: 0.5},
+		{Role: RoleStep, Duty: 0.5, DwellS: 0.5},
+	}}
+	applied := []float64{0, 716.0 / 2047, 1024.0 / 2047}
+	lines := strings.Split(strings.TrimSuffix(string(build(t, baseHeader(), plan, 100)), "\n"), "\n")
+	for i, cmdLine := range []int{cmd0L, cmd1L, cmd2L} {
+		old := `"duty":` + strconv.FormatFloat(plan.Segments[i].Duty, 'g', -1, 64)
+		lines = sub(t, lines, cmdLine, old, `"duty":`+strconv.FormatFloat(applied[i], 'g', -1, 64))
+	}
+	rec, err := Read(strings.NewReader(join(lines)), "q.ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	spans := rec.Spans()
+	if len(spans) != 3 {
+		t.Fatalf("%d spans", len(spans))
+	}
+	for i, sp := range spans {
+		if sp.Duty != plan.Segments[i].Duty || sp.CmdDuty != applied[i] || sp.Role != plan.Segments[i].Role {
+			t.Errorf("span %d = duty %v cmd duty %v role %s, want plan duty %v and cmd duty %v",
+				i, sp.Duty, sp.CmdDuty, sp.Role, plan.Segments[i].Duty, applied[i])
+		}
+	}
+	for i, c := range rec.Script() {
+		if c.Duty != applied[i] {
+			t.Errorf("script command %d duty = %v, want the applied %v", i, c.Duty, applied[i])
+		}
+	}
+}
+
 // TestReadFileKindlessHeader checks the file path of the reader: a first line without a kind is a *Error
 // carrying the file's path and line 1, not a panic.
 func TestReadFileKindlessHeader(t *testing.T) {

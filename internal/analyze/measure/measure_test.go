@@ -155,6 +155,103 @@ func TestRunnerNamesNoBoardImplementation(t *testing.T) {
 	})
 }
 
+// TestBoardSeamMethods pins D-13: the Board interface declares exactly Segment and Info, so a FakeBoard and
+// the NativeBoard of plan 07-05 implement the same two methods and no second primitive set can grow beside
+// them.
+func TestBoardSeamMethods(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "measure.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var methods []string
+	ast.Inspect(f, func(n ast.Node) bool {
+		ts, ok := n.(*ast.TypeSpec)
+		if !ok || ts.Name.Name != "Board" {
+			return true
+		}
+		it, ok := ts.Type.(*ast.InterfaceType)
+		if !ok {
+			t.Fatalf("Board is a %T, want an interface", ts.Type)
+		}
+		for _, m := range it.Methods.List {
+			for _, name := range m.Names {
+				methods = append(methods, name.Name)
+			}
+			if len(m.Names) == 0 {
+				t.Errorf("Board embeds %v; the seam is declared method by method", m.Type)
+			}
+		}
+		return false
+	})
+	if got := strings.Join(methods, ","); got != "Segment,Info" {
+		t.Errorf("Board methods = %q, want exactly Segment,Info", got)
+	}
+}
+
+// TestFakeBoardSegment pins the fake board's side of the seam and of the quantiser it shares with
+// meterline.Quantise (07-01): the same values are pinned there.
+func TestFakeBoardSegment(t *testing.T) {
+	p := loadFan(t, arcticPath)
+	ctx := context.Background()
+	t.Run("one second at 100 ms is ten samples after Effect.T", func(t *testing.T) {
+		b, err := NewFakeBoard(p, 1, fixtureSeed, ms100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eff, samples, err := b.Segment(ctx, SegmentSpec{Index: 0, Duty: 0.5, Dwell: time.Second}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if eff.T != 0 || eff.Applied != 0.5 || len(samples) != 10 {
+			t.Fatalf("effect %+v, %d samples", eff, len(samples))
+		}
+		for i, s := range samples {
+			if want := int64(i+1) * 100_000; s.T != want || s.Seq != int64(i+1) {
+				t.Errorf("sample %d = seq %d at %d us, want seq %d at %d", i, s.Seq, s.T, i+1, want)
+			}
+		}
+		next := SegmentSpec{Index: 1, Duty: 0.5, Dwell: time.Second}
+		eff, samples, err = b.Segment(ctx, SegmentSpec{Index: 0, Duty: 0.5, Dwell: time.Second}, &next)
+		if err != nil || eff.T != time.Second || samples[0].T != 1_100_000 {
+			t.Errorf("second segment: effect %+v, err %v, first sample %+v", eff, err, samples[0])
+		}
+	})
+	t.Run("SetDutyBits(11) applies the PWM's duty", func(t *testing.T) {
+		b, err := NewFakeBoard(p, 1, fixtureSeed, ms100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.SetDutyBits(11); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			duty float64
+			k    float64
+		}{{0.5, 1024}, {0.35, 716}, {0, 0}, {1, 2047}} {
+			eff, _, err := b.Segment(ctx, SegmentSpec{Duty: c.duty, Dwell: 100 * time.Millisecond}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := c.k / 2047; eff.Applied != want {
+				t.Errorf("duty %g: applied %v, want %g/2047", c.duty, eff.Applied, c.k)
+			}
+		}
+	})
+	t.Run("only 0 and 8 to 16 bits are accepted", func(t *testing.T) {
+		b, _ := NewFakeBoard(p, 1, fixtureSeed, ms100)
+		for _, bits := range []int{7, 17, -1, 1, 32} {
+			if err := b.SetDutyBits(bits); err == nil {
+				t.Errorf("SetDutyBits(%d) is accepted", bits)
+			}
+		}
+		for _, bits := range []int{0, 8, 11, 16} {
+			if err := b.SetDutyBits(bits); err != nil {
+				t.Errorf("SetDutyBits(%d): %v", bits, err)
+			}
+		}
+	})
+}
+
 // record runs plan on a FakeBoard of the fan at path and returns the recording bytes.
 func record(t testing.TB, p model.Params, seed uint64, period time.Duration, plan recording.Plan) []byte {
 	t.Helper()
