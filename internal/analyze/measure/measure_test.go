@@ -38,26 +38,32 @@ func loadFan(t testing.TB, path string) model.Params {
 // scriptBoard is a Board that is not a FakeBoard: it answers canned values and logs every call, so the
 // runner can be tested without any concrete board.
 type scriptBoard struct {
-	calls   []string
-	now     time.Duration
-	seq     int64
-	period  time.Duration
-	holdErr error
+	calls  []string
+	now    time.Duration
+	seq    int64
+	period time.Duration
+	segErr error
 }
 
-func (b *scriptBoard) SetDuty(_ context.Context, duty float64) (time.Duration, error) {
-	b.calls = append(b.calls, fmt.Sprintf("set %g", duty))
-	return b.now, nil
-}
-
-func (b *scriptBoard) Hold(_ context.Context, d time.Duration) ([]recording.Sample, error) {
-	b.calls = append(b.calls, "hold "+d.String())
-	if b.holdErr != nil {
-		return nil, b.holdErr
+// Segment answers like a device that applies 0.999 for a duty of 1, to prove Run writes the duty the
+// board reports and not the plan's.
+func (b *scriptBoard) Segment(_ context.Context, seg SegmentSpec, next *SegmentSpec) (Effect, []recording.Sample, error) {
+	after := "last"
+	if next != nil {
+		after = fmt.Sprintf("next %d", next.Index)
 	}
-	b.now += d
+	b.calls = append(b.calls, fmt.Sprintf("seg %d %g %s %s", seg.Index, seg.Duty, seg.Dwell, after))
+	if b.segErr != nil {
+		return Effect{}, nil, b.segErr
+	}
+	applied := seg.Duty
+	if applied == 1 {
+		applied = 0.999
+	}
+	eff := Effect{T: b.now, Applied: applied}
+	b.now += seg.Dwell
 	b.seq++
-	return []recording.Sample{{Seq: b.seq, T: b.now.Microseconds(), N: b.seq * 10}}, nil
+	return eff, []recording.Sample{{Seq: b.seq, T: b.now.Microseconds(), N: b.seq * 10}}, nil
 }
 
 func (b *scriptBoard) Info() BoardInfo {
@@ -80,7 +86,7 @@ func TestRunUsesOnlyTheBoardInterface(t *testing.T) {
 		want := `{"k":"hdr","rec_schema":1,"tool":"t","board":"script","port":2,"sample_ms":100,"date":"2026-01-01","esphome":"x","plan":{"name":"p","segments":[{"role":"rest","duty":0,"dwell_s":0.1},{"role":"top","duty":1,"dwell_s":0.2}]}}
 {"k":"cmd","seg":0,"t_us":0,"duty":0}
 {"k":"s","seq":1,"t_us":100000,"n":10}
-{"k":"cmd","seg":1,"t_us":100000,"duty":1}
+{"k":"cmd","seg":1,"t_us":100000,"duty":0.999}
 {"k":"s","seq":2,"t_us":300000,"n":20}
 `
 		if out.String() != want {
@@ -89,7 +95,7 @@ func TestRunUsesOnlyTheBoardInterface(t *testing.T) {
 		if sum.Segments != 2 || sum.Samples != 2 || sum.Duration != 300*time.Millisecond {
 			t.Errorf("summary = %+v", sum)
 		}
-		if got := strings.Join(b.calls, ","); got != "info,set 0,hold 100ms,set 1,hold 200ms" {
+		if got := strings.Join(b.calls, ","); got != "info,seg 0 0 100ms next 1,seg 1 1 200ms last" {
 			t.Errorf("calls = %s", got)
 		}
 		if _, err := recording.Read(&out, "f"); err != nil {
@@ -108,7 +114,7 @@ func TestRunUsesOnlyTheBoardInterface(t *testing.T) {
 			t.Fatalf("err = %v, want a *PlanError of segment 2", err)
 		}
 		for _, c := range b.calls {
-			if strings.HasPrefix(c, "set") || strings.HasPrefix(c, "hold") {
+			if strings.HasPrefix(c, "seg") {
 				t.Errorf("Board call %q made for an invalid plan", c)
 			}
 		}
@@ -127,7 +133,7 @@ func TestRunUsesOnlyTheBoardInterface(t *testing.T) {
 	})
 	t.Run("a board error stops the run with the segment", func(t *testing.T) {
 		boom := errors.New("boom")
-		_, err := Run(context.Background(), &scriptBoard{period: ms100, holdErr: boom}, plan, "t", &bytes.Buffer{})
+		_, err := Run(context.Background(), &scriptBoard{period: ms100, segErr: boom}, plan, "t", &bytes.Buffer{})
 		if !errors.Is(err, boom) || !strings.Contains(err.Error(), "segment 0") {
 			t.Errorf("err = %v", err)
 		}
@@ -202,17 +208,17 @@ func TestFakeBoardRefuses(t *testing.T) {
 			t.Errorf("period %s: %v", d, err)
 		}
 	}
-	// Hold's own refusal is the defensive check that no validated plan reaches.
+	// Segment's own refusal is the defensive check that no validated plan reaches.
 	b, _ := NewFakeBoard(p, 1, 1, ms100)
 	for _, d := range []time.Duration{25 * time.Millisecond, -10 * time.Millisecond} {
-		if _, err := b.Hold(context.Background(), d); err == nil {
-			t.Errorf("Hold(%s) is accepted", d)
+		if _, _, err := b.Segment(context.Background(), SegmentSpec{Dwell: d}, nil); err == nil {
+			t.Errorf("Segment with dwell %s is accepted", d)
 		}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := b.Hold(ctx, time.Second); !errors.Is(err, context.Canceled) {
-		t.Errorf("Hold on a cancelled context: %v", err)
+	if _, _, err := b.Segment(ctx, SegmentSpec{Dwell: time.Second}, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("Segment on a cancelled context: %v", err)
 	}
 }
 

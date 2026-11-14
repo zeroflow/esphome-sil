@@ -34,6 +34,7 @@ type SimulateCmd struct {
 	Seed     *uint64 `required:"" name:"seed" help:"Noise seed of the simulated tach, 0 to 9007199254740991; the same fan, seed and plan write the same bytes."`
 	Plan     string  `name:"plan" default:"default" help:"Measurement plan: default, holdout, or the path of a plan .toml file."`
 	SampleMS int     `name:"sample-ms" default:"100" help:"Sample period in ms of device time: a multiple of 10 from 10 to 10000."`
+	DutyBits int     `name:"duty-bits" default:"0" help:"Quantise the commanded duty like a PWM of this many bits (0 = exact; 11 is the Rev 4.0 ledc at 25 kHz)."`
 	Out      string  `required:"" name:"out" help:"Recording file to write. It is refused (input_write_refused) when it is the fan file or the --plan file."`
 }
 
@@ -68,6 +69,9 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 	if err != nil {
 		return apperr.Failed("invalid_argument", err.Error(), map[string]any{"fan": c.Fan})
 	}
+	if err := board.SetDutyBits(c.DutyBits); err != nil {
+		return apperr.Failed("invalid_argument", "--duty-bits must be 0 (exact) or 8 to 16", map[string]any{"duty_bits": c.DutyBits})
+	}
 	var buf bytes.Buffer
 	sum, err := measure.Run(env.context, board, plan, toolVersion(), &buf)
 	if err != nil {
@@ -85,7 +89,7 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 	env.result = map[string]any{
 		"out": c.Out, "recording_sha256": hex.EncodeToString(sha[:]), "plan": plan.Name,
 		"segments": sum.Segments, "samples": sum.Samples, "duration_s": secs,
-		"seed": *c.Seed, "sample_ms": int(period / time.Millisecond), "port": simPort,
+		"seed": *c.Seed, "sample_ms": int(period / time.Millisecond), "port": simPort, "duty_bits": c.DutyBits,
 	}
 	fmt.Fprintf(env.stderr, "simulate: wrote %s (%s plan, %d segments, %d samples, %g s, seed %d)\n",
 		c.Out, plan.Name, sum.Segments, sum.Samples, secs, *c.Seed)

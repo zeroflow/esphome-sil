@@ -429,7 +429,7 @@ func TestFanAnalyzeQuantised(t *testing.T) {
 	t.Run("a duty-bits outside 0 and 8..16 is invalid_argument and writes nothing", func(t *testing.T) {
 		for _, bits := range []string{"7", "17", "-1"} {
 			out := filepath.Join(dir, "bits"+bits+".ndjson")
-			r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--duty-bits", bits, "--out", out)
+			r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--duty-bits="+bits, "--out", out)
 			if r.exit != 1 || r.errCode(t) != "invalid_argument" {
 				t.Errorf("--duty-bits %s: exit %d code %q: %s", bits, r.exit, r.errCode(t), r.stdout)
 			}

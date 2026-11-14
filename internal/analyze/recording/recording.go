@@ -524,11 +524,15 @@ func checkText(name, v string, max int) error {
 }
 
 // Span is one plan segment as it was run: the device time range [From, To) its duty held, in
-// microseconds. To is the next cmd's time; the last span ends at the last sample.
+// microseconds. To is the next cmd's time; the last span ends at the last sample. Duty is the plan
+// segment's duty: metric names, roles, grids and the from-rest test read it, so a board that applies a
+// quantised duty (D-17) still gives the plan-named metrics (G-WR-03, D-12). CmdDuty is the duty on the
+// cmd line, what the board applied; the replay uses it (see Script).
 type Span struct {
 	Seg      int
 	Role     string
 	Duty     float64
+	CmdDuty  float64
 	Group    string
 	From, To int64
 }
@@ -542,7 +546,7 @@ func (r *Recording) Spans() []Span {
 		if i+1 < len(r.Cmds) {
 			to = r.Cmds[i+1].T
 		}
-		out[i] = Span{Seg: c.Seg, Role: seg.Role, Duty: c.Duty, Group: seg.Group, From: c.T, To: to}
+		out[i] = Span{Seg: c.Seg, Role: seg.Role, Duty: seg.Duty, CmdDuty: c.Duty, Group: seg.Group, From: c.T, To: to}
 	}
 	return out
 }
@@ -550,7 +554,8 @@ func (r *Recording) Spans() []Span {
 // Origin is the device time of the first cmd, in microseconds: time zero of the replay.
 func (r *Recording) Origin() int64 { return r.Cmds[0].T }
 
-// Script is the command timeline for a replay: each cmd's time relative to Origin.
+// Script is the command timeline for a replay: each cmd's time relative to Origin and its duty as the
+// board applied it, so the model sees what the plant saw.
 func (r *Recording) Script() replay.Script {
 	s := make(replay.Script, len(r.Cmds))
 	o := r.Origin()
