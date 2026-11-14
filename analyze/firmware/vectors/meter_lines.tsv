@@ -18,3 +18,53 @@ event_go	event	E|go,0,0,1,1024,2047	kind=s:go;seg=i:0;t=i:0;port=i:1;k=i:1024;ma
 cmd_q	cmd_ok	Q,0,1,0.5,1000	cmd=s:Q;seg=i:0;port=i:1;duty=f:0.5;dwell_ms=i:1000
 # --- cmd_bad
 bad_port_five	cmd_bad	Q,0,5,0.5,1000	bad_port
+# --- event (more kinds)
+event_go_late	event	E|go,1,1007000,2,512,2047	kind=s:go;seg=i:1;t=i:1007000;port=i:2;k=i:512;max=i:2047
+event_end	event	E|end,1,1500000	kind=s:end;seg=i:1;t=i:1500000
+event_fs_boot	event	E|fs,boot,0	kind=s:fs;reason=s:boot;t=i:0
+event_fs_abort	event	E|fs,abort,300000	kind=s:fs;reason=s:abort;t=i:300000
+event_fs_disconnect	event	E|fs,disconnect,450000	kind=s:fs;reason=s:disconnect;t=i:450000
+event_cfg	event	E|cfg,50,10,0	kind=s:cfg;sample_ms=i:50;batch=i:10;t=i:0
+event_err_bad_command	event	E|err,bad_command,0	kind=s:err;code=s:bad_command;t=i:0
+event_err_bad_port	event	E|err,bad_port,0	kind=s:err;code=s:bad_port;t=i:0
+event_err_out_of_range	event	E|err,out_of_range,0	kind=s:err;code=s:out_of_range;t=i:0
+event_err_queue_full	event	E|err,queue_full,0	kind=s:err;code=s:queue_full;t=i:0
+event_err_busy	event	E|err,busy,0	kind=s:err;code=s:busy;t=i:0
+event_ledc	event	E|ledc,1,1001,25000,0	kind=s:ledc;port=i:1;duty_reg=i:1001;freq_hz=i:25000;t=i:0
+# --- info
+info_boot	info	proto=1;fw=meter-0.1;sample_ms=100;batch=5;ports=4;max_duty=2047;fs=boot@0;drops=0	proto=i:1;fw=s:meter-0.1;sample_ms=i:100;batch=i:5;ports=i:4;max_duty=i:2047;fs_reason=s:boot;fs_t=i:0;drops=i:0
+info_drops	info	proto=1;fw=meter-0.1;sample_ms=100;batch=1;ports=4;max_duty=2047;fs=boot@0;drops=6	proto=i:1;fw=s:meter-0.1;sample_ms=i:100;batch=i:1;ports=i:4;max_duty=i:2047;fs_reason=s:boot;fs_t=i:0;drops=i:6
+info_disconnect	info	proto=1;fw=meter-0.1;sample_ms=100;batch=5;ports=4;max_duty=2047;fs=disconnect@450000;drops=0	proto=i:1;fw=s:meter-0.1;sample_ms=i:100;batch=i:5;ports=i:4;max_duty=i:2047;fs_reason=s:disconnect;fs_t=i:450000;drops=i:0
+# --- cmd_ok (more commands)
+cmd_q_fraction	cmd_ok	Q,1999,4,0.35,600000	cmd=s:Q;seg=i:1999;port=i:4;duty=f:0.35;dwell_ms=i:600000
+cmd_q_zero	cmd_ok	Q,3,2,0,10	cmd=s:Q;seg=i:3;port=i:2;duty=f:0;dwell_ms=i:10
+cmd_q_one	cmd_ok	Q,3,2,1,10	cmd=s:Q;seg=i:3;port=i:2;duty=f:1;dwell_ms=i:10
+cmd_q_longest	cmd_ok	Q,0,1,0.555555555555555555555555555555555555555555555555555,1000	cmd=s:Q;seg=i:0;port=i:1;duty=f:0.555555555555555555555555555555555555555555555555555;dwell_ms=i:1000
+cmd_x	cmd_ok	X	cmd=s:X
+cmd_c	cmd_ok	C,50,10	cmd=s:C;sample_ms=i:50;batch=i:10
+cmd_c_default	cmd_ok	C,100,5	cmd=s:C;sample_ms=i:100;batch=i:5
+cmd_i	cmd_ok	I	cmd=s:I
+cmd_d	cmd_ok	D,1	cmd=s:D;port=i:1
+# --- cmd_bad (more refusals)
+bad_port_zero	cmd_bad	Q,0,0,0.5,1000	bad_port
+bad_port_d	cmd_bad	D,5	bad_port
+bad_command_too_long	cmd_bad	Q,0,1,0.5555555555555555555555555555555555555555555555555555,1000	bad_command
+bad_command_unknown_letter	cmd_bad	Z	bad_command
+bad_command_lowercase	cmd_bad	q,0,1,0.5,1000	bad_command
+bad_command_extra_field	cmd_bad	Q,0,1,0.5,1000,7	bad_command
+bad_command_missing_field	cmd_bad	Q,0,1,0.5	bad_command
+bad_command_non_numeric	cmd_bad	Q,0,1,abc,1000	bad_command
+bad_command_x_argument	cmd_bad	X,1	bad_command
+bad_command_signed	cmd_bad	Q,0,1,-0.5,1000	bad_command
+bad_command_exponent	cmd_bad	Q,0,1,5e-1,1000	bad_command
+bad_command_empty_field	cmd_bad	Q,0,1,,1000	bad_command
+bad_command_c_missing	cmd_bad	C,100	bad_command
+out_of_range_duty	cmd_bad	Q,0,1,1.01,1000	out_of_range
+out_of_range_dwell_short	cmd_bad	Q,0,1,0.5,5	out_of_range
+out_of_range_dwell_long	cmd_bad	Q,0,1,0.5,600001	out_of_range
+out_of_range_seg	cmd_bad	Q,2000,1,0.5,1000	out_of_range
+out_of_range_sample_ms	cmd_bad	C,15,5	out_of_range
+out_of_range_batch	cmd_bad	C,100,0	out_of_range
+out_of_range_publish_period	cmd_bad	C,1000,10	out_of_range
+queue_full_sixth	cmd_bad	Q,5,1,0.5,1000	queue_full;after=Q,0,1,0.5,1000|Q,1,1,0.5,1000|Q,2,1,0.5,1000|Q,3,1,0.5,1000|Q,4,1,0.5,1000
+busy_c_while_running	cmd_bad	C,100,5	busy;after=Q,0,1,0.5,1000

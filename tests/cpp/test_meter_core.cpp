@@ -132,7 +132,9 @@ struct StubBackend : core::Backend {
     uint32_t k, max;
   };
   int64_t now = 0;
+  int64_t step_per_write = 0;  // the clock advances by this after every set_level
   std::vector<Set> sets;
+  std::vector<int64_t> set_t;  // device time of every set_level
   std::vector<int64_t> arms;
   int cancels = 0;
   int64_t counts[core::PORTS] = {0, 0, 0, 0};
@@ -145,6 +147,8 @@ struct StubBackend : core::Backend {
   void set_level(int port, uint32_t k, uint32_t max) override {
     if (!this->locked) this->unlocked_writes++;
     this->sets.push_back({port, k, max});
+    this->set_t.push_back(this->now);
+    this->now += this->step_per_write;
   }
   void read_counts(int64_t out[core::PORTS]) override {
     for (int i = 0; i < core::PORTS; i++) out[i] = this->counts[i];
@@ -281,6 +285,344 @@ void test_command_vectors() {
   check(ok_rows > 0 && bad_rows > 0, "command_vectors_present", "no cmd_ok/cmd_bad rows");
 }
 
+
+bool lock_clean(const Rig &r) { return r.be.lock_errors == 0 && r.be.unlocked_writes == 0 && !r.be.locked; }
+
+void check_lock(const Rig &r, const std::string &name) {
+  check(lock_clean(r), name + "_lock_discipline",
+        "lock_errors=" + std::to_string(r.be.lock_errors) + " unlocked_writes=" + std::to_string(r.be.unlocked_writes));
+}
+
+// The last n set_level calls as "port:k" text.
+std::string last_sets(const Rig &r, size_t n) {
+  std::string s;
+  size_t from = r.be.sets.size() > n ? r.be.sets.size() - n : 0;
+  for (size_t i = from; i < r.be.sets.size(); i++)
+    s += (s.empty() ? "" : " ") + std::to_string(r.be.sets[i].port) + ":" + std::to_string(r.be.sets[i].k);
+  return s;
+}
+
+bool no_err(const Rig &r) {
+  for (const auto &e : r.sink.events)
+    if (e.rfind("E|err,", 0) == 0) return false;
+  return true;
+}
+
+// Never-commanded core: 100 % on every port, sample records with seg -1 and k = max.
+void test_never_commanded() {
+  Rig r(100, 1);
+  bool all_max = r.be.sets.size() == 4;
+  for (size_t i = 0; i < r.be.sets.size() && i < 4; i++)
+    if (r.be.sets[i].port != static_cast<int>(i) + 1 || r.be.sets[i].k != MAXD) all_max = false;
+  check(all_max, "empty_core_holds_100", "boot writes: " + last_sets(r, 8) + ", want 1:2047 2:2047 3:2047 4:2047");
+  r.be.now = 100000;
+  r.core.sample_tick();
+  r.core.loop();
+  check(r.sink.samples.size() == 1 && r.sink.samples[0] == "S|1,100000,-1,2047,0,0,0,0", "empty_core_records_seg_minus_one",
+        "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples[0]));
+  check_lock(r, "empty_core");
+}
+
+// FIFO of four behind the running segment: the sixth command is queue_full and changes nothing; the
+// five accepted segments then run in order.
+void test_queue_full() {
+  Rig r;
+  for (int i = 0; i < 5; i++) {
+    char c[40];
+    std::snprintf(c, sizeof(c), "Q,%d,1,0.5,1000", i);
+    r.core.command(c);
+  }
+  r.core.loop();
+  check(no_err(r), "queue_full_accepts_four_queued", "events = " + join_events(r.sink.events));
+  size_t sets_before = r.be.sets.size();
+  r.sink.events.clear();
+  r.core.command("Q,5,1,0.5,1000");
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_err_queue_full"), "queue_full",
+        "events = " + join_events(r.sink.events));
+  check(r.be.sets.size() == sets_before && r.be.arms.size() == 1, "queue_full_changes_nothing",
+        "sets " + std::to_string(sets_before) + "->" + std::to_string(r.be.sets.size()) + ", arms " +
+            std::to_string(r.be.arms.size()));
+  r.sink.events.clear();
+  for (int i = 1; i <= 5; i++) {
+    r.be.now = i * 1000000;
+    r.core.switch_due();
+  }
+  r.core.loop();
+  std::string want = "E|go,1,1000000,1,1024,2047 E|go,2,2000000,1,1024,2047 E|go,3,3000000,1,1024,2047 "
+                     "E|go,4,4000000,1,1024,2047 E|end,4,5000000";
+  check(join_events(r.sink.events) == want, "queue_runs_in_order", "events = " + join_events(r.sink.events));
+  check_lock(r, "queue_full");
+}
+
+// Segment 1 takes effect at effect_0 + dwell_0 even when switch_due runs 7 ms late, and the next arm
+// target is planned from the planned time, never from the late callback.
+void test_late_switch_and_end() {
+  Rig r(100, 1);
+  r.core.command("Q,0,1,0.5,1000");
+  r.core.command("Q,1,2,0.25,500");
+  r.be.now = 1007000;  // 7 ms late
+  r.core.switch_due();
+  r.core.loop();
+  bool go_late = !r.sink.events.empty() && r.sink.events.back() == row_line("event_go_late");
+  check(go_late, "late_switch_go_event", "events = " + join_events(r.sink.events));
+  check(r.be.arms.size() == 2 && r.be.arms[0] == 1000000 && r.be.arms[1] == 1500000, "late_switch_no_drift",
+        "arms = " + std::to_string(r.be.arms.size()) + " second " +
+            (r.be.arms.size() > 1 ? std::to_string(r.be.arms[1]) : std::string("none")) + ", want 1500000");
+  check(last_sets(r, 2) == "1:2047 2:512", "late_switch_writes", "last sets = " + last_sets(r, 2));
+  // The first record after the switch carries the new applied k and segment (record_applied_k).
+  r.be.now = 1100000;
+  r.core.sample_tick();
+  r.core.loop();
+  check(!r.sink.samples.empty() && r.sink.samples.back() == "S|1,1100000,1,512,0,0,0,0", "record_applied_k",
+        "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples.back()));
+  // End of queue: end event, all four ports to max in order, later records seg -1 / k max.
+  r.sink.events.clear();
+  r.be.now = 1500000;
+  r.core.switch_due();
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_end"), "end_of_queue",
+        "events = " + join_events(r.sink.events));
+  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047", "end_of_queue_100_percent", "last sets = " + last_sets(r, 4));
+  r.be.now = 1600000;
+  r.core.sample_tick();
+  r.core.loop();
+  check(!r.sink.samples.empty() && r.sink.samples.back() == "S|2,1600000,-1,2047,0,0,0,0", "end_of_queue_records",
+        "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples.back()));
+  size_t arms = r.be.arms.size();
+  r.core.switch_due();  // a stray switch on an idle core
+  r.core.loop();
+  check(r.be.arms.size() == arms && r.sink.events.size() == 1, "idle_switch_is_silent", "arms or events changed");
+  check_lock(r, "late_switch");
+}
+
+// X while a segment runs: switch cancelled, FIFO cleared, ports 1..4 at max in order, fs stamped after
+// the last write. A switch_due arriving afterwards (the race) writes and publishes nothing.
+void test_abort() {
+  Rig r;
+  r.core.command("Q,0,1,0.5,1000");
+  r.core.command("Q,1,2,0.25,500");
+  r.be.now = 300000;
+  r.core.command("X");
+  check(r.be.cancels == 1, "abort_cancels_switch", "cancel_switch called " + std::to_string(r.be.cancels) + " times");
+  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047", "abort_100_percent", "last sets = " + last_sets(r, 4));
+  r.be.now = 1000000;  // the due switch of segment 1 meets the abort
+  size_t sets = r.be.sets.size(), arms = r.be.arms.size();
+  r.core.switch_due();
+  r.core.loop();
+  check(r.be.sets.size() == sets && r.be.arms.size() == arms, "abort_wins_over_due_switch",
+        "the late switch wrote or armed after the abort");
+  std::string ev = join_events(r.sink.events);
+  check(ev == row_line("event_fs_boot") + " " + row_line("event_go") + " E|fs,abort,300000", "abort_event_sequence",
+        "events = " + ev);
+  check(r.sink.events.size() == 3 && r.sink.events[2] == row_line("event_fs_abort"), "abort_event_row",
+        "events = " + ev);
+  // Ordering: with a clock that ticks per write, the fs event is stamped after the last write.
+  Rig o;
+  o.core.command("Q,0,1,0.5,1000");
+  o.be.now = 300000;
+  o.be.step_per_write = 10;
+  o.be.sets.clear();
+  o.be.set_t.clear();
+  o.core.failsafe("abort");
+  o.core.loop();
+  bool ordered = o.be.sets.size() == 4 && o.be.set_t.size() == 4;
+  for (size_t i = 0; ordered && i < 4; i++)
+    if (o.be.sets[i].port != static_cast<int>(i) + 1 || (i > 0 && o.be.set_t[i] <= o.be.set_t[i - 1])) ordered = false;
+  check(ordered && o.sink.events.back() == "E|fs,abort,300040", "fs_stamped_after_last_write",
+        "events = " + join_events(o.sink.events) + ", writes " + std::to_string(o.be.sets.size()));
+  // A new Q after the abort starts cleanly: no leftover queue.
+  r.sink.events.clear();
+  r.be.now = 2000000;
+  r.core.command("Q,7,3,1,100");
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == "E|go,7,2000000,3,2047,2047", "restart_after_abort",
+        "events = " + join_events(r.sink.events));
+  check_lock(r, "abort");
+  check_lock(o, "abort_order");
+}
+
+void test_disconnect_and_boot() {
+  Rig r;
+  check(r.sink.infos.size() == 1 && r.sink.infos[0] == row_line("info_boot") && std::string(r.core.info()) == row_line("info_boot"),
+        "boot_info", "info = " + (r.sink.infos.empty() ? std::string("none") : r.sink.infos[0]));
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_fs_boot"), "boot_fs_event",
+        "events = " + join_events(r.sink.events));
+  r.core.command("Q,0,1,0.5,1000");
+  r.core.command("Q,1,2,0.25,500");
+  r.be.now = 450000;
+  r.core.failsafe("disconnect");
+  r.core.loop();
+  check(r.sink.events.back() == row_line("event_fs_disconnect"), "disconnect",
+        "events = " + join_events(r.sink.events));
+  check(std::string(r.core.info()) == row_line("info_disconnect"), "disconnect_info", std::string("info = ") + r.core.info());
+  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047" && r.be.cancels == 2, "disconnect_100_percent",
+        "last sets = " + last_sets(r, 4) + ", cancels " + std::to_string(r.be.cancels));
+  size_t sets = r.be.sets.size();
+  r.be.now = 1000000;
+  r.core.switch_due();
+  check(r.be.sets.size() == sets, "disconnect_clears_queue", "a queued segment ran after the disconnect");
+  check_lock(r, "disconnect");
+}
+
+void test_cfg() {
+  Rig r;
+  r.core.loop();
+  r.sink.events.clear();
+  r.core.command("C,50,10");
+  r.core.loop();
+  check(r.core.sample_ms() == 50 && r.core.batch() == 10, "cfg_applies", "sample_ms/batch not applied");
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_cfg"), "cfg_idle_only",
+        "events = " + join_events(r.sink.events));
+  check(r.sink.infos.size() == 2 && r.sink.infos.back().find("sample_ms=50;batch=10;") != std::string::npos, "cfg_info",
+        "info = " + r.sink.infos.back());
+  r.core.command("Q,0,1,0.5,1000");
+  r.core.loop();
+  r.sink.events.clear();
+  r.core.command("C,100,5");
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_err_busy") && r.core.sample_ms() == 50,
+        "cfg_busy_while_running", "events = " + join_events(r.sink.events));
+  Rig q;
+  q.core.command("C,15,5");
+  q.core.command("C,100,0");
+  q.core.command("C,1000,10");
+  q.core.loop();
+  check(q.core.sample_ms() == 100 && q.core.batch() == 5 && q.sink.events.size() == 4 &&
+            q.sink.events[1] == row_line("event_err_out_of_range"),
+        "cfg_out_of_range", "events = " + join_events(q.sink.events));
+  check_lock(r, "cfg");
+}
+
+// Refusals: every refusal code appears in the vectors, an over-long command and a null pointer are refused,
+// the longest legal command (64 bytes) is accepted.
+void test_refusals() {
+  std::map<std::string, int> codes;
+  for (const auto &row : g_rows)
+    if (row.kind == "cmd_bad") codes[split(row.expect, ';')[0]]++;
+  bool all = true;
+  for (const char *c : {"bad_command", "bad_port", "out_of_range", "queue_full", "busy"})
+    if (codes[c] == 0) all = false;
+  check(all, "refusals", "the vectors lack a cmd_bad row for some error code");
+  Rig r;
+  r.core.loop();
+  r.sink.events.clear();
+  r.core.command(nullptr);
+  r.core.command("");
+  r.core.loop();
+  check(r.sink.events.size() == 2 && r.sink.events[0] == row_line("event_err_bad_command") &&
+            r.sink.events[1] == row_line("event_err_bad_command"),
+        "refuses_null_and_empty", "events = " + join_events(r.sink.events));
+  std::string longest;
+  for (const auto &row : g_rows)
+    if (row.name == "cmd_q_longest") longest = row.line;
+  r.sink.events.clear();
+  r.core.command(longest.c_str());
+  r.core.loop();
+  check(longest.size() == core::MAX_COMMAND && no_err(r) && r.sink.events.size() == 1,
+        "accepts_64_byte_command", "events = " + join_events(r.sink.events));
+  check_lock(r, "refusals");
+}
+
+// 70 ticks without loop(): the ring (64) drops the newest records, seq still advances, drops counts them,
+// and the published lines show the hole in seq.
+void test_ring_overflow() {
+  Rig r(100, 1);
+  for (int i = 1; i <= 70; i++) {
+    r.be.now = i * 100000;
+    r.core.sample_tick();
+  }
+  check(r.core.drops() == 6, "ring_overflow_drops", "drops = " + std::to_string(r.core.drops()));
+  check(std::string(r.core.info()) == row_line("info_drops"), "ring_overflow_info", std::string("info = ") + r.core.info());
+  r.core.loop();
+  r.be.now = 7100000;
+  r.core.sample_tick();
+  r.core.loop();
+  bool hole = r.sink.samples.size() == 65 && r.sink.samples[63].rfind("S|64,", 0) == 0 &&
+              r.sink.samples[64].rfind("S|71,", 0) == 0;
+  check(hole, "ring_overflow_hole", "published " + std::to_string(r.sink.samples.size()) + " lines");
+  check_lock(r, "ring_overflow");
+}
+
+// A long batch never makes an S line over its cap, and events keep device-time order with samples.
+void test_line_cap_and_order() {
+  Rig r(10, 10);
+  r.core.command("Q,0,1,0.5,1000");
+  for (int i = 1; i <= 10; i++) {
+    r.be.now = 9000000000000LL + i * 10000;
+    for (int p = 0; p < core::PORTS; p++) r.be.counts[p] = 9000000000000000000LL + i;
+    r.core.sample_tick();
+  }
+  r.core.loop();
+  bool capped = !r.sink.samples.empty();
+  size_t records = 0;
+  for (const auto &l : r.sink.samples) {
+    if (l.size() > core::MAX_SAMPLES_LINE) capped = false;
+    for (char c : l)
+      if (c == '|') records++;
+  }
+  check(capped && records == 10 && r.sink.samples.size() >= 2, "sample_line_cap",
+        "lines " + std::to_string(r.sink.samples.size()) + " records " + std::to_string(records));
+  // An event stamped between two records flushes the partial batch first.
+  Rig o(100, 5);
+  o.core.loop();
+  o.sink.events.clear();
+  o.be.now = 100000;
+  o.core.sample_tick();
+  o.be.now = 150000;
+  o.core.command("Q,9,1,0.5,1000");
+  o.be.now = 200000;
+  o.core.sample_tick();
+  o.core.loop();
+  std::vector<std::string> got;
+  got.insert(got.end(), o.sink.samples.begin(), o.sink.samples.end());
+  bool order = o.sink.samples.size() == 1 && o.sink.events.size() == 1 && o.sink.samples[0] == "S|1,100000,-1,2047,0,0,0,0";
+  check(order, "device_time_order", "samples " + std::to_string(o.sink.samples.size()) + " events " + join_events(o.sink.events));
+  o.core.loop();
+  o.core.sample_tick();
+  check_lock(o, "order");
+}
+
+void test_diag_and_info() {
+  Rig r;
+  r.core.loop();
+  r.sink.events.clear();
+  r.core.command("D,1");
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_ledc"), "diag",
+        "events = " + join_events(r.sink.events));
+  r.sink.events.clear();
+  r.be.diag_ok = false;
+  r.core.command("D,1");
+  r.core.loop();
+  check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_err_bad_command"), "diag_unsupported",
+        "events = " + join_events(r.sink.events));
+  size_t infos = r.sink.infos.size();
+  r.core.command("I");
+  check(r.sink.infos.size() == infos + 1 && r.sink.infos.back() == row_line("info_boot"), "info_republished",
+        "infos " + std::to_string(infos) + "->" + std::to_string(r.sink.infos.size()));
+  check_lock(r, "diag");
+}
+
+// The vectors fit the caps the core and the Go parser enforce.
+void test_vector_caps() {
+  bool ok = true;
+  std::string bad;
+  for (const auto &row : g_rows) {
+    size_t cap = row.kind == "sample" ? core::MAX_SAMPLES_LINE
+                 : row.kind == "event" ? core::MAX_EVENT_LINE
+                 : row.kind == "info"  ? core::MAX_INFO
+                                       : core::MAX_COMMAND;
+    if (row.kind == "cmd_bad") continue;
+    if (row.line.size() > cap) {
+      ok = false;
+      bad = row.name;
+    }
+  }
+  check(ok, "vector_caps", "row " + bad + " is over its cap");
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
@@ -296,6 +638,17 @@ int main(int argc, char **argv) {
   test_path();
   test_sample_vector();
   test_command_vectors();
+  test_never_commanded();
+  test_queue_full();
+  test_late_switch_and_end();
+  test_abort();
+  test_disconnect_and_boot();
+  test_cfg();
+  test_refusals();
+  test_ring_overflow();
+  test_line_cap_and_order();
+  test_diag_and_info();
+  test_vector_caps();
   std::printf("%d passed, %d failed\n", g_passed, g_failed);
   return g_failed == 0 && g_passed > 0 ? 0 : 1;
 }
