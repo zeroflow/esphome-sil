@@ -6,7 +6,7 @@ PKG ?= ./...
 E2E_RUN ?= .
 UI_RUN ?= .
 
-.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract
+.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract analyze-firmware
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/sil ./cmd/sil
@@ -77,3 +77,12 @@ lock-check:
 # Needs docker with the pinned ESPHome image and uv; not part of `check` (no Python in check).
 test-contract: build lock-check
 	@cd tests && SIL_BIN=$(CURDIR)/bin/sil uv run --locked pytest
+
+# Measuring firmware for the Rev 4.0 board (analyze/firmware/meter-c6.yaml) through the pinned ESPHome image.
+# Build only: flashing is manual (analyze/README.md). The first build with an empty cache fetches the ESP-IDF
+# toolchain once (about 3 GB); every later build runs with --network none. Needs analyze/firmware/secrets.yaml,
+# or ANALYZE_SECRETS=example for the placeholders. Not part of check, examples/ or sil up.
+ANALYZE_SECRETS ?=
+
+analyze-firmware:
+	@ANALYZE_SECRETS=$(ANALYZE_SECRETS) analyze/firmware/build.sh

@@ -1,0 +1,111 @@
+# Measuring firmware for the Rev 4.0 B-sample board (ESP32-C6-MINI-1-N4, 4 MB flash), plan 07-04.
+# Built by `make analyze-firmware` (analyze/firmware/build.sh) through the pinned ESPHome image; never
+# passed to `sil up`. Flashing is manual (analyze/README.md).
+#
+# Pin table: hardware-rev-4.0a.yaml of the product repo (D-06 amendment, maintainer choice
+# pins:rev40a-b-sample): ledc GPIO1/0/7/6 at 25 kHz, not inverted; tach GPIO18/14/20/19.
+# Cross-check: one stock pulse_counter on port 1's tach pin (maintainer choice xcheck:one-port1, D-16).
+#
+# No flash writes by configuration (MEAS-02): no fan platform, no restore_value true, no restore_mode,
+# no globals, no fast_connect, no improv_serial, esp32_improv or captive_portal. The API key comes
+# from secrets.yaml, never from provisioning.
+packages:
+  common: !include meter-common.yaml
+
+esp32:
+  board: esp32-c6-devkitm-1
+  flash_size: 4MB
+  framework:
+    type: esp-idf
+
+# DEBUG shows the preferences "Writing %d items" lines the flash-write audit (spike S4) looks for.
+logger:
+  level: DEBUG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  # Power save adds latency jitter; the default on ESP32 is light.
+  power_save_mode: none
+
+api:
+  encryption:
+    key: !secret api_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# Fan PWM, the product's path: stock ledc outputs, 25 kHz, explicit channels so fan_meter knows them.
+output:
+  - platform: ledc
+    pin: GPIO01
+    id: pwm_fan1
+    channel: 0
+    frequency: "25000 Hz"
+  - platform: ledc
+    pin: GPIO00
+    id: pwm_fan2
+    channel: 1
+    frequency: "25000 Hz"
+  - platform: ledc
+    pin: GPIO07
+    id: pwm_fan3
+    channel: 2
+    frequency: "25000 Hz"
+  - platform: ledc
+    pin: GPIO06
+    id: pwm_fan4
+    channel: 3
+    frequency: "25000 Hz"
+
+# Cross-check: the stock tach path as the product configures it (30 rpm per pulse per 1 s window), but
+# counting by GPIO interrupt, so it takes no PCNT unit: all four units belong to fan_meter. The pin is
+# shared with fan_meter's tach_pin of port 1, hence allow_other_uses on both uses and on no other pin.
+sensor:
+  - platform: pulse_counter
+    use_pcnt: false
+    pin:
+      number: GPIO18
+      mode: INPUT_PULLUP
+      allow_other_uses: true
+    unit_of_measurement: 'RPM'
+    id: stock_fan1_speed
+    name: Stock Fan 1 Speed
+    accuracy_decimals: 0
+    filters:
+      - multiply: 0.5
+    update_interval: 1s
+
+# The instrument: one complete block (a package merge would concatenate a split ports list).
+fan_meter:
+  id: meter
+  max_duty: 2047
+  sample_ms: 100
+  batch: 5
+  filter_us: 13
+  samples: meter_samples
+  events: meter_events
+  info: meter_info
+  ports:
+    - output: pwm_fan1
+      tach_pin:
+        number: GPIO18
+        mode: INPUT_PULLUP
+        allow_other_uses: true
+      ledc_channel: 0
+    - output: pwm_fan2
+      tach_pin:
+        number: GPIO14
+        mode: INPUT_PULLUP
+      ledc_channel: 1
+    - output: pwm_fan3
+      tach_pin:
+        number: GPIO20
+        mode: INPUT_PULLUP
+      ledc_channel: 2
+    - output: pwm_fan4
+      tach_pin:
+        number: GPIO19
+        mode: INPUT_PULLUP
+      ledc_channel: 3
