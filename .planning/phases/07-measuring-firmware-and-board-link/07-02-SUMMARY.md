@@ -18,10 +18,10 @@ affects: [07-05, 07-06, 07-07, 07-10, 07-12]
 actuals:
   tokens: 21895
   tasks: 3
-  commits: 4
+  commits: 7
 
 plan_head_before: 0f8f1a57ea75b074c2e6ca5d9f480f2db71bca83
-plan_head_after: 59816796ab08178b1c7f4789adfb9737c28d84f2
+plan_head_after: c001f10
 
 tech-stack:
   added: []
@@ -123,7 +123,7 @@ coverage:
 
 - **Duration:** about 14 min (21:51 to 22:05 UTC, 2026-11-14)
 - **Tasks:** 3 (tracer, TDD auto, auto)
-- **Commits:** 4
+- **Commits:** 7 (5 code, 2 docs: summary, state)
 - **Files:** 6 created, 1 modified
 
 ## Accomplishments
@@ -141,6 +141,7 @@ coverage:
 2. **Task 2 RED: failing tests for golden bytes, keepalive, close, refusals, Need, states, commands** - `04f435b` (test)
 3. **Task 2 GREEN: session kept alive and failing closed** - `cbc90a1` (feat)
 4. **Task 3: readiness probe on the shared transport** - `5981679` (refactor)
+5. **Post-hoc fix: fake server cleanup hang and ping load pacing** - `c001f10` (fix)
 
 The tracer gate: the tracer `<verify>` is automated-only and `human_verify_mode` is `end-of-phase`, so it was re-run end to end (TestConnTracer under -race, count 5, and TestNoWallClock) before expanding; both passed.
 
@@ -173,6 +174,13 @@ RED was verified with `check tdd-red-evidence` (verdict `RED_EVIDENCE_OK`, targe
 - **Files modified:** internal/apiclient/conn.go
 - **Commit:** cbc90a1
 
+**4. [Rule 1 - Bug] Test hang at GOMAXPROCS=1**
+- **Found during:** final soak (`-cpu 1,2 -count=5`, which timed out after 600 s) after the summary was first written
+- **Issue:** TestConnPing's three spinning command writers could starve the scheduler on one CPU, so a ping missed its 1 s bound; the test then failed and `apitest.Server.close` hung, because a server loop blocked on a full `Received` buffer was never told to quit.
+- **Fix:** `Server.close` now closes every ServerConn; the ping test writes a steady load (200 microsecond pause per command) instead of a spin. `-race -count=3 -cpu 1,2,4` of the ping and close tests and `-count=2 -cpu 1,2` of the whole package pass.
+- **Files modified:** internal/apiclient/apitest/server.go, internal/apiclient/conn_test.go
+- **Commit:** c001f10
+
 ### Other differences from the plan text (no behaviour risk)
 
 - Task 1 said transport.go would hold its own copies of frame and readFrame under new names. It calls probe.go's `frame` and `readFrame` instead, and Task 3 moved them (and the Noise constants) into transport.go, so there was never a second copy. The handshake itself was duplicated between `exchange` and `handshake` for the length of Task 1, as planned.
@@ -180,7 +188,7 @@ RED was verified with `check tdd-red-evidence` (verdict `RED_EVIDENCE_OK`, targe
 - The unreachable error text for a failed HelloRequest encryption changed from "cannot encrypt the hello request" to "cannot encrypt a message" now that Probe and Conn share one writer. Every reachable Probe error kind and message is unchanged and probe_test.go has no diff.
 - `apitest.ServerOptions` gained two additive options, `HoldEntities` and `NoDisconnectAnswer`, and `Conn.DroppedLogs()` was added, none named in the interfaces block.
 
-**Total deviations:** 3 auto-fixed (1 blocking, 1 bug, 1 missing functionality). **Impact:** none on the plan's contracts; all interface signatures of the plan are present.
+**Total deviations:** 4 auto-fixed (1 blocking, 2 bug, 1 missing functionality). **Impact:** none on the plan's contracts; all interface signatures of the plan are present.
 
 ## Known Stubs
 
@@ -205,5 +213,5 @@ Ready for 07-05 (NativeBoard, meterfake on `apitest`) and the spikes: `apiclient
 ## Self-Check: PASSED
 
 - Files: apiproto.go, apiproto_test.go, transport.go, conn.go, conn_test.go, apitest/server.go (created) and probe.go (modified) all exist
-- Commits: 43b5380, 04f435b, cbc90a1, 5981679 found in git log
+- Commits: 43b5380, 04f435b, cbc90a1, 5981679, c001f10 found in git log
 - Acceptance criteria of all three tasks re-run and passing; `TextCommandRequest = 99` present in apiproto.go
