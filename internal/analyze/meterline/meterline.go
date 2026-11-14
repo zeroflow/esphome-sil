@@ -337,3 +337,27 @@ func FormatQ(seg, port int, duty float64, dwellMS int) (string, error) {
 	}
 	return s, nil
 }
+
+// ParseInfo reads the info text sensor (Task 3 stub: not implemented yet).
+func ParseInfo(line string) (Info, error) {
+	return Info{}, refuse(ErrKind, "ParseInfo is not implemented")
+}
+
+// FormatInfo renders the info text (Task 3 stub: not implemented yet).
+func FormatInfo(in Info) string { return "" }
+
+// FormatX is the fail-safe-now command (Task 3 stub: not implemented yet).
+func FormatX() string { return "" }
+
+// FormatI asks the device to republish its info text (Task 3 stub: not implemented yet).
+func FormatI() string { return "" }
+
+// FormatC sets the sample period and records per publish (Task 3 stub: not implemented yet).
+func FormatC(sampleMS, batch int) (string, error) {
+	return "", refuse(ErrKind, "FormatC is not implemented")
+}
+
+// FormatD asks for a duty-register diagnostic event (Task 3 stub: not implemented yet).
+func FormatD(port int) (string, error) {
+	return "", refuse(ErrKind, "FormatD is not implemented")
+}

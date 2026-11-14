@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <string>
@@ -116,7 +117,9 @@ bool load_vectors(const char *path) {
       continue;
     }
     seen[r.name] = true;
-    if (r.kind != "sample" && r.kind != "event" && r.kind != "info" && r.kind != "cmd_ok" && r.kind != "cmd_bad") {
+    // "bad" rows are device lines only the host parses (the Go test runs them); the core never reads them.
+    if (r.kind != "sample" && r.kind != "event" && r.kind != "info" && r.kind != "cmd_ok" && r.kind != "cmd_bad" &&
+        r.kind != "bad") {
       check(false, r.name, "unknown row kind '" + r.kind + "'");
       continue;
     }
@@ -516,9 +519,10 @@ void test_refusals() {
   check(r.sink.events.size() == 2 && r.sink.events[0] == row_line("event_err_bad_command") &&
             r.sink.events[1] == row_line("event_err_bad_command"),
         "refuses_null_and_empty", "events = " + join_events(r.sink.events));
-  std::string longest;
-  for (const auto &row : g_rows)
-    if (row.name == "cmd_q_longest") longest = row.line;
+  // The longest legal Q is a 64-byte line; the Go formatter never writes one (shortest float64 text), so it is built here.
+  std::string longest = "Q,0,1,0.";
+  longest.append(core::MAX_COMMAND - longest.size() - std::strlen(",1000"), '5');
+  longest += ",1000";
   r.sink.events.clear();
   r.core.command(longest.c_str());
   r.core.loop();
@@ -616,7 +620,7 @@ void test_vector_caps() {
                  : row.kind == "event" ? core::MAX_EVENT_LINE
                  : row.kind == "info"  ? core::MAX_INFO
                                        : core::MAX_COMMAND;
-    if (row.kind == "cmd_bad") continue;
+    if (row.kind == "cmd_bad" || row.kind == "bad") continue;
     if (row.line.size() > cap) {
       ok = false;
       bad = row.name;
