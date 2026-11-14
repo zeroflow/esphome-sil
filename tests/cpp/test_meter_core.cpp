@@ -403,8 +403,10 @@ void test_abort() {
   r.core.command("Q,0,1,0.5,1000");
   r.core.command("Q,1,2,0.25,500");
   r.be.now = 300000;
+  int cancels_before = r.be.cancels;
   r.core.command("X");
-  check(r.be.cancels == 1, "abort_cancels_switch", "cancel_switch called " + std::to_string(r.be.cancels) + " times");
+  check(r.be.cancels == cancels_before + 1, "abort_cancels_switch",
+        "cancel_switch called " + std::to_string(r.be.cancels - cancels_before) + " times by X");
   check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047", "abort_100_percent", "last sets = " + last_sets(r, 4));
   r.be.now = 1000000;  // the due switch of segment 1 meets the abort
   size_t sets = r.be.sets.size(), arms = r.be.arms.size();

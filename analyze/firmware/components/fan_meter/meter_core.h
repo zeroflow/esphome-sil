@@ -87,10 +87,10 @@ inline bool parse_uint(const char *s, uint32_t *out) {
   return true;
 }
 
-// Plain decimal: [0-9]+ with an optional .[0-9]+, integer part canonical, at most 24 characters.
+// Plain decimal: [0-9]+ with an optional .[0-9]+, integer part canonical, within the command cap.
 inline bool parse_decimal(const char *s, float *out) {
   size_t n = std::strlen(s);
-  if (n == 0 || n > 24) return false;
+  if (n == 0 || n >= MAX_COMMAND) return false;
   size_t i = 0;
   while (i < n && s[i] >= '0' && s[i] <= '9') i++;
   if (i == 0) return false;
@@ -170,6 +170,26 @@ class MeterCore {
       case 'Q':
         this->cmd_q(f, nf);
         break;
+      case 'X':
+        if (nf != 1) {
+          this->refuse("bad_command");
+        } else {
+          this->failsafe("abort");
+        }
+        break;
+      case 'C':
+        this->cmd_c(f, nf);
+        break;
+      case 'I':
+        if (nf != 1) {
+          this->refuse("bad_command");
+        } else {
+          this->s_.publish_info(this->info());
+        }
+        break;
+      case 'D':
+        this->cmd_d(f, nf);
+        break;
       default:
         this->refuse("bad_command");
         break;
@@ -195,8 +215,30 @@ class MeterCore {
     this->ring_w_.store(w + 1, std::memory_order_release);
   }
 
-  // Dwell end, from the timer task (plan: Task 2).
-  void switch_due() {}
+  // Dwell end, from the timer task. The next segment takes effect at the planned time effect_previous +
+  // dwell_previous, whenever this runs; an empty queue is the end-of-queue fail-safe (100 % on every
+  // port, `E|end`). On an idle core (a fail-safe ran first) it does nothing at all.
+  void switch_due() {
+    Guard g(this->b_);
+    if (!this->running_) return;
+    if (this->b_.now_us() < this->next_switch_us_) {
+      // Fired early or stale: arm the planned time again rather than lose the switch.
+      this->b_.arm_switch_at(this->next_switch_us_);
+      return;
+    }
+    if (this->fifo_n_ == 0) {
+      for (int p = 1; p <= PORTS; p++) this->write_level(p, this->max_);
+      int64_t t = this->b_.now_us();
+      this->emit(t, "end,%d,%" PRId64, this->cur_seg_, t);
+      this->running_ = false;
+      this->cur_seg_ = -1;
+      return;
+    }
+    const Seg next = this->fifo_[this->fifo_head_];
+    this->fifo_head_ = (this->fifo_head_ + 1) % FIFO_DEPTH;
+    this->fifo_n_--;
+    this->start_segment(next.seg, next.port, next.k, next.dwell_us, this->next_switch_us_);
+  }
 
   // Main loop: drain the sample ring into batches and the event queue, publish both in device-time order.
   void loop() {
@@ -226,6 +268,8 @@ class MeterCore {
     if (reason != nullptr && std::strcmp(reason, "disconnect") == 0) r = "disconnect";
     Guard g(this->b_);
     this->b_.cancel_switch();
+    this->fifo_n_ = 0;
+    this->fifo_head_ = 0;
     this->running_ = false;
     this->cur_seg_ = -1;
     for (int p = 1; p <= PORTS; p++) this->write_level(p, this->max_);
@@ -262,6 +306,12 @@ class MeterCore {
     int seg = -1;
     uint32_t k = 0;
     int64_t n[PORTS] = {0, 0, 0, 0};
+  };
+  struct Seg {
+    int seg = 0;
+    int port = 1;
+    uint32_t k = 0;
+    int64_t dwell_us = 0;
   };
   struct EventSlot {
     int64_t t = 0;
@@ -324,19 +374,75 @@ class MeterCore {
       return;
     }
     uint32_t k = quantise(duty, this->max_);
+    int64_t dwell_us = static_cast<int64_t>(dwell) * 1000;
     Guard g(this->b_);
-    if (this->running_) {
-      // The FIFO arrives with Task 2; until then a running core refuses.
-      int64_t t = this->b_.now_us();
-      this->emit(t, "err,busy,%" PRId64, t);
+    if (!this->running_) {
+      this->start_segment(static_cast<int>(seg), static_cast<int>(port), k, dwell_us, 0);
       return;
     }
-    this->start_segment(static_cast<int>(seg), static_cast<int>(port), k, static_cast<int64_t>(dwell) * 1000);
+    if (this->fifo_n_ >= FIFO_DEPTH) {
+      int64_t t = this->b_.now_us();
+      this->emit(t, "err,queue_full,%" PRId64, t);
+      return;
+    }
+    this->fifo_[(this->fifo_head_ + this->fifo_n_) % FIFO_DEPTH] = {static_cast<int>(seg), static_cast<int>(port), k,
+                                                                      dwell_us};
+    this->fifo_n_++;
+  }
+
+  // C,<sample_ms>,<batch>: only while idle. The backend follows sample_ms() to retime its sampler.
+  void cmd_c(char **f, int nf) {
+    uint32_t ms = 0, batch = 0;
+    if (nf != 3 || !detail::parse_uint(f[1], &ms) || !detail::parse_uint(f[2], &batch)) {
+      this->refuse("bad_command");
+      return;
+    }
+    if (ms > 1000 || batch > static_cast<uint32_t>(MAX_BATCH) ||
+        !cfg_valid(static_cast<int>(ms), static_cast<int>(batch))) {
+      this->refuse("out_of_range");
+      return;
+    }
+    {
+      Guard g(this->b_);
+      if (this->running_) {
+        int64_t t = this->b_.now_us();
+        this->emit(t, "err,busy,%" PRId64, t);
+        return;
+      }
+      this->sample_ms_ = static_cast<int>(ms);
+      this->batch_n_ = static_cast<int>(batch);
+      int64_t t = this->b_.now_us();
+      this->emit(t, "cfg,%d,%d,%" PRId64, this->sample_ms_, this->batch_n_, t);
+    }
+    this->s_.publish_info(this->info());
+  }
+
+  // D,<port>: read-back of the output register (C6 backend only).
+  void cmd_d(char **f, int nf) {
+    uint32_t port = 0;
+    if (nf != 2 || !detail::parse_uint(f[1], &port)) {
+      this->refuse("bad_command");
+      return;
+    }
+    if (port < 1 || port > static_cast<uint32_t>(PORTS)) {
+      this->refuse("bad_port");
+      return;
+    }
+    uint32_t reg = 0, freq = 0;
+    if (!this->b_.diag(static_cast<int>(port), &reg, &freq)) {
+      this->refuse("bad_command");
+      return;
+    }
+    Guard g(this->b_);
+    int64_t t = this->b_.now_us();
+    this->emit(t, "ledc,%d,%" PRIu32 ",%" PRIu32 ",%" PRId64, static_cast<int>(port), reg, freq, t);
   }
 
   // Lock held. Writes the segment's port at k and every other port at max, stamps the effect time
-  // after the writes, publishes the go event and arms the switch for effect + dwell.
-  void start_segment(int seg, int port, uint32_t k, int64_t dwell_us) {
+  // after the writes, publishes the go event and arms the next switch for planned_effect + dwell.
+  // planned_effect_us is the time this switch was armed for (so a late callback never accumulates);
+  // an idle start passes 0 and the stamp is the effect time.
+  void start_segment(int seg, int port, uint32_t k, int64_t dwell_us, int64_t planned_effect_us) {
     for (int p = 1; p <= PORTS; p++) {
       uint32_t want = p == port ? k : this->max_;
       if (this->levels_[p - 1] != want) this->write_level(p, want);
@@ -346,10 +452,9 @@ class MeterCore {
     this->cur_seg_ = seg;
     this->cur_port_ = port;
     this->cur_k_ = k;
-    this->cur_effect_us_ = t;
-    this->cur_dwell_us_ = dwell_us;
+    this->next_switch_us_ = (planned_effect_us > 0 ? planned_effect_us : t) + dwell_us;
     this->emit(t, "go,%d,%" PRId64 ",%d,%" PRIu32 ",%" PRIu32, seg, t, port, k, this->max_);
-    this->b_.arm_switch_at(t + dwell_us);
+    this->b_.arm_switch_at(this->next_switch_us_);
   }
 
   bool peek_event(int64_t *t) {
@@ -418,8 +523,10 @@ class MeterCore {
   int cur_seg_ = -1;
   int cur_port_ = 0;
   uint32_t cur_k_ = 0;
-  int64_t cur_effect_us_ = 0;
-  int64_t cur_dwell_us_ = 0;
+  int64_t next_switch_us_ = 0;  // planned effect time of the next segment
+  Seg fifo_[FIFO_DEPTH];
+  int fifo_head_ = 0;
+  int fifo_n_ = 0;
   uint32_t levels_[PORTS] = {0, 0, 0, 0};
   uint32_t seq_ = 1;
   EventSlot events_[EVENTS];
