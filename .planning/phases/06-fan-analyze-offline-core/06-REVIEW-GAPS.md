@@ -33,6 +33,7 @@ findings:
   info: 4
   total: 7
 status: issues_found
+disposition: all 7 deferred to Phase 7 (maintainer decision 2026-11-14)
 ---
 
 # Phase 6 Gap Closure (06-09..06-12): Code Review Report
@@ -293,6 +294,21 @@ and the error code differs from the one the same command gives without `--out fo
 **Fix:** Use the predicate of `ResolvePlan`
 (`strings.HasSuffix(c.Plan, ".toml") || strings.ContainsRune(c.Plan, filepath.Separator)`), ideally through
 one exported helper in `measure` so the two cannot drift.
+
+## Disposition
+
+Recorded 2026-11-14 by maintainer decision: no further gap pass in Phase 6 (D-34). All seven findings are
+deferred to Phase 7. `06-REVIEW-DISPOSITION.md` covers `06-REVIEW.md` only and is not changed.
+
+| Finding | Severity | Disposition | Where it is picked up |
+|---------|----------|-------------|-----------------------|
+| G-WR-01 | warning | deferred | Phase 7, with the first real recording: the stop-duty detection is proven again on real data; compare the two stop candidates at their own minima |
+| G-WR-02 | warning | deferred | Phase 7, together with G-WR-01: a test that fails when the "flat" half of the rule is removed |
+| G-WR-03 | warning | deferred | Phase 7, before the first real recording is verified: a real board reports quantised duty; role and metric names come from the plan segment, not from the cmd duty |
+| G-IN-01 | info | deferred | Phase 7, together with G-WR-01 (a clearly better neighbour is not "cannot separate") |
+| G-IN-02 | info | deferred | Phase 7 or before milestone close |
+| G-IN-03 | info | deferred | Phase 7 or before milestone close |
+| G-IN-04 | info | deferred | Phase 7 or before milestone close |
 
 ---
 
