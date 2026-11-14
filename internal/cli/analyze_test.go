@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -353,5 +355,90 @@ func TestPlanErrorDetail(t *testing.T) {
 	})
 	t.Run("wrapped", func(t *testing.T) {
 		detail(t, fmt.Errorf("segment 4: %w", &measure.PlanError{Msg: "m"}))
+	})
+}
+
+// verdictNames returns the metric names of a verify result in their printed order.
+func verdictNames(t *testing.T, r result) []string {
+	t.Helper()
+	var names []string
+	for _, x := range r.object(t)["metrics"].([]any) {
+		names = append(names, x.(map[string]any)["name"].(string))
+	}
+	return names
+}
+
+// TestFanAnalyzeQuantised is the tracer of the quantised path (D-12, D-13, D-17): simulate --duty-bits 11
+// writes what an 11-bit ledc applies, and verify of that recording names its metrics on the plan grid, the
+// same names it gives the exact recording. Seed 21 (D-30).
+func TestFanAnalyzeQuantised(t *testing.T) {
+	dir := t.TempDir()
+	q := filepath.Join(dir, "q.ndjson")
+	e := filepath.Join(dir, "e.ndjson")
+
+	t.Run("simulate --duty-bits 11 writes k/2047 cmd duties", func(t *testing.T) {
+		r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--plan", "holdout", "--duty-bits", "11", "--out", q)
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		if got := r.object(t)["duty_bits"]; got != float64(11) {
+			t.Errorf("duty_bits = %v, want 11", got)
+		}
+		var cmds, inexact int
+		for _, l := range bytes.Split(bytes.TrimSuffix(readFile(t, q), []byte("\n")), []byte("\n")) {
+			var m struct {
+				K    string  `json:"k"`
+				Duty float64 `json:"duty"`
+			}
+			if err := json.Unmarshal(l, &m); err != nil {
+				t.Fatal(err)
+			}
+			if m.K != "cmd" {
+				continue
+			}
+			cmds++
+			if k := math.Round(m.Duty * 2047); m.Duty != k/2047 {
+				inexact++
+			}
+		}
+		if cmds != 97 || inexact != 0 {
+			t.Errorf("%d cmd lines, %d whose duty is not k/2047; want 97 and 0", cmds, inexact)
+		}
+	})
+
+	t.Run("verify names the same metrics as the exact recording", func(t *testing.T) {
+		if r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--plan", "holdout", "--duty-bits", "0", "--out", e); r.exit != 0 {
+			t.Fatalf("exit %d: %s", r.exit, r.stdout)
+		}
+		vq := run(t, "fan-analyze", "verify", arcticFan, q)
+		ve := run(t, "fan-analyze", "verify", arcticFan, e)
+		for _, v := range []result{vq, ve} {
+			if v.exit != 0 && v.exit != 1 {
+				t.Fatalf("verify exit %d: %s %s", v.exit, v.stdout, v.stderr)
+			}
+		}
+		nq, ne := verdictNames(t, vq), verdictNames(t, ve)
+		if len(ne) == 0 || !slices.Equal(nq, ne) {
+			t.Errorf("quantised names %v\nexact names %v", nq, ne)
+		}
+		if !slices.Contains(nq, "start_latency") {
+			t.Errorf("start_latency missing from %v", nq)
+		}
+	})
+
+	t.Run("a duty-bits outside 0 and 8..16 is invalid_argument and writes nothing", func(t *testing.T) {
+		for _, bits := range []string{"7", "17", "-1"} {
+			out := filepath.Join(dir, "bits"+bits+".ndjson")
+			r := run(t, "fan-analyze", "simulate", arcticFan, "--seed", tracerSeed, "--duty-bits", bits, "--out", out)
+			if r.exit != 1 || r.errCode(t) != "invalid_argument" {
+				t.Errorf("--duty-bits %s: exit %d code %q: %s", bits, r.exit, r.errCode(t), r.stdout)
+			}
+			if _, ok := r.detail(t)["duty_bits"]; !ok {
+				t.Errorf("--duty-bits %s: detail %v has no duty_bits", bits, r.detail(t))
+			}
+			if _, err := os.Stat(out); err == nil {
+				t.Errorf("--duty-bits %s: a file was written", bits)
+			}
+		}
 	})
 }
