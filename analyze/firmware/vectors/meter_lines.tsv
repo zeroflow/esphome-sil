@@ -1,0 +1,20 @@
+# Measuring-firmware wire golden vectors (MEAS-03). Read by internal/analyze/meterline/meterline_test.go and tests/cpp/test_meter_core.cpp.
+# Columns separated by one TAB: name, kind, line, expect. Lines starting with # are comments.
+# line: the wire line WITHOUT a trailing newline. %HH is a byte escape; a literal percent is %25.
+# Tuples in expect are `;`-separated `key=i:<int64>` | `key=s:<string>` | `key=f:<decimal>`, in line order.
+# sample:  a device line of the 'Meter Samples' text sensor; the Go parser reads it to the tuple (eight fields per record, repeated per
+#          record: seq t seg k n1 n2 n3 n4) and formats it back byte for byte. The C++ core produces the named rows from its test stimulus.
+# event:   a device line of the 'Meter Events' text sensor (first tuple key `kind`), parsed and formatted back byte for byte.
+# info:    the 'Meter Info' text sensor, parsed and formatted back byte for byte.
+# cmd_ok:  a host command (text entity 'Meter Command'). The Go Format* function produces `line` byte for byte from the tuple (first key
+#          `cmd`), and the C++ core accepts it on an idle booted core.
+# cmd_bad: a host command the C++ core refuses; expect is the error code (bad_command bad_port out_of_range queue_full busy), optionally
+#          followed by `;after=<cmd>|<cmd>...`, commands issued first (all accepted) on a fresh booted core. The Go formatter never produces it.
+# --- sample
+sample_two_records	sample	S|1,100000,0,1024,12,0,0,0|2,200000,0,1024,24,0,0,0	seq=i:1;t=i:100000;seg=i:0;k=i:1024;n1=i:12;n2=i:0;n3=i:0;n4=i:0;seq=i:2;t=i:200000;seg=i:0;k=i:1024;n1=i:24;n2=i:0;n3=i:0;n4=i:0
+# --- event
+event_go	event	E|go,0,0,1,1024,2047	kind=s:go;seg=i:0;t=i:0;port=i:1;k=i:1024;max=i:2047
+# --- cmd_ok
+cmd_q	cmd_ok	Q,0,1,0.5,1000	cmd=s:Q;seg=i:0;port=i:1;duty=f:0.5;dwell_ms=i:1000
+# --- cmd_bad
+bad_port_five	cmd_bad	Q,0,5,0.5,1000	bad_port

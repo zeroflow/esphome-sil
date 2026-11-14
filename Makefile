@@ -37,18 +37,22 @@ CPP_IMAGE ?= ghcr.io/esphome/esphome:2026.10.1@sha256:eab8cd6b4f51077c3883af4ced
 
 # Header-only sim-bus codec against protocol/vectors/frames.tsv (the same file the Go test reads), and the
 # shipped hub (components/sim_bus/sim_bus.cpp, compiled by path) against stub ESPHome headers: its 64 KiB TX
-# cap, reconnect backoff and replay. Host g++ only, no Docker.
+# cap, reconnect backoff and replay. Then the measuring firmware's header-only core
+# (analyze/firmware/components/fan_meter/meter_core.h) against analyze/firmware/vectors/meter_lines.tsv, the
+# file internal/analyze/meterline reads. Host g++ only, no Docker.
 test-cpp:
 	@set -e; d=$$(mktemp -d); trap 'rm -rf "$$d"' EXIT; \
 	$(CXX) $(CPP_TEST_FLAGS) -Icomponents/sim_bus -o "$$d/test_protocol" tests/cpp/test_protocol.cpp; \
 	"$$d/test_protocol" protocol/vectors/frames.tsv; \
 	$(CXX) $(CPP_TEST_FLAGS) -Itests/cpp/stubs -Icomponents/sim_bus -o "$$d/test_txcap" tests/cpp/test_txcap.cpp components/sim_bus/sim_bus.cpp; \
-	"$$d/test_txcap"
+	"$$d/test_txcap"; \
+	$(CXX) $(CPP_TEST_FLAGS) -Ianalyze/firmware/components/fan_meter -o "$$d/test_meter_core" tests/cpp/test_meter_core.cpp; \
+	"$$d/test_meter_core" analyze/firmware/vectors/meter_lines.tsv
 
 test-cpp-image:
 	@docker run --rm --pull=never --user "$$(id -u):$$(id -g)" -v "$(CURDIR):$(CURDIR):ro" -w "$(CURDIR)" \
 		--entrypoint sh $(CPP_IMAGE) -c \
-		'g++ --version | head -n 1 && g++ $(CPP_TEST_FLAGS) -Icomponents/sim_bus -o /tmp/test_protocol tests/cpp/test_protocol.cpp && /tmp/test_protocol protocol/vectors/frames.tsv && g++ $(CPP_TEST_FLAGS) -Itests/cpp/stubs -Icomponents/sim_bus -o /tmp/test_txcap tests/cpp/test_txcap.cpp components/sim_bus/sim_bus.cpp && /tmp/test_txcap'
+		'g++ --version | head -n 1 && g++ $(CPP_TEST_FLAGS) -Icomponents/sim_bus -o /tmp/test_protocol tests/cpp/test_protocol.cpp && /tmp/test_protocol protocol/vectors/frames.tsv && g++ $(CPP_TEST_FLAGS) -Itests/cpp/stubs -Icomponents/sim_bus -o /tmp/test_txcap tests/cpp/test_txcap.cpp components/sim_bus/sim_bus.cpp && /tmp/test_txcap && g++ $(CPP_TEST_FLAGS) -Ianalyze/firmware/components/fan_meter -o /tmp/test_meter_core tests/cpp/test_meter_core.cpp && /tmp/test_meter_core analyze/firmware/vectors/meter_lines.tsv'
 
 mod-verify:
 	$(GO) mod verify
