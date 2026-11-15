@@ -1,6 +1,8 @@
 package fit
 
 import (
+	"bytes"
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
@@ -113,6 +116,66 @@ func TestRecoveryBands(t *testing.T) {
 			t.Errorf("curve.up.At(0.19) = %g, true %g: a flat extrapolation from the first dwell", got, want)
 		}
 	})
+}
+
+// quantisedBits is the ledc depth of the measuring board (07-SPIKES.md S5: 11 bits, max duty 2047, no route
+// R-S5-LEDC), the depth the quantised leg of ANLZ-07 simulates.
+const quantisedBits = 11
+
+// TestRecoveryBandsQuantised is the fake-board leg of ANLZ-07 for what the board really writes: the same
+// recovery as TestRecoveryBands, on the same fans, seeds, plan and bands (CheckRecovery, nothing relaxed), but
+// the FakeBoard applies every duty like the 11-bit board (SetDutyBits), so the recording's commands are the
+// applied levels k/2047 and the plant is driven by them. A miss here is a finding for the maintainer (the
+// quantiser breaks the recovery), not a band to move (SC6, D-34). It is a regression check beside the real
+// recordings; it gates nothing that is applied to them.
+func TestRecoveryBandsQuantised(t *testing.T) {
+	for _, fanFile := range []struct{ name, path string }{{"arctic", arcticFile}, {"fan2", fan2File}} {
+		for _, seed := range seeds() {
+			t.Run(fmt.Sprintf("%s/seed%d", fanFile.name, seed), func(t *testing.T) {
+				t.Parallel()
+				truth := loadFan(t, fanFile.path)
+				board, err := measure.NewFakeBoard(truth, 1, seed, 100*time.Millisecond)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := board.SetDutyBits(quantisedBits); err != nil {
+					t.Fatal(err)
+				}
+				var buf bytes.Buffer
+				if _, err := measure.Run(context.Background(), board, measure.DefaultPlan(), "quantised recovery", &buf); err != nil {
+					t.Fatal(err)
+				}
+				rec, err := recording.Read(&buf, "quantised")
+				if err != nil {
+					t.Fatal(err)
+				}
+				// The recording must really be quantised, or this test is TestRecoveryBands again.
+				quantised := 0
+				for _, c := range rec.Cmds {
+					if k := c.Duty * 2047; math.Abs(k-math.Round(k)) > 1e-6 {
+						t.Fatalf("cmd duty %v is not a multiple of 1/2047", c.Duty)
+					} else if math.Abs(c.Duty*100-math.Round(c.Duty*100)) > 1e-6 {
+						quantised++
+					}
+				}
+				if quantised == 0 {
+					t.Fatalf("no cmd duty differs from its plan duty: the board did not quantise")
+				}
+				res, err := Run(rec, Options{Base: &truth})
+				if err != nil {
+					t.Fatal(err)
+				}
+				who := fmt.Sprintf("%s seed %d (%d bit)", fanFile.name, seed, quantisedBits)
+				p := res.Params
+				t.Logf("%s: %d of %d cmds off the plan duty; tau %.3f/%.3f/%.3f (true %g/%g/%g) delay %v (%v) start %g (%g) stop %g (%g) noise %g (%g)",
+					who, quantised, len(rec.Cmds), p.TauUp, p.TauDown, p.CoastTau, truth.TauUp, truth.TauDown, truth.CoastTau, p.StartDelay, truth.StartDelay,
+					p.StartDuty, truth.StartDuty, p.MinDuty, truth.MinDuty, p.Tach.NoiseRPM, truth.Tach.NoiseRPM)
+				for _, m := range CheckRecovery(truth, p, res) {
+					t.Errorf("%s: %s: fitted %g, true %g, band %g: %s", who, m.Path, m.Fitted, m.Truth, m.Band, m.Why)
+				}
+			})
+		}
+	}
 }
 
 // TestCheckRecoveryNamesTheMiss: CheckRecovery is the one judge of every recovery leg, so each kind of miss it

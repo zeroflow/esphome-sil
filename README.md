@@ -407,11 +407,12 @@ the CLI and keeps no fault logic of its own.
 `sil fan-analyze` turns a measurement of a fan into a fan file and judges a fan
 file against a measurement, with no running simulator and no firmware. The
 chain exists to prove the acceptance mechanism on synthetic fans before any bench
-time is spent: the same four verbs will later take a recording from a real board
-(a `run` verb is planned for Phase 7). Every verb prints one JSON result on
-stdout and its progress on stderr, like the other `sil` commands.
+time is spent: the same verbs take a recording from a real board, which `run`
+measures. Every verb prints one JSON result on stdout and its progress on stderr,
+like the other `sil` commands.
 
 ```
+sil fan-analyze run --device <board-ip>:6053 --out REC.ndjson [--port 1] [--plan default|holdout|FILE] [--base FAN.toml] [--key-file KEYFILE]
 sil fan-analyze simulate FAN.toml --seed N --out REC.ndjson [--plan default|holdout|FILE] [--sample-ms 100]
 sil fan-analyze fit REC.ndjson --out FIT.toml [--base FAN.toml] [--force-library]
 sil fan-analyze verify FIT.toml REC.ndjson [--tolerance FILE]
@@ -430,6 +431,22 @@ sil fan-analyze verify fit.toml holdout.ndjson
 sil fan-analyze report fit.toml --fit rec.ndjson --holdout holdout.ndjson --base fans/arctic-p12-pwm-pst.toml --out report.html
 ```
 
+**run** measures a fan on a real board that runs the measuring firmware
+(`analyze/firmware`, Phase 7) and writes the same recording `simulate` writes. It
+dials the board over the encrypted native API with the key from `--key-file` or
+`SIL_BENCH_KEY` (`--key` works but shows the key in the process list), holds every
+port at 100 % and refuses a fan that does not read right there (the preflight,
+against `--base`), drives the plan on the board's own clock, and writes `--out`
+only for a complete recording that passes the gap rule; anything else is kept as
+`OUT.invalid` and never read as a measurement. Ctrl-C and every error leave all
+fans at 100 %. The flags, the preflight and gap rules, the bench rules (one fan,
+no other API client) and an opt-in end-to-end check against a simulated board
+(`make e2e-meter-recovery`) are in [analyze/README.md](analyze/README.md),
+section "Measuring a fan". A recording of a real fan fits and verifies like a
+simulated one, but the built-in tolerance is provisional: a failing verdict on a
+real fan is a finding, not a bug, and a fitted file is never promoted into
+`fans/` by the tool.
+
 **simulate** measures a fan file on a simulated board (the same plant, tach and
 noise as `sil up`) and writes a recording. The seed fixes the tach noise: the same
 fan, seed and plan write the same bytes. `--plan default` (1205 s, for fitting)
@@ -443,7 +460,7 @@ to 10000, default 100).
 port, sample period, seed, the plan), one `cmd` line per plan segment and one `s`
 line per sample, each with its device time `t_us` in microseconds, a sequence
 number `seq` and the cumulative tach pulse count `n`. A recording is read the same
-way whether a simulator or, from Phase 7, a board wrote it. A file that breaks
+way whether a simulator or a board wrote it. A file that breaks
 the format is `recording_invalid`; a `cmd` line whose
 duty differs from its plan segment's by more than 0.005 is `recording_invalid`
 too (the file would be judged against a plan it did not run). The format version

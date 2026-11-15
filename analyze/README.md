@@ -142,10 +142,114 @@ from its `secrets.yaml`. Bench-gated tests skip when `SIL_BENCH_DEVICE` is unset
 - The firmware writes nothing to flash by configuration (no `fan:` platform, no restored values, no
   fast connect, no provisioning). The key comes from `secrets.yaml` only.
 
+## Measuring a fan
+
+`sil fan-analyze run` drives a measurement plan on a board that runs the measuring firmware and writes the
+recording that `fit`, `verify` and `report` read. Everything below uses placeholders; the real address and key of a
+board never go into a file of the repository (see "Bench environment file").
+
+**Preconditions.**
+
+- The board runs the measuring firmware (`meter-c6.yaml`, built and flashed as described above) and is on the
+  network you run `sil` from.
+- One fan is connected, on port 1 unless you pass `--port`. The other ports are empty: the preflight reads their
+  tach and refuses a run when one counts pulses.
+- No other native API client is attached (no Home Assistant, no second `run`; see "Bench rules").
+- The fan file you pass as `--base` is the fan you think you are measuring. The preflight compares the reading at
+  100 % with its max rpm; a wrong file makes it refuse a good fan, or accept a wrong one inside 30 %.
+
+**The command.**
+
+```sh
+set -a; . "${XDG_CONFIG_HOME:-$HOME/.config}/sil/bench.env"; set +a      # SIL_BENCH_DEVICE, SIL_BENCH_KEY
+sil fan-analyze run --device <board-ip>:6053 --port 1 --plan default \
+    --base fans/<fan>.toml --out rec.ndjson
+```
+
+| Flag | Meaning |
+|------|---------|
+| `--device HOST:PORT` | the board's native API address, usually `<board-ip>:6053` (required) |
+| `--port N` | the fan port to measure, 1 to 4 (default 1) |
+| `--plan default\|holdout\|FILE` | the built-in fitting plan (1205 s), the built-in hold-out plan (1135 s) or a plan `.toml` of your own (default `default`) |
+| `--sample-ms N` | the sample period in ms of device time, a multiple of 10 from 10 to 1000 (default 50) |
+| `--batch N` | sample records the board publishes at once, 1 to 10, at most 2000 ms of samples per publish (default 10) |
+| `--board-id ID` | the board id of the recording header: lower-case letters, digits, dots and dashes ending in `-revN.N` (default `wifi-fancontroller-rev4.0b`) |
+| `--key-file PATH` | the board's API key, one base64 line, a regular file of at most 1 KiB (preferred) |
+| `--key KEY` | the same key on the command line; it shows in the process list, so `run` warns on stderr |
+| `--out FILE` | the recording to write (required); written only for a complete recording that passes the gap rule |
+| `--base FAN.toml` | the fan file the preflight compares the port with; an input, so `--out` may not be this file |
+| `--preflight-tolerance F` | with `--base`: the allowed distance of the reading at 100 % from the base's max rpm (default 0.30) |
+| `--preflight-min-rpm N`, `--preflight-max-rpm N` | without `--base`: the plausible band at 100 % (default 300 to 5000) |
+| `--preflight-window D` | the reading that is judged once the speed has settled (default 3s) |
+| `--preflight-settle D` | the least time at 100 % before the speed may count as settled (default 2s) |
+| `--preflight-settle-max D` | how long to wait for the speed to settle before refusing (default 30s) |
+| `--gap-max-fraction F` | gap rule: the largest share of missing samples (default 0.02) |
+| `--gap-max-hole D` | gap rule: the longest single hole (default 1s) |
+| `--gap-transient-step F` | gap rule: a hole within 2 s after a duty change of at least this much is refused (default 0.05) |
+
+**Key handling.** The key is read from `--key-file`, else from `SIL_BENCH_KEY`, else from `--key`. Keep it in a
+file of mode 0600 (`<base64 key>` on one line) or in the bench environment file; no error message, result or
+recording contains it, and the address is scrubbed from error text. A key that is not the base64 of 32 bytes is
+`invalid_argument`.
+
+**What happens.** `run` dials the board over the encrypted native API and checks that it speaks the measuring
+firmware, holds every port at 100 % and reads the chosen port (the preflight), runs the plan segment by segment on
+the board's own clock, and reads the finished recording back through the gap rule. The next section lists the rules
+exactly. The plan takes its length in real time: about 20 minutes for `default` or `holdout`, plus the preflight (2
+to 30 s) and the dial. The `ARCTIC P12 Pro PST LN` of the first session needs about 16 s to reach full speed from a
+stop, which the preflight waits for.
+
+**A refusal never leaves a half measurement behind.** `run` writes `--out` only for a recording that is complete and
+passes the gap rule. A run that fails after the first segment keeps what it recorded as `<out>.invalid`, a recording
+of the same format for inspection, and the error names it (`invalid_out`); a refused preflight writes nothing.
+`<out>.invalid` is never read as a measurement by any verb of the chain.
+
+**Aborting.** Ctrl-C (SIGINT), SIGTERM, SIGHUP and every error after the board is configured end the same way:
+`run` commands 100 % on all four ports, waits up to 2 s for the board to acknowledge, and disconnects. Every fan is
+left at full speed. If the board does not acknowledge, `run` says so on stderr and the board's disconnect fail-safe
+applies once no other client with a state subscription is left. A host that is killed (SIGKILL) or loses power is
+covered by that fail-safe alone.
+
+**Result.** On success `run` prints one JSON object on stdout and exits 0:
+
+| Field | Meaning |
+|-------|---------|
+| `out`, `recording_sha256` | the recording written and its sha256 |
+| `plan`, `segments`, `samples`, `duration_s` | the plan name, its segment count, the samples recorded and the plan time |
+| `holes` | samples the board's sequence numbers show as missing (holes stay holes in the recording) |
+| `sample_ms`, `batch`, `port` | what the run used |
+| `board`, `esphome`, `fw` | the board id of the header, the ESPHome version and the firmware id the board reports |
+| `preflight` | the port, the rpm read, the band, what the other ports counted, and how long the speed took to settle |
+| `gaps` | the holes, the missing samples, their fraction and the longest hole in seconds |
+| `cross_check`, `cross_check_reason` | on a port with a stock tach channel, the rpm from the counts against the stock reading for each settled segment; `no_stock_channel` on the other ports |
+
+Failures print the registered code and detail as JSON like the other verbs: exit 1 for what you can fix
+(`invalid_argument`, `plan_invalid`, `input_write_refused`, `measurement_invalid`, `board_firmware_mismatch`),
+exit 2 for the link (`board_unreachable`, `plaintext_api`, `handshake_rejected`) and for `internal`.
+
+**Then analyse the recording** with the offline verbs, on the machine you like (no board needed):
+
+```sh
+sil fan-analyze fit rec.ndjson --base fans/<fan>.toml --out fit.toml
+sil fan-analyze run --device <board-ip>:6053 --port 1 --plan holdout --base fans/<fan>.toml --out holdout.ndjson
+sil fan-analyze verify fit.toml holdout.ndjson
+sil fan-analyze report fit.toml --fit rec.ndjson --holdout holdout.ndjson --base fans/<fan>.toml --out report.html
+```
+
+The built-in tolerance is provisional and was calibrated on synthetic fans: a failing verdict on a real fan is a
+finding to read in the report, not a bug of the tool, and a fitted file is not promoted into `fans/` by this
+chain (see the top-level README).
+
+**Without a board: the host leg (opt-in).** The synthetic regression of the whole path runs the same `run` command
+against the host twin below. `make e2e-meter-recovery` brings up `meter-host.yaml` with a simulated Arctic (seed
+21), records the `default` plan once through the real `run` (about 20 minutes of real time, 25 with the build),
+fits it with the shipped Arctic as the base and judges the fit with `fit.CheckRecovery`, the same bands the
+fake-board recovery tests of `internal/analyze/fit` use (Phase 6, never relaxed for this leg). It is not part of
+`make check` or `make e2e`, and it never gates a fit of a real recording.
+
 ## What `sil fan-analyze run` checks before and after a plan (07-09)
 
-(The full "Measuring a fan" walk-through follows with the docs plan; this section states the rules the command
-enforces.)
+This section states the rules the command enforces.
 
 - **Preflight (D-19).** After it connects and before the first plan segment, `run` holds every port at 100 % and
   reads the chosen port. The reading must lie within `--preflight-tolerance` (default 0.30) of the `--base` fan's
