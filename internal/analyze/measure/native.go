@@ -95,11 +95,29 @@ func NewNativeBoard(ctx context.Context, m *Meter, o NativeOptions) (*NativeBoar
 		return nil, err
 	}
 	b := &NativeBoard{m: m, o: o, queued: -1, cur: -1, gos: map[int]meterline.Event{}, ends: map[int]meterline.Event{}}
+	actx, cancel := clock.WithTimeout(ctx, m.clk, o.AckTimeout)
+	defer cancel()
+	// When a client subscribes the board replays the last sample line and the last event it published, which
+	// may be those of an earlier client's session (the hold of a refused preflight, the last segments of a
+	// plan that was cut short). They are not this session's data. The board answers the requests of a client in
+	// order, so everything that arrives before the info text it publishes for an I command is the replay or
+	// idle sampling: it is read and dropped before the first command of the run.
+	if err := m.Send(ctx, meterline.FormatI()); err != nil {
+		return nil, err
+	}
+	for drained := false; !drained; {
+		it, err := m.Next(actx)
+		if err != nil {
+			if ctx.Err() == nil && clock.TimedOut(actx) {
+				return nil, m.errf(CodeMeasurementInvalid, nil, "the board did not answer the info request within %s", o.AckTimeout)
+			}
+			return nil, err
+		}
+		drained = it.Kind == ItemInfo
+	}
 	if err := m.Send(ctx, line); err != nil {
 		return nil, err
 	}
-	actx, cancel := clock.WithTimeout(ctx, m.clk, o.AckTimeout)
-	defer cancel()
 	for b.cfg == nil {
 		it, err := m.Next(actx)
 		if err != nil {

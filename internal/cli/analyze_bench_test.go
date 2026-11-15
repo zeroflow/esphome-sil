@@ -73,8 +73,15 @@ type benchObserver struct {
 	mu      sync.Mutex
 	events  []benchEvent
 	records []benchRecord
+	infos   []benchInfo // every info text, in order
 	info    meterline.Info
 	n       int // items seen so far
+}
+
+// benchInfo is the fs part of one info text and the number of items seen before it.
+type benchInfo struct {
+	FSReason string
+	After    int
 }
 
 type benchEvent struct {
@@ -117,6 +124,7 @@ func startBenchObserver(t *testing.T, addr string, key []byte) *benchObserver {
 			switch it.Kind {
 			case measure.ItemInfo:
 				o.info = it.Info
+				o.infos = append(o.infos, benchInfo{FSReason: it.Info.FSReason, After: o.n})
 			case measure.ItemEvent:
 				e := it.Event
 				o.events = append(o.events, benchEvent{Kind: e.Kind, Reason: e.Reason, T: e.T, Seg: e.Seg, After: o.n})
@@ -137,6 +145,18 @@ func (o *benchObserver) snapshot() (events []benchEvent, records []benchRecord, 
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return append([]benchEvent(nil), o.events...), append([]benchRecord(nil), o.records...), o.info, o.n
+}
+
+// infoSince returns the fs reason of the last info text published after the observer had seen items items.
+func (o *benchObserver) infoSince(items int) (reason string, ok bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, i := range o.infos {
+		if i.After > items {
+			reason, ok = i.FSReason, true
+		}
+	}
+	return reason, ok
 }
 
 // waitBench polls cond every 100 ms of host time.
@@ -244,6 +264,16 @@ func TestBenchRun(t *testing.T) {
 		// Segment 1 (0.5 duty, 90 s) is under way and the fan has had 5 s to slow down: interrupt.
 		var seg1 int64
 		waitBench(t, 120*time.Second, "5 s of plan segment 1 in the observer's view", func() bool {
+			select {
+			case err := <-exited:
+				t.Fatalf("the child ended before the plan was under way (%v): stdout %.600s stderr %.600s", err, so.String(), se.String())
+			default:
+			}
+			select {
+			case <-obs.done:
+				t.Fatal("the observer's stream ended")
+			default:
+			}
 			_, recs, _, _ := obs.snapshot()
 			for _, r := range recs {
 				if r.Seg != 1 {
@@ -308,7 +338,7 @@ func TestBenchRun(t *testing.T) {
 			_, recs, _, _ := obs.snapshot()
 			return len(recs) > 0 && recs[len(recs)-1].T >= fs.T+10_000_000
 		})
-		_, recs, info, _ := obs.snapshot()
+		_, recs, _, _ := obs.snapshot()
 		var before, inWindow, atMax int
 		for _, r := range recs {
 			switch {
@@ -321,16 +351,31 @@ func TestBenchRun(t *testing.T) {
 				}
 			}
 		}
-		t.Logf("abort: %d records of segment 1 below 90 %% before it, %d records in the 3 s after fs=abort, %d of them at >= 90 %% of max; info fs=%s",
-			before, inWindow, atMax, info.FSReason)
+		t.Logf("abort: %d records of segment 1 below 90 %% before it, %d records in the 3 s after fs=abort, %d of them at >= 90 %% of max",
+			before, inWindow, atMax)
 		if before == 0 {
 			t.Error("no record of the plan below 90 % before the abort: the test proves nothing")
 		}
 		if inWindow == 0 || atMax != inWindow {
 			t.Errorf("%d of %d records within 3 s of fs=abort are at >= 90 %% of max", atMax, inWindow)
 		}
-		if info.FSReason != "abort" {
-			t.Errorf("the info text says fs=%s, want abort", info.FSReason)
+		// The child is gone and the observer is still attached, so the board did not run its disconnect fail-safe
+		// again: asked for its info text, the board still reports the abort.
+		_, _, _, itemsNow := obs.snapshot()
+		ictx, icancel := clock.WithTimeout(context.Background(), clock.NewReal(), 5*time.Second)
+		if err := obs.m.Send(ictx, meterline.FormatI()); err != nil {
+			t.Errorf("info request: %s", measure.RedactDevice(err.Error(), addr))
+		}
+		icancel()
+		var reason string
+		waitBench(t, 10*time.Second, "the info text", func() bool {
+			var ok bool
+			reason, ok = obs.infoSince(itemsNow)
+			return ok
+		})
+		t.Logf("the info text after the abort and the child's disconnect says fs=%s", reason)
+		if reason != "abort" {
+			t.Errorf("the info text says fs=%s, want abort", reason)
 		}
 		// Informational (S4: the fan itself needs about 10 s to climb): its mean speed in the 1 s before the
 		// abort and in the windows 0..3 s and 7..10 s after it.

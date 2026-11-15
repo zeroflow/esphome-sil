@@ -93,8 +93,8 @@ func TestPreflight(t *testing.T) {
 		}
 		// The hold was ended with X while connected, and the board is idle at 100 % for the plan.
 		cmds := dev.Commands()
-		if len(cmds) < 3 || !strings.HasPrefix(cmds[1], "Q,1999,1,1,") || cmds[len(cmds)-1] != "X" {
-			t.Errorf("commands = %v, want C, the hold under segment 1999, X", cmds)
+		if len(cmds) != 4 || cmds[0] != "I" || !strings.HasPrefix(cmds[1], "C,") || !strings.HasPrefix(cmds[2], "Q,1999,1,1,") || cmds[3] != "X" {
+			t.Errorf("commands = %v, want I, C, the hold under segment 1999, X", cmds)
 		}
 		if dev.Duties() != [4]float64{1, 1, 1, 1} {
 			t.Errorf("duties = %v", dev.Duties())

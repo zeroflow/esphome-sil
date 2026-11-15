@@ -147,7 +147,7 @@ func (c *RunCmd) Run(env *runEnv) error {
 	// context of its own; when the board does not acknowledge, its disconnect fail-safe is the second layer.
 	defer func() {
 		if err := board.Abort("run ended"); err != nil {
-			fmt.Fprintln(env.stderr, "run: the board did not acknowledge 100 %; its disconnect fail-safe applies once no other client is attached ("+scrubDevice(err.Error(), c.Device)+")")
+			fmt.Fprintln(env.stderr, "run: the board did not acknowledge 100 %; its disconnect fail-safe applies once no other client is left ("+scrubDevice(err.Error(), c.Device)+")")
 		}
 		board.Close()
 	}()

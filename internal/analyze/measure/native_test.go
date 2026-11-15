@@ -431,3 +431,65 @@ func TestMeterSkipsEmptyStates(t *testing.T) {
 	}
 	_ = model.Tick
 }
+
+// TestNativeBoardIgnoresRetainedState: when a client subscribes, the board replays the last sample line and the
+// last event it published, possibly those of an earlier client's session (the preflight hold of the run before,
+// or the last segments of its plan). They are not this session's data: a record of segment 1999 or a go event
+// that arrives before the first command of the new session must neither fail the plan nor be filed in it.
+func TestNativeBoardIgnoresRetainedState(t *testing.T) {
+	dev := fakeDevice(t, meterfake.Options{})
+	arctic := loadFan(t, arcticPath)
+	session := func(f func(ctx context.Context, b *NativeBoard)) {
+		ctx := testCtx(t, 120*time.Second)
+		m, err := DialMeter(ctx, dev.Addr(), meterKey(), clock.NewReal(), MeterOptions{})
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		defer m.Close()
+		b, err := NewNativeBoard(ctx, m, NativeOptions{Port: 1, Board: nativeBoard, Date: "2026-11-14", SampleMS: 50, Batch: 10, AbortBudget: time.Second})
+		if err != nil {
+			t.Fatalf("board: %v", err)
+		}
+		f(ctx, b)
+	}
+	// Session 1 ends right after the preflight hold, like a refused preflight: the retained sample line holds
+	// records of the hold, the retained event is the fs abort.
+	session(func(ctx context.Context, b *NativeBoard) {
+		if res, err := Preflight(ctx, b, PreflightOptions{Port: 1, BaseMaxRPM: arctic.MaxRPM, Tolerance: 0.3}); err != nil || !res.Pass {
+			t.Fatalf("preflight: %+v %v", res, err)
+		}
+	})
+	// Session 2 runs a plan and ends in the middle of it, so that the retained state is a plan segment's.
+	session(func(ctx context.Context, b *NativeBoard) {
+		if len(b.recs) != 0 || len(b.gos) != 0 || len(b.ends) != 0 {
+			t.Fatalf("the replay of the earlier session was filed: %d records, %d go events, %d end events", len(b.recs), len(b.gos), len(b.ends))
+		}
+		var out bytes.Buffer
+		if _, err := Run(ctx, b, shortPlan(), "t", &out); err != nil {
+			t.Fatalf("run after an earlier session: %v", err)
+		}
+		if rec := readBack(t, out.Bytes()); len(rec.Cmds) != 6 || rec.Gaps != 0 {
+			t.Errorf("recording: %d cmds, %d gaps", len(rec.Cmds), rec.Gaps)
+		}
+		if st := b.Stats(); st.Records != 240 || st.Holes != 0 {
+			t.Errorf("%d records, %d holes, want exactly the 240 records of the 12 s plan", st.Records, st.Holes)
+		}
+	})
+	// Session 3 follows a plan that was cut short.
+	session(func(ctx context.Context, b *NativeBoard) {
+		cut, cancel := context.WithCancel(ctx)
+		go func() {
+			_ = clock.NewReal().Sleep(ctx, 150*time.Millisecond)
+			cancel()
+		}()
+		var out bytes.Buffer
+		_, _ = Run(cut, b, HoldoutPlan(), "t", &out)
+		_ = b.Abort("test")
+	})
+	session(func(ctx context.Context, b *NativeBoard) {
+		var out bytes.Buffer
+		if _, err := Run(ctx, b, shortPlan(), "t", &out); err != nil {
+			t.Fatalf("run after a cut-short session: %v", err)
+		}
+	})
+}

@@ -157,6 +157,11 @@ type Device struct {
 	silenced   chan struct{} // closed when the device goes silent
 	silentOnce sync.Once
 
+	// The retained state of the two text sensors: the last S line and the last event the device published,
+	// replayed to a client that subscribes, as the native API does for the current state of every entity. A
+	// stale one from an earlier session must never be taken for live data (guarded by mu).
+	retainedS, retainedE string
+
 	// Device state, touched only by the goroutine of the client being served.
 	now        time.Duration // virtual device time
 	seq        uint32
@@ -330,8 +335,11 @@ func (d *Device) handle(sc *apitest.ServerConn, msg apitest.Message) bool {
 // missing_state or an empty text for those that have not published yet.
 func (d *Device) sendInitialStates(sc *apitest.ServerConn) {
 	d.send(sc, apiproto.TextStateResponse, apiproto.EncodeTextSensorState(keyCommand, "", false))
-	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keySamples, "", true))
-	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keyEvents, "", false))
+	d.mu.Lock()
+	rs, re := d.retainedS, d.retainedE
+	d.mu.Unlock()
+	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keySamples, rs, rs == ""))
+	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keyEvents, re, false))
 	d.publishInfo(sc)
 	for _, p := range d.stockPorts() {
 		d.send(sc, apiproto.SensorStateResponse, apiproto.EncodeSensorState(keyStock(p), 0, true))
@@ -359,7 +367,11 @@ func (d *Device) publishInfo(sc *apitest.ServerConn) {
 // event publishes one event line after the partial batch, as the firmware does.
 func (d *Device) event(sc *apitest.ServerConn, ev meterline.Event) {
 	d.flush(sc)
-	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keyEvents, meterline.FormatEvent(ev), false))
+	text := meterline.FormatEvent(ev)
+	d.mu.Lock()
+	d.retainedE = text
+	d.mu.Unlock()
+	d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keyEvents, text, false))
 }
 
 func (d *Device) errEvent(sc *apitest.ServerConn, code string) {
@@ -528,6 +540,9 @@ func (d *Device) flush(sc *apitest.ServerConn) {
 				continue
 			}
 		}
+		d.mu.Lock()
+		d.retainedS = line
+		d.mu.Unlock()
 		d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keySamples, line, false))
 	}
 	d.batchBuf = nil

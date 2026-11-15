@@ -170,8 +170,8 @@ enforces.)
   `invalid_out`. A refused preflight writes nothing: there is no recording yet.
 - **Abort.** On every exit after the board is configured (finished, refused, failed, SIGINT, SIGTERM, SIGHUP) the
   command sends X (100 % on all ports), waits up to 2 s for the board's `fs abort` event, then disconnects. If the
-  board does not acknowledge, the command says so on stderr and the board's disconnect fail-safe applies once no
-  other client is attached (see the bench rules above).
+  board does not acknowledge, the command says so on stderr and the board's disconnect fail-safe applies once no other
+  state-subscribed client is left (see the bench rules above).
 - **Dead link.** A board that stops talking without closing the connection (a cut cable, a power loss) ends the run
   as `board_unreachable` (reason `stale`, exit 2) after 5 s without a sample or event line; the partial recording
   is kept as `<out>.invalid`.
