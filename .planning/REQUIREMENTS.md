@@ -41,7 +41,7 @@
 
 ### Measuring Firmware and Board Link (MEAS)
 
-- [ ] **MEAS-01**: Before the firmware is built out, short spikes on a real Rev 4.0 (ESP32-C6) board answer: tach count fidelity under Wi-Fi load, achievable sample rate, cold-cache ESP32-C6 (esp-idf) build, fail-safe behaviour; results recorded and acted on (amended 2026-11-14, Phase 7 D-05: the bench board is Rev 4.0, not Rev 3.3 / ESP32-S2)
+- [x] **MEAS-01**: Before the firmware is built out, short spikes on a real Rev 4.0 (ESP32-C6) board answer: tach count fidelity under Wi-Fi load, achievable sample rate, cold-cache ESP32-C6 (esp-idf) build, fail-safe behaviour; results recorded and acted on (amended 2026-11-14, Phase 7 D-05: the bench board is Rev 4.0, not Rev 3.3 / ESP32-S2)
 - [ ] **MEAS-02**: A measuring firmware for the Rev 4.0 (ESP32-C6) board (`analyze/firmware/`) sets all fans to 100 % on boot and when the client disconnects, without the host and without flash writes
 - [x] **MEAS-03**: The measuring firmware runs step, start and stop sequences on the device and delivers fast, device-timestamped tach counts with sequence numbers; one stock `pulse_counter` channel stays as cross-check
 - [ ] **MEAS-04**: `make analyze-firmware` builds it through the pinned ESPHome image; the one-time toolchain fetch is a documented locality exception, later builds work offline
@@ -106,7 +106,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ANLZ-05 | Phase 6 | Complete |
 | ANLZ-06 | Phase 6 | Complete |
 | ANLZ-07 | Phase 7 | Pending |
-| MEAS-01 | Phase 7 | Pending |
+| MEAS-01 | Phase 7 | Complete |
 | MEAS-02 | Phase 7 | Pending |
 | MEAS-03 | Phase 7 | Complete |
 | MEAS-04 | Phase 7 | Pending |

@@ -196,7 +196,7 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 8/13 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12)
+**Plans**: 9/13 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12)
 
 Plans:
 **Wave 1** *(no board)*
@@ -216,7 +216,7 @@ Plans:
 - [x] 07-07-PLAN.md — Spike S4 on the board: fail-safe on kill, abort, silent link and power cycle (human), flash-write audit, stray connection; 07-SPIKES.md decisions (done; the power-cycle boot test S4a and the second-boot audit are deferred by the maintainer, no hardware evidence for 100 % on boot)
 
 **Wave 5** *(blocked on Wave 4 completion; board + maintainer)*
-- [ ] 07-08-PLAN.md — First real Arctic P12 recording (default + holdout, plans unchanged) through fit, verify and report; 07-FINDINGS.md; scrubbed fixtures in testdata/real/; maintainer decision on dispositions
+- [x] 07-08-PLAN.md — First real Arctic P12 recording (default + holdout, plans unchanged) through fit, verify and report; 07-FINDINGS.md; scrubbed fixtures in testdata/real/; maintainer decision on dispositions (done 2026-11-15: all accepted; a gap plan for F-01 and a decimal phase 7.1 for the model iteration are still to be created)
 
 **Wave 6** *(blocked on Wave 5 completion; hardening)*
 - [ ] 07-09-PLAN.md — `run` hardening: abort to 100 % on every exit path, gap rule with `<out>.invalid`, stock cross-check report, preflight (D-19), bench check
@@ -255,5 +255,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 8/13 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 9/13 | In Progress|  |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |

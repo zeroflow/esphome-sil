@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-07-PLAN.md (S4a deferred by the maintainer)
-last_updated: "2026-11-15T13:02:16.938Z"
+stopped_at: Completed 07-08-PLAN.md (findings dispositions accepted by the maintainer)
+last_updated: "2026-11-15T14:38:21.634Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: b4a0a3eec57fd9e5b5bfd51894421ed7297295a1
+state_head: c0257c828e5ecd45050c94e81f4d64f80cf36009
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 41
+  completed_plans: 42
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 9 of 13
+Plan: 9 of 13 done (07-08 complete; next 07-09, 07-10 and 07-11 in wave 6)
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -140,6 +140,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P13 | 25 min | 3 tasks | 5 files |
 | Phase 07 P06 | 1h50m | 3 tasks | 5 files |
 | Phase 07 P07 | multi-session (bench waits) | 3 tasks | 4 files |
+| Phase 07 P08 | multi-session (bench recordings) | 3 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -323,10 +324,16 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-07: S4 fan-speed limits judged on the board's applied level k (maintainer chose 'Judge applied level' after S4b failed as written on the fan's own ~10 s spin-up); nothing flashed
 - [Phase 07]: 07-07: S4a boot fail-safe and the second-boot flash audit permanently deferred by the maintainer (verdict deferred (maintainer)); SC3 '100 % on boot' has no hardware evidence
 - [Phase 07]: 07-07: no Wi-Fi-loss trigger (D-18, silent link 143.6 s vs 155 s), no overlapped-record loss insurance (D-15), counts sufficient so MEAS-07 not needed
+- [Phase 07]: 07-08: maintainer accepted every disposition of 07-FINDINGS.md (2026-11-15): fix-now F-01 (gap plan), F-02 (07-11, covers start.duty and stop.duty), F-07 (07-09 settle); decimal phase 7.1 for F-04 (F-05 folded in); Phase 8 for F-03, F-06, F-08, F-09; F-10 accepted
+- [Phase 07]: 07-08: rec_schema stays 1, plan timings unchanged in Phase 7, the 1 % stairs stay (no device ramp primitive, D-13), real fixtures stay committed uncompressed; firmware id, batch and fan label as optional header fields deferred to Phase 8
+- [Phase 07]: 07-08: the real fan is the ARCTIC P12 Pro PST LN (ACFAN00350A), not the plain P12 of fans/arctic-p12-pwm-pst.toml; the real fit is not promoted (F-02, F-03)
 
 ### Pending Todos
 
-None yet.
+- [Phase 7] **F-01 gap plan** (maintainer accepted 2026-11-15): run `/gsd-plan-phase 7 --gaps` to fix `compare.startDuty` calling a fan "running before the ramp_up" when the first rest is entered from the 100 % fail-safe (`start_duty` 0.08 / 0.07 against 0.02 on the real recordings); a `skipped` line for dropped `t90` steps (F-06) may ride on it. Not created yet. 07-FINDINGS.md F-01; 07/deferred-items.md
+- [Phase 7] **Decimal phase 7.1, model iteration** (maintainer accepted 2026-11-15): insert with `/gsd-phase` between Phase 7 and Phase 8 for F-04 (rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`) with F-05 (the delayed hard cut of the tach) folded in. Not created yet. 07-FINDINGS.md F-04, F-05; 07/deferred-items.md
+- [Phase 7] 07-09 and 07-11 read "Inputs from 07-08 findings" in 07-FINDINGS.md before starting: 07-09 settles the preflight reading (F-07, poll until settled or at least 20 s); 07-11's move rule covers `start.duty` as well as `stop.duty` (F-02)
+- [Phase 8] Routed from the 07-08 findings: F-03 (own fan file and datasheet block for the ACFAN00343A/350A), F-06 (min-step rule), F-08 (step dwell of at least 25 s), F-09 (tolerance pre-registration), optional header fields for a later `rec_schema 2`
 
 ### Blockers/Concerns
 
@@ -339,7 +346,7 @@ None yet.
 - [Later] Host `select()` timeout lives in `core/wake/wake_host.cpp::wakeable_delay` in 2026.10.1, not `core/application.cpp` as PROJECT.md says (affects the time-factor milestone)
 - 01-05 A1 (non-blocking): Arctic start_duty 0.10, tau_up 1.0 s, tau_down 2.5 s are ASSUMED; closed by measurement in Phase 8 (CAL-01/CAL-02)
 - [Phase 4] RESOLVED: tach accumulator — S7b passed on live runs (spread 40-62 rpm vs 90 limit), no analytic quantisation fallback needed
-- [Phase 7] (from Phase 6) Fit identifiability of tau and start delay in the count domain is MEDIUM confidence on synthetic data; Nelder-Mead may need the LM fallback on real data
+- [Phase 7] RESOLVED in 07-08: fit identifiability of tau and start delay on the first real recording: Nelder-Mead converged deterministically with no warning and the four dynamics values are identifiable (every delta above 20); no LM fallback needed. What the real fit exposes instead is a rule defect (F-02) and a model-form question (F-04, decimal phase 7.1)
 - [Phase 7] ESP32-S2 PCNT unit count and ISR latency unverified; Rev 3.3 schematic (tach pull-up, supply) unchecked; 100 ms device-stamped sample publish rate over the API unconfirmed (fallback: host-stamped `total` with Wi-Fi jitter)
 - [Phase 7] Native API: confirm message IDs/fields from the pinned 2026.10.1 `api.proto` and that no password/`ConnectRequest` step is needed for an encrypted API
 - [Phase 7] Review of the Phase 6 gap-closure diff (`06-REVIEW-GAPS.md`, 0 critical, 3 warning, 4 info): all seven deferred to Phase 7 by maintainer decision 2026-11-14. G-WR-03 first: quantised cmd duty from a real board drops `start_latency` silently and breaks metric names; fix before the first real recording is verified. G-WR-01/02 and G-IN-01 (stop-duty rule of 06-10) are revisited when a real stop duty is fitted; the Arctic seed 28 gap is -31.4, not -4.17. G-IN-02..04 before milestone close. Details in the Phase 6 `deferred-items.md`
@@ -355,6 +362,7 @@ None yet.
 - Phase 3.1 inserted after Phase 3: Address tech debt: sim-restart button release, Set/SimRestart re-review, TX-cap test (URGENT)
 - v0.2.0 Real Fans roadmap created 2026-11-10: Phases 4-8 (Fan Model v2, Fault Injection, fan-analyze Offline Core, Measuring Firmware and Board Link, Arctic P12 Calibration); 32/32 requirements mapped
 - 2026-11-13 scope correction after forensics (`.planning/forensics/report-20261113-2330.md`): the premise "bench time is scarce" was false. Phase 6 closes with 06-12 task 3 and no further synthetic tuning (D-33..D-35); Phase 7 edited to bench-first (new criterion 2: first real Arctic recording through fit/verify/report, ANLZ-07 demoted to a regression test); Phase 8 takes its tolerance from real repeatability
+- 2026-11-15 first real Arctic recordings (07-08, 07-FINDINGS.md), dispositions accepted by the maintainer: an F-01 gap plan (`/gsd-plan-phase 7 --gaps`) and a decimal phase 7.1 (model iteration, F-04/F-05) are to be created; 07-11 widened to `start.duty`; 07-09 gets the F-07 preflight settle. Neither the gap plan nor 7.1 exists yet; ROADMAP.md is not edited for them until they are created
 
 ## Deferred Items
 
@@ -368,8 +376,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T13:02:16.868Z
-Stopped at: Completed 07-07-PLAN.md (S4a deferred by the maintainer)
+Last session: 2026-11-15T14:38:20.223Z
+Stopped at: Completed 07-08-PLAN.md (findings dispositions accepted by the maintainer)
 Resume file: None
 
 ## Needs Human
