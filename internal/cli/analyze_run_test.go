@@ -628,3 +628,216 @@ func TestFanAnalyzeRunAbort(t *testing.T) {
 		noLeak(t, dev, r.stdout, r.stderr)
 	})
 }
+
+// gapPlan is a plan of 24 s: a rest of 2 s, five steps of 4 s at one duty, a rest of 2 s. Its only duty
+// changes are at 2 s and at 22 s; at 50 ms that is 480 samples.
+func gapPlan(t *testing.T, dir string) string {
+	return writePlan(t, dir, "gap", 2, 4, 4, 4, 4, 4, 2)
+}
+
+// drops lists n publish numbers from first, step apart.
+func drops(first, step, n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = first + i*step
+	}
+	return out
+}
+
+// violationRules lists the rules in the violations of a measurement_invalid detail.
+func violationRules(t *testing.T, r result) []string {
+	t.Helper()
+	list, _ := r.detail(t)["violations"].([]any)
+	var out []string
+	for _, v := range list {
+		out = append(out, v.(map[string]any)["rule"].(string))
+	}
+	return out
+}
+
+// TestFanAnalyzeRunGaps: a recording with too many holes, a hole next to a duty step, or counts on another
+// port is refused as measurement_invalid with the violations listed, kept as <out>.invalid and never written
+// to --out; a few holes stay holes in the written recording (D-15).
+func TestFanAnalyzeRunGaps(t *testing.T) {
+	key := writeBenchKey(t, t.TempDir())
+	t.Setenv("SIL_BENCH_KEY", "")
+	tuneRun(t, 0, 0)
+	runGap := func(t *testing.T, o meterfake.Options, extra ...string) (result, string, *meterfake.Device) {
+		dir := t.TempDir()
+		dev := newFakeMeter(t, o)
+		out := filepath.Join(dir, "gap.ndjson")
+		args := append([]string{"fan-analyze", "run", "--device", dev.Addr(), "--plan", gapPlan(t, dir), "--sample-ms", "50", "--batch", "2",
+			"--key-file", key, "--out", out}, extra...)
+		return run(t, args...), out, dev
+	}
+	refused := func(t *testing.T, r result, out string, dev *meterfake.Device, rules ...string) {
+		t.Helper()
+		if r.exit != 1 || r.errCode(t) != "measurement_invalid" {
+			t.Fatalf("exit %d code %q: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		if got := strings.Join(violationRules(t, r), ","); got != strings.Join(rules, ",") {
+			t.Errorf("violation rules = [%s], want [%s]: %s", got, strings.Join(rules, ","), r.stdout)
+		}
+		if fileExists(out) {
+			t.Error("--out was written")
+		}
+		if r.detail(t)["invalid_out"] != out+".invalid" {
+			t.Errorf("detail = %v", r.detail(t))
+		}
+		inv, err := recording.ReadFile(out + ".invalid")
+		if err != nil || len(inv.Cmds) != 7 {
+			t.Errorf(".invalid does not read back as the complete recording: %v", err)
+		}
+		leftAtFullSpeed(t, dev)
+		noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out+".invalid")))
+	}
+
+	t.Run("3 percent loss", func(t *testing.T) {
+		r, out, dev := runGap(t, meterfake.Options{DropPublishes: drops(60, 20, 8)}) // 8 x 2 of 480 samples
+		refused(t, r, out, dev, "fraction")
+		inv, _ := recording.ReadFile(out + ".invalid")
+		if inv.Gaps != 16 {
+			t.Errorf(".invalid has %d gaps, want 16", inv.Gaps)
+		}
+	})
+	t.Run("the limit is a flag", func(t *testing.T) {
+		r, out, _ := runGap(t, meterfake.Options{DropPublishes: drops(60, 20, 8)}, "--gap-max-fraction", "0.05")
+		if r.exit != 0 || !fileExists(out) {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+	})
+	t.Run("1 percent loss keeps its holes", func(t *testing.T) {
+		r, out, dev := runGap(t, meterfake.Options{DropPublishes: []int{100, 150}})
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		rec, err := recording.ReadFile(out)
+		if err != nil || rec.Gaps != 4 || len(rec.Samples) != 476 {
+			t.Fatalf("the written recording has %d gaps, %d samples (%v), want the 4 missing samples left out", rec.Gaps, len(rec.Samples), err)
+		}
+		g := r.object(t)["gaps"].(map[string]any)
+		if g["holes"] != float64(2) || g["missing"] != float64(4) || g["longest_s"] != 0.1 {
+			t.Errorf("gaps = %v", g)
+		}
+		if f := g["fraction"].(float64); f < 0.008 || f > 0.0085 {
+			t.Errorf("fraction = %g", f)
+		}
+		if fileExists(out + ".invalid") {
+			t.Error("a good run left an .invalid file")
+		}
+		noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out)))
+	})
+	t.Run("a hole after a duty step", func(t *testing.T) {
+		r, out, dev := runGap(t, meterfake.Options{DropPublishes: []int{21}}) // samples at 2.05 s and 2.10 s, the step is at 2 s
+		refused(t, r, out, dev, "transient")
+		list := r.detail(t)["violations"].([]any)
+		if list[0].(map[string]any)["segment"] != float64(1) {
+			t.Errorf("violations = %v", list)
+		}
+	})
+	t.Run("counts on another port", func(t *testing.T) {
+		r, out, dev := runGap(t, meterfake.Options{OtherPortPulsesPerS: [4]float64{0, 0, 25, 0}})
+		refused(t, r, out, dev, "other_port")
+		if msg := r.object(t)["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "port 3") {
+			t.Errorf("message %q does not name port 3", msg)
+		}
+	})
+	t.Run("flags are checked", func(t *testing.T) {
+		for _, a := range [][]string{{"--gap-max-fraction", "1"}, {"--gap-max-fraction", "-0.1"}, {"--gap-max-hole", "-1s"}, {"--gap-transient-step", "1.5"}} {
+			addr, accepted := countingListener(t)
+			r := run(t, append([]string{"fan-analyze", "run", "--device", addr, "--key-file", key, "--out", filepath.Join(t.TempDir(), "x")}, a...)...)
+			if r.exit != 1 || r.errCode(t) != "invalid_argument" || accepted.Load() != 0 {
+				t.Errorf("%v: exit %d code %q, %d connections", a, r.exit, r.errCode(t), accepted.Load())
+			}
+		}
+	})
+}
+
+// TestFanAnalyzeRunCrossCheck: the result reports, for each top segment, the stock readings of the chosen
+// port against the device count rate; a board without a stock channel on the port reports null with the reason
+// (D-16).
+func TestFanAnalyzeRunCrossCheck(t *testing.T) {
+	key := writeBenchKey(t, t.TempDir())
+	t.Setenv("SIL_BENCH_KEY", "")
+	tuneRun(t, 0, 0)
+	t.Run("holdout on port 1", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", "holdout", "--key-file", key, "--out", filepath.Join(t.TempDir(), "cc.ndjson"))
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		o := r.object(t)
+		list, ok := o["cross_check"].([]any)
+		tops := 0
+		for _, s := range measure.HoldoutPlan().Segments {
+			if s.Role == recording.RoleTop {
+				tops++
+			}
+		}
+		if !ok || len(list) != tops || tops == 0 {
+			t.Fatalf("cross_check = %v, want %d entries", o["cross_check"], tops)
+		}
+		for _, e := range list {
+			m := e.(map[string]any)
+			d, ok := m["diff_pct"].(float64)
+			if !ok || d < -3 || d > 3 || m["stock_rpm"] == nil || m["count_rpm"] == nil || m["readings"].(float64) < 3 {
+				t.Errorf("entry %v: the stock reading and the count rate should agree within 3 %%", m)
+			}
+		}
+		if o["cross_check_reason"] != nil {
+			t.Errorf("cross_check_reason = %v", o["cross_check_reason"])
+		}
+	})
+	t.Run("no stock sensor on the port", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{Port: 2, StockPorts: []int{1}})
+		dir := t.TempDir()
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--port", "2", "--plan", sixSegments(t, dir), "--key-file", key, "--out", filepath.Join(dir, "cc2.ndjson"))
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		o := r.object(t)
+		if v, present := o["cross_check"]; !present || v != nil || o["cross_check_reason"] != "no_stock_channel" {
+			t.Errorf("cross_check = %v (present %v), reason %v", v, present, o["cross_check_reason"])
+		}
+	})
+}
+
+// TestFanAnalyzeRunDeadLink (07-07 finding): a board that stops talking without closing the connection (a cut
+// cable, a power loss) ends the run as board_unreachable (reason stale, exit 2) after the stale timeout instead
+// of hanging; the partial recording is kept as <out>.invalid, --out is not written, and the run still tries to
+// command 100 % and says when the board does not answer.
+func TestFanAnalyzeRunDeadLink(t *testing.T) {
+	key := writeBenchKey(t, t.TempDir())
+	t.Setenv("SIL_BENCH_KEY", "")
+	tuneRun(t, 400*time.Millisecond, 250*time.Millisecond)
+	dir := t.TempDir()
+	dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: 5 * time.Second})
+	out := filepath.Join(dir, "dead.ndjson")
+	r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--key-file", key, "--out", out)
+	if r.exit != 2 || r.errCode(t) != "board_unreachable" {
+		t.Fatalf("exit %d code %q, want 2 board_unreachable: %s", r.exit, r.errCode(t), r.stdout)
+	}
+	d := r.detail(t)
+	if d["reason"] != "stale" || d["invalid_out"] != out+".invalid" {
+		t.Errorf("detail = %v", d)
+	}
+	if fileExists(out) {
+		t.Error("--out was written")
+	}
+	if n := countKind(readFile(t, out+".invalid"), "cmd"); n < 1 || n > 3 {
+		t.Errorf(".invalid has %d cmd lines, want the segments complete before the board went silent", n)
+	}
+	if !strings.Contains(r.stderr, "did not acknowledge 100 %") {
+		t.Errorf("stderr %q does not say the stop was not acknowledged", r.stderr)
+	}
+	// The connection is closed by the run, and the fake then runs its own fail-safe.
+	real := clock.NewReal()
+	ctx, cancel := clock.WithTimeout(context.Background(), real, 10*time.Second)
+	defer cancel()
+	for dev.Duties() != [4]float64{1, 1, 1, 1} {
+		if real.Sleep(ctx, 5*time.Millisecond) != nil {
+			t.Fatalf("duties %v after the client was gone, want all 1.0", dev.Duties())
+		}
+	}
+	noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out+".invalid")))
+}

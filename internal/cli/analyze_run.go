@@ -16,6 +16,7 @@ import (
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/meterline"
+	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/clock"
 )
@@ -32,7 +33,11 @@ type RunCmd struct {
 	BoardID  string `name:"board-id" default:"wifi-fancontroller-rev4.0b" help:"Board id for the recording header: lower-case letters, digits, dots and dashes ending in -revN.N, for example wifi-fancontroller-rev4.0b."`
 	KeyFile  string `name:"key-file" help:"File with the API key of the board, one base64 line. Preferred; else the environment variable SIL_BENCH_KEY."`
 	Key      string `name:"key" help:"API key of the board, base64. It is visible in the process list: prefer --key-file or SIL_BENCH_KEY."`
-	Out      string `required:"" name:"out" help:"Recording file to write. It is refused (input_write_refused) when it is the --plan file or the key file."`
+	Out      string `required:"" name:"out" help:"Recording file to write, only for a complete recording that passes the gap rule. A failed or lossy run keeps what it recorded in OUT.invalid. Refused (input_write_refused) when OUT is the --plan file or the key file."`
+
+	GapMaxFraction   float64       `name:"gap-max-fraction" default:"0.02" help:"Gap rule: the largest share of the expected samples that may be missing (0.02 is 2 %). Over it the run is measurement_invalid."`
+	GapMaxHole       time.Duration `name:"gap-max-hole" default:"1s" help:"Gap rule: the longest single hole (missing samples x sample period)."`
+	GapTransientStep float64       `name:"gap-transient-step" default:"0.05" help:"Gap rule: a hole within 2 s after a plan duty change of at least this much is measurement_invalid; smaller changes (1 % stairs) are exempt."`
 }
 
 // boardIDRE is the board id of a recording header: a product name, then -rev and the revision.
@@ -99,6 +104,9 @@ func (c *RunCmd) Run(env *runEnv) error {
 			"--sample-ms %d --batch %d: the board takes a sample period of 10 to 1000 ms, 1 to 10 records per publish and at most 2000 ms of samples per publish",
 			c.SampleMS, c.Batch), detail)
 	}
+	if err := c.checkGapFlags(); err != nil {
+		return err
+	}
 	if err := measure.CheckLookahead(plan, c.SampleMS, c.Batch); err != nil {
 		var pe *measure.PlanError
 		if errors.As(err, &pe) && measure.IsPlanFile(c.Plan) {
@@ -134,21 +142,98 @@ func (c *RunCmd) Run(env *runEnv) error {
 	if err != nil {
 		return c.failure(env, err, meter, board, c.keepInvalid(env, buf.Bytes(), sum.Segments))
 	}
+	// The complete recording is read back and judged before it may become --out (D-15): a lossy or
+	// contaminated one is evidence of a failed run, kept as <out>.invalid and refused.
+	rec, err := recording.Read(bytes.NewReader(buf.Bytes()), c.Out)
+	if err != nil {
+		return c.failure(env, fmt.Errorf("the run's own recording does not read back: %w", err), meter, board, c.keepInvalid(env, buf.Bytes(), sum.Segments))
+	}
+	stats := board.Stats()
+	gaps := measure.SummariseGaps(rec)
+	gapInfo := map[string]any{"holes": gaps.Holes, "missing": gaps.Missing, "fraction": gaps.Fraction, "longest_s": gaps.LongestS}
+	if viol := measure.CheckGaps(rec, stats, c.Port, c.gapLimits()); len(viol) > 0 {
+		return c.invalidRecording(env, buf.Bytes(), sum.Segments, viol, gapInfo)
+	}
 	if err := writeFileAtomic(c.Out, buf.Bytes()); err != nil {
 		return apperr.Infra("output_write_failed", fmt.Sprintf("cannot write %s: %v", c.Out, err), map[string]any{"out": c.Out})
 	}
 	sha := sha256.Sum256(buf.Bytes())
 	secs := sum.Duration.Seconds()
 	info, binfo := meter.Info(), board.Info()
-	holes := board.Stats().Holes
+	holes := stats.Holes
+	var crossCheck any
+	var crossReason any
+	if meter.HasStock(c.Port) {
+		crossCheck = crossCheckResult(measure.CrossCheck(rec, stats, c.Port, measure.CrossCheckPPR))
+	} else {
+		crossReason = "no_stock_channel"
+	}
 	env.result = map[string]any{
 		"out": c.Out, "recording_sha256": hex.EncodeToString(sha[:]), "plan": plan.Name,
 		"segments": sum.Segments, "samples": sum.Samples, "holes": holes, "duration_s": secs,
 		"sample_ms": c.SampleMS, "batch": c.Batch, "port": c.Port, "board": binfo.Board, "esphome": binfo.ESPHome, "fw": info.FW,
+		"gaps": gapInfo, "cross_check": crossCheck, "cross_check_reason": crossReason,
 	}
 	fmt.Fprintf(env.stderr, "run: wrote %s (%s plan, %d segments, %d samples, %d holes, port %d)\n",
 		c.Out, plan.Name, sum.Segments, sum.Samples, holes, c.Port)
 	return nil
+}
+
+// checkGapFlags refuses limits of the gap rule that cannot mean anything.
+func (c *RunCmd) checkGapFlags() error {
+	switch {
+	case !(c.GapMaxFraction >= 0 && c.GapMaxFraction < 1):
+		return apperr.Failed("invalid_argument", "--gap-max-fraction must be from 0 up to (not including) 1", map[string]any{"gap_max_fraction": c.GapMaxFraction})
+	case c.GapMaxHole < 0:
+		return apperr.Failed("invalid_argument", "--gap-max-hole must not be negative", map[string]any{"gap_max_hole": c.GapMaxHole.String()})
+	case !(c.GapTransientStep >= 0 && c.GapTransientStep <= 1):
+		return apperr.Failed("invalid_argument", "--gap-transient-step must be from 0 to 1", map[string]any{"gap_transient_step": c.GapTransientStep})
+	}
+	return nil
+}
+
+// gapLimits are the limits of the flags.
+func (c *RunCmd) gapLimits() measure.GapLimits {
+	l := measure.DefaultGapLimits
+	l.MaxFraction, l.MaxHole, l.TransientStep = c.GapMaxFraction, c.GapMaxHole, c.GapTransientStep
+	return l
+}
+
+// maxViolationsListed bounds the violations in an error detail; the total is always given.
+const maxViolationsListed = 20
+
+// invalidRecording keeps a complete recording that broke the gap rule as <out>.invalid and refuses it with the
+// violations listed (measurement_invalid). --out is not written.
+func (c *RunCmd) invalidRecording(env *runEnv, data []byte, segments int, viol []measure.GapViolation, gapInfo map[string]any) error {
+	listed := viol
+	if len(listed) > maxViolationsListed {
+		listed = listed[:maxViolationsListed]
+	}
+	items := make([]map[string]any, 0, len(listed))
+	for _, v := range listed {
+		items = append(items, map[string]any{"rule": v.Rule, "message": v.Msg, "segment": v.Seg, "from_us": v.FromUS, "to_us": v.ToUS})
+	}
+	detail := map[string]any{"violations": items, "violation_count": len(viol), "gaps": gapInfo}
+	msg := fmt.Sprintf("the recording is not a measurement: %s", viol[0].Msg)
+	if len(viol) > 1 {
+		msg += fmt.Sprintf(" (and %d more)", len(viol)-1)
+	}
+	if path := c.keepInvalid(env, data, segments); path != "" {
+		detail["invalid_out"] = path
+		msg += "; kept as " + path + ", " + c.Out + " was not written"
+	} else {
+		msg += "; " + c.Out + " was not written"
+	}
+	return apperr.Failed("measurement_invalid", msg, detail)
+}
+
+// crossCheckResult is the JSON form of the cross-check entries.
+func crossCheckResult(entries []measure.CrossCheckEntry) []map[string]any {
+	out := make([]map[string]any, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, map[string]any{"seg": e.Seg, "readings": e.Readings, "stock_rpm": e.StockRPM, "count_rpm": e.CountRPM, "diff_pct": e.DiffPct})
+	}
+	return out
 }
 
 // scrubDevice removes the address of the board from a message.

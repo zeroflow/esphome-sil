@@ -251,7 +251,14 @@ func (b *NativeBoard) absorb(it Item) error {
 			if b.haveRec && (r.T <= b.lastT || r.Seq <= b.lastSeq) {
 				return b.restarted("device time or sequence number went back")
 			}
-			b.haveRec, b.lastT, b.lastSeq = true, r.T, r.Seq
+			if b.haveRec {
+				for i := range r.N {
+					if r.N[i] < b.lastN[i] {
+						return b.restarted(fmt.Sprintf("the count of port %d went back", i+1))
+					}
+				}
+			}
+			b.haveRec, b.lastT, b.lastSeq, b.lastN = true, r.T, r.Seq, r.N
 			if r.Seg < 0 {
 				continue // the sampler runs while the board is idle; those records are not the run's
 			}
