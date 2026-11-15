@@ -16,6 +16,15 @@ package measure
 // trailing 0.5 s of device time is at least 90 % of the S0 reading (a 1 s window is recorded as well).
 // Every limit is inclusive. A missed limit fails its test after the JSON result was written, with its
 // route id (07-07 planning notes), and changes nothing in the firmware, the limits or the tests.
+//
+// Criterion (maintainer decision after the first S4b run, recorded in 07-SPIKES.md as a deviation): the
+// limits of S4(a), (b) and (c) are judged on the board's applied output level k, which every record
+// carries (what the firmware wrote to the ledc output): k must be at max within 3 s (b) / 2 s (c) of the
+// fail-safe, and at max in every record from the first one after a boot (a). The ACFAN00350A needs about
+// 10 s to reach 90 % of its 100 % speed whatever the board does, so the fan's own time to 90 % is measured
+// and recorded as a property of this fan, not judged. What is still asserted of the fan after (b) and (c)
+// is that its speed rises steadily: no 1 s window fully after the fail-safe reads more than riseTol rpm
+// below the best such window before it.
 
 import (
 	"bufio"
@@ -61,6 +70,12 @@ const (
 	recoverWin  = 500 * time.Millisecond
 	recoverWin1 = time.Second
 	slowWin     = 2 * time.Second
+
+	// riseWin and riseTol: the steady-rise check. One tach pulse is 30 rpm in a 1 s window and the
+	// runs showed a drop of one pulse between neighbouring windows at most, so a drop of up to 60 rpm
+	// (two pulses, 3 % of the S0 reading) below the best earlier window is counted as tach noise.
+	riseWin = time.Second
+	riseTol = 60.0
 )
 
 // ---- pure helpers (unit tested without a board) ----
@@ -127,6 +142,42 @@ func recoveryDelay(s []samp, tFS int64, ref, frac float64, win int64) (delay int
 		}
 	}
 	return 0, false
+}
+
+// riseDrop is the largest drop, in rpm, of a 1 s window (ending at a record T with T-win >= tFS and
+// T <= until) below the highest such window before it. n is the number of windows. A fan that rises steadily
+// after a fail-safe has a drop within the tach noise.
+func riseDrop(s []samp, tFS, until, win int64) (drop float64, n int) {
+	best := 0.0
+	for _, r := range s {
+		if r.T-win < tFS || r.T > until || r.T-win < s[0].T {
+			continue
+		}
+		v := rpmS(s, r.T-win, r.T)
+		if n == 0 || v > best {
+			best = v
+		}
+		if best-v > drop {
+			drop = best - v
+		}
+		n++
+	}
+	return drop, n
+}
+
+// allAtMax reports whether every record at or after t carries the applied level max, and how many there are.
+func allAtMax(s []samp, t int64, max uint32) (ok bool, n int) {
+	ok = true
+	for _, r := range s {
+		if r.T < t {
+			continue
+		}
+		n++
+		if r.K != max {
+			ok = false
+		}
+	}
+	return ok && n > 0, n
 }
 
 // parseHelperLine reads `last_t=<t_us> n1=<count> seg=<seg>` of the helper child.
@@ -206,6 +257,41 @@ func TestFailsafeHelpers(t *testing.T) {
 		}
 		if _, ok := trailingRPM(mk(repeat(7, 5)), 2_000_000); ok {
 			t.Fatal("2 s window reported from 0.5 s of samples")
+		}
+	})
+	t.Run("rise drop", func(t *testing.T) {
+		// 100 ms samples: 2 pulses a step (600 rpm), then rising by one pulse every 5 steps.
+		var steps []int64
+		for p := int64(2); p < 8; p++ {
+			steps = append(steps, repeat(p, 5)...)
+		}
+		s := mk(append(repeat(2, 10), steps...))
+		if d, n := riseDrop(s, 1_000_000, 4_000_000, 1_000_000); n == 0 || d > riseTol {
+			t.Fatalf("a steady rise reads a drop of %.0f rpm over %d windows", d, n)
+		}
+		// A fan that falls back by 5 pulses in 1 s (150 rpm) after having risen is not steady.
+		fall := mk(append(repeat(7, 15), repeat(2, 15)...))
+		if d, n := riseDrop(fall, 500_000, 3_000_000, 1_000_000); n == 0 || d <= riseTol {
+			t.Fatalf("a falling fan reads a drop of %.0f rpm over %d windows, want over %.0f", d, n, riseTol)
+		}
+		// Windows partly before the fail-safe do not count.
+		if _, n := riseDrop(s, 1_000_000, 1_500_000, 1_000_000); n != 0 {
+			t.Fatalf("%d windows fit in 0.5 s", n)
+		}
+	})
+	t.Run("applied level at max", func(t *testing.T) {
+		s := []samp{{T: 100, K: 409}, {T: 200, K: 2047}, {T: 300, K: 2047}}
+		if ok, n := allAtMax(s, 200, 2047); !ok || n != 2 {
+			t.Fatalf("ok %v n %d", ok, n)
+		}
+		if ok, _ := allAtMax(s, 100, 2047); ok {
+			t.Fatal("a record at k=409 counted as max")
+		}
+		if ok, n := allAtMax(s, 400, 2047); ok || n != 0 {
+			t.Fatalf("no record is not at max: ok %v n %d", ok, n)
+		}
+		if d := appliedMaxDelay(s, 150, 2047); d != 0.05 {
+			t.Fatalf("delay %v ms, want 0.05", d)
 		}
 	})
 	t.Run("helper line", func(t *testing.T) {
@@ -552,8 +638,9 @@ func TestBenchHelperClient(t *testing.T) {
 // ---- S4(b): client killed ----
 
 // TestBenchFailsafeDisconnect: a child client holds port 1 at 0.2; once the fan has slowed it is killed
-// with SIGKILL. The board alone must bring the fan back: info text fs=disconnect, port 1 at >= 90 % of
-// the S0 reading within 3 s of device time after the fail-safe (route R-S4-FAILSAFE otherwise).
+// with SIGKILL. The board alone must bring the fan back: info text fs=disconnect, the applied level k at
+// max within 3 s of device time after the fail-safe, and the fan's speed rising steadily from there
+// (route R-S4-FAILSAFE otherwise). The fan's own time to 90 % of the S0 reading is recorded, not judged.
 func TestBenchFailsafeDisconnect(t *testing.T) {
 	requireBench(t)
 	ref := s0Reference(t)
@@ -574,36 +661,42 @@ func TestBenchFailsafeDisconnect(t *testing.T) {
 	s := b.samps()
 	half, one := recoveries(s, tFS, ref)
 	kMS := appliedMaxDelay(s, tFS, in.MaxDuty)
+	drop, nWin := riseDrop(s, tFS, tFS+postWindowUS, usOf(riseWin))
 	res := map[string]any{
 		"spike": "S4b", "applied_level_at_max_ms": kMS, "ref_rpm": ref, "child_rpm_before_kill": childRPM,
 		"fs_reason": in.FSReason, "fs_t_us": tFS, "last_client_t_us": last.T,
-		"last_record_to_fs_ms":    float64(tFS-last.T) / 1000,
-		"recover_ms_window_500ms": half, "recover_ms_window_1s": one, "limit_ms": ms(failsafeDisconnectLimit),
+		"last_record_to_fs_ms":      float64(tFS-last.T) / 1000,
+		"fan_90pct_ms_window_500ms": half, "fan_90pct_ms_window_1s": one, "limit_ms": ms(failsafeDisconnectLimit),
+		"rise_max_drop_rpm": drop, "rise_windows": nWin, "rise_tolerance_rpm": riseTol,
 		"first_record_after_dial_t_us": s[0].T, "trace": trace(s, tFS),
 	}
-	pass := in.FSReason == "disconnect" && half >= 0 && half <= ms(failsafeDisconnectLimit)
+	pass := in.FSReason == "disconnect" && kMS >= 0 && kMS <= ms(failsafeDisconnectLimit) && nWin > 0 && drop <= riseTol
 	res["verdict"] = map[bool]string{true: "pass", false: "fail"}[pass]
 	writeBenchJSON(t, "S4b", res)
-	t.Logf("S4b: fs=%s@%d, last client record at %d (%.0f ms before), applied level at max after %.0f ms, port 1 back at >= %.0f %% of %.1f rpm after %.0f ms (500 ms window) / %.0f ms (1 s window), limit %.0f ms",
-		in.FSReason, tFS, last.T, float64(tFS-last.T)/1000, kMS, failsafeFrac*100, ref, half, one, ms(failsafeDisconnectLimit))
+	t.Logf("S4b: fs=%s@%d, last client record at %d (%.0f ms before), applied level at max after %.0f ms (limit %.0f ms); fan (recorded, not judged): >= %.0f %% of %.1f rpm after %.0f ms (500 ms window) / %.0f ms (1 s window); largest drop of a 1 s window below the best earlier one %.0f rpm over %d windows (tolerance %.0f)",
+		in.FSReason, tFS, last.T, float64(tFS-last.T)/1000, kMS, ms(failsafeDisconnectLimit), failsafeFrac*100, ref, half, one, drop, nWin, riseTol)
 	if in.FSReason != "disconnect" {
 		t.Errorf("route R-S4-FAILSAFE: after kill -9 the info text says fs=%s, want disconnect", in.FSReason)
 	}
-	if half < 0 {
-		if s[0].T > tFS+2_000_000 {
+	if kMS < 0 || kMS > ms(failsafeDisconnectLimit) {
+		if s[0].T > tFS {
 			t.Errorf("not measurable: the first record after the dial is %.1f s after the fail-safe (rerun)", float64(s[0].T-tFS)/1e6)
 		} else {
-			t.Errorf("route R-S4-FAILSAFE: port 1 never reached %.0f %% of the S0 reading within 5 s of the fail-safe", failsafeFrac*100)
+			t.Errorf("route R-S4-FAILSAFE: the applied level reached max %.0f ms after fs=disconnect (-1: never), limit %.0f ms", kMS, ms(failsafeDisconnectLimit))
 		}
-	} else if half > ms(failsafeDisconnectLimit) {
-		t.Errorf("route R-S4-FAILSAFE: port 1 needed %.0f ms after fs=disconnect, limit %.0f ms", half, ms(failsafeDisconnectLimit))
+	}
+	if nWin == 0 {
+		t.Errorf("not measurable: no 1 s window of records after the fail-safe")
+	} else if drop > riseTol {
+		t.Errorf("route R-S4-FAILSAFE: the fan's speed fell by %.0f rpm after the fail-safe (tolerance %.0f)", drop, riseTol)
 	}
 }
 
 // ---- S4(c): graceful abort ----
 
-// TestBenchFailsafeAbort: a client holds port 1 at 0.2 and sends X. fs=abort, port 1 at >= 90 % of the
-// S0 reading within 2 s of device time after the fail-safe (route R-S4-FAILSAFE otherwise).
+// TestBenchFailsafeAbort: a client holds port 1 at 0.2 and sends X. fs=abort, the applied level k at max
+// within 2 s of device time after the fail-safe, the fan's speed rising steadily (route R-S4-FAILSAFE
+// otherwise). The fan's own time to 90 % of the S0 reading is recorded, not judged.
 func TestBenchFailsafeAbort(t *testing.T) {
 	requireBench(t)
 	ref := s0Reference(t)
@@ -616,22 +709,31 @@ func TestBenchFailsafeAbort(t *testing.T) {
 	b.send(meterline.FormatX())
 	ev, _ := b.waitEvent(from, 5*time.Second, "the fail-safe event of X", func(e meterline.Event) bool { return e.Kind == "fs" })
 	b.waitDevice(ev.T+postWindowUS, 60*time.Second)
-	half, one := recoveries(b.samps(), ev.T, ref)
+	s := b.samps()
+	half, one := recoveries(s, ev.T, ref)
+	kMS := appliedMaxDelay(s, ev.T, b.m.Info().MaxDuty)
+	drop, nWin := riseDrop(s, ev.T, ev.T+postWindowUS, usOf(riseWin))
 	res := map[string]any{
 		"spike": "S4c", "ref_rpm": ref, "rpm_before_x": slowRPM, "fs_reason": ev.Reason, "fs_t_us": ev.T,
-		"recover_ms_window_500ms": half, "recover_ms_window_1s": one, "limit_ms": ms(failsafeAbortLimit),
-		"trace": trace(b.samps(), ev.T),
+		"applied_level_at_max_ms": kMS, "fan_90pct_ms_window_500ms": half, "fan_90pct_ms_window_1s": one,
+		"limit_ms": ms(failsafeAbortLimit), "rise_max_drop_rpm": drop, "rise_windows": nWin, "rise_tolerance_rpm": riseTol,
+		"trace": trace(s, ev.T),
 	}
-	pass := ev.Reason == "abort" && half >= 0 && half <= ms(failsafeAbortLimit)
+	pass := ev.Reason == "abort" && kMS >= 0 && kMS <= ms(failsafeAbortLimit) && nWin > 0 && drop <= riseTol
 	res["verdict"] = map[bool]string{true: "pass", false: "fail"}[pass]
 	writeBenchJSON(t, "S4c", res)
-	t.Logf("S4c: fs=%s@%d, port 1 at %.0f rpm before X, back at >= %.0f %% of %.1f rpm after %.0f ms (500 ms window) / %.0f ms (1 s window), limit %.0f ms",
-		ev.Reason, ev.T, slowRPM, failsafeFrac*100, ref, half, one, ms(failsafeAbortLimit))
+	t.Logf("S4c: fs=%s@%d, port 1 at %.0f rpm before X, applied level at max after %.0f ms (limit %.0f ms); fan (recorded, not judged): >= %.0f %% of %.1f rpm after %.0f ms (500 ms window) / %.0f ms (1 s window); largest drop of a 1 s window %.0f rpm over %d windows (tolerance %.0f)",
+		ev.Reason, ev.T, slowRPM, kMS, ms(failsafeAbortLimit), failsafeFrac*100, ref, half, one, drop, nWin, riseTol)
 	if ev.Reason != "abort" {
 		t.Errorf("route R-S4-FAILSAFE: X produced fs=%s, want abort", ev.Reason)
 	}
-	if half < 0 || half > ms(failsafeAbortLimit) {
-		t.Errorf("route R-S4-FAILSAFE: port 1 needed %.0f ms after fs=abort (-1: never), limit %.0f ms", half, ms(failsafeAbortLimit))
+	if kMS < 0 || kMS > ms(failsafeAbortLimit) {
+		t.Errorf("route R-S4-FAILSAFE: the applied level reached max %.0f ms after fs=abort (-1: never), limit %.0f ms", kMS, ms(failsafeAbortLimit))
+	}
+	if nWin == 0 {
+		t.Errorf("not measurable: no 1 s window of records after the fail-safe")
+	} else if drop > riseTol {
+		t.Errorf("route R-S4-FAILSAFE: the fan's speed fell by %.0f rpm after the fail-safe (tolerance %.0f)", drop, riseTol)
 	}
 }
 
@@ -658,26 +760,29 @@ func TestBenchFailsafeSilent(t *testing.T) {
 	in := b.freshInfo()
 	latency := time.Duration(in.FST-last.T) * time.Microsecond
 	b.waitDevice(in.FST+postWindowUS, 60*time.Second)
+	b.settle(2500 * time.Millisecond) // a couple of seconds of records at the dial, for the fan reading
 	half, one := recoveries(b.samps(), in.FST, ref)
 	nowRPM, nowOK := trailingRPM(b.samps(), usOf(slowWin))
+	kAll, kN := allAtMax(b.samps(), 0, in.MaxDuty)
 	res := map[string]any{
 		"spike": "S4d", "ref_rpm": ref, "fs_reason": in.FSReason, "fs_t_us": in.FST, "last_client_t_us": last.T,
 		"last_record_to_fs_s": latency.Seconds(), "limit_s": failsafeSilentLimit.Seconds(),
 		"dial_after_stop_s": (clk.Now() - stoppedAt).Seconds(), "rpm_after_dial": nowRPM, "rpm_after_dial_ok": nowOK,
-		"recover_ms_window_500ms": half, "recover_ms_window_1s": one, "trace": trace(b.samps(), in.FST),
+		"applied_level_at_max_in_every_record_after_dial": kAll, "records_after_dial": kN,
+		"fan_90pct_ms_window_500ms": half, "fan_90pct_ms_window_1s": one, "trace": trace(b.samps(), in.FST),
 	}
-	pass := in.FSReason == "disconnect" && latency <= failsafeSilentLimit && latency >= 0
+	pass := in.FSReason == "disconnect" && latency <= failsafeSilentLimit && latency >= 0 && kAll
 	res["verdict"] = map[bool]string{true: "pass", false: "fail"}[pass]
 	writeBenchJSON(t, "S4d", res)
-	t.Logf("S4d: fs=%s@%d, %.1f s after the child's last record (limit %.0f s); port 1 %.0f rpm after the dial",
-		in.FSReason, in.FST, latency.Seconds(), failsafeSilentLimit.Seconds(), nowRPM)
+	t.Logf("S4d: fs=%s@%d, %.1f s after the child's last record (limit %.0f s); applied level at max in all %d records after the dial: %v; port 1 %.0f rpm after the dial (recorded)",
+		in.FSReason, in.FST, latency.Seconds(), failsafeSilentLimit.Seconds(), kN, kAll, nowRPM)
 	if in.FSReason != "disconnect" {
 		t.Errorf("route R-S4-SILENT: 200 s after the child stopped the info text says fs=%s, want disconnect (latency over 200 s)", in.FSReason)
 	} else if latency > failsafeSilentLimit {
 		t.Errorf("route R-S4-SILENT: fs=disconnect came %.1f s after the last client record, limit %.0f s", latency.Seconds(), failsafeSilentLimit.Seconds())
 	}
-	if nowOK && nowRPM < failsafeFrac*ref {
-		t.Errorf("route R-S4-FAILSAFE: fs=disconnect but port 1 reads %.0f rpm, under %.0f %% of the S0 reading", nowRPM, failsafeFrac*100)
+	if !kAll {
+		t.Errorf("route R-S4-FAILSAFE: fs=disconnect but the applied level is not max in every record after the dial (%d records)", kN)
 	}
 }
 
@@ -902,9 +1007,11 @@ func TestBenchFlashAudit(t *testing.T) {
 
 // TestBenchFailsafeBoot: the measuring client holds port 1 at 0.2 and waits (up to 10 minutes) for the
 // maintainer to power-cycle the board. When the connection is gone it redials every 500 ms; the info text
-// must say fs=boot with a small, fresh device time, port 1 must read >= 90 % of the S0 reading over the
-// first full second of records the host receives, and the cumulative count since boot must show full speed
-// from 5 s after boot on. The maintainer's observation of the fan is recorded by hand.
+// must say fs=boot with a small, fresh device time, and the applied level k must be max in the first record
+// the host receives and in every record after it. The fan's speed over the first full second, the
+// cumulative count since boot against full speed from 5 s on and the fan's rise are recorded, not judged
+// (the fan was without power and spins up from standstill: its own time, see S4b). The maintainer's
+// observation of the fan is recorded by hand.
 func TestBenchFailsafeBoot(t *testing.T) {
 	requireBench(t)
 	ref := s0Reference(t)
@@ -972,7 +1079,7 @@ func TestBenchFailsafeBoot(t *testing.T) {
 	recs := nb.allRecs()
 	s := sampsOf(recs, 0)
 	t0 := s[0].T
-	// First full second of records the host receives.
+	// The fan side, recorded only: first full second of records the host receives.
 	firstSecondRPM := -1.0
 	if s[len(s)-1].T >= t0+1_000_000 {
 		firstSecondRPM = rpmS(s, t0, t0+1_000_000)
@@ -985,6 +1092,12 @@ func TestBenchFailsafeBoot(t *testing.T) {
 		if rpmS(s, tt, tt+1_000_000) < failsafeFrac*ref {
 			allSecondsOK = false
 		}
+	}
+	kAll, kN := allAtMax(s, 0, in.MaxDuty)
+	drop, nWin := riseDrop(s, t0, s[len(s)-1].T, usOf(riseWin))
+	fan90 := -1.0
+	if d, ok := recoveryDelay(s, t0, ref, failsafeFrac, usOf(recoverWin1)); ok {
+		fan90 = float64(d) / 1000
 	}
 	errs := 0
 	for _, e := range nb.allEvs() {
@@ -999,25 +1112,21 @@ func TestBenchFailsafeBoot(t *testing.T) {
 		"first_full_second_rpm": firstSecondRPM, "first_full_second_limit_rpm": failsafeFrac * ref,
 		"count_at_first_record": s[0].N, "count_wanted_full_speed_from_5s": wantCount, "count_ok": cumOK,
 		"every_second_ok": allSecondsOK, "records": len(recs), "err_events": errs,
+		"applied_level_at_max_in_every_record": kAll, "applied_level_records": kN, "first_record_k": s[0].K,
+		"fan_90pct_ms_from_first_record_window_1s": fan90, "rise_max_drop_rpm": drop, "rise_windows": nWin,
 		"redial_attempts": attempts, "lost_to_back_s": (backAt - lostAt).Seconds(),
 	}
 	pass := in.FSReason == "boot" && in.FST > 0 && in.FST <= 10_000_000 && in.FST < lastBefore.T &&
-		firstSecondRPM >= failsafeFrac*ref && cumOK && allSecondsOK && errs == 0
+		kAll && s[0].K == in.MaxDuty && errs == 0
 	res["verdict"] = map[bool]string{true: "pass", false: "fail"}[pass]
 	writeBenchJSON(t, "S4a", res)
-	t.Logf("S4a: fs=%s@%d us (previous time base ended at %d), first record at %.1f s after boot, first full second %.1f rpm (limit %.1f), count at first record %d (want >= %.0f), every later second ok: %v, %d redial attempts, %.0f s from loss to answer",
-		in.FSReason, in.FST, lastBefore.T, float64(t0)/1e6, firstSecondRPM, failsafeFrac*ref, s[0].N, wantCount, allSecondsOK, attempts, (backAt - lostAt).Seconds())
+	t.Logf("S4a: fs=%s@%d us (previous time base ended at %d), first record at %.1f s after boot with k=%d (max %d), applied level at max in all %d records: %v; fan (recorded, not judged): first full second %.1f rpm (S0 %.1f), count at first record %d (full speed from 5 s on: %.0f), every full second >= 90 %%: %v, 1 s window reaches 90 %% %.0f ms after the first record, largest drop %.0f rpm over %d windows; %d redial attempts, %.0f s from loss to answer",
+		in.FSReason, in.FST, lastBefore.T, float64(t0)/1e6, s[0].K, in.MaxDuty, kN, kAll, firstSecondRPM, ref, s[0].N, wantCount, allSecondsOK, fan90, drop, nWin, attempts, (backAt - lostAt).Seconds())
 	if in.FSReason != "boot" || in.FST <= 0 || in.FST > 10_000_000 || in.FST >= lastBefore.T {
 		t.Errorf("route R-S4-FAILSAFE: after the power cycle the info text says fs=%s@%d (want boot, 0 < t <= 10 s and under the previous time base %d)", in.FSReason, in.FST, lastBefore.T)
 	}
-	if firstSecondRPM < failsafeFrac*ref {
-		t.Errorf("route R-S4-FAILSAFE: port 1 reads %.1f rpm over the first full second, limit %.1f (-1: no full second)", firstSecondRPM, failsafeFrac*ref)
-	}
-	if !cumOK {
-		t.Errorf("route R-S4-FAILSAFE: count since boot at the first record is %d, full speed from 5 s on would have counted at least %.0f", s[0].N, wantCount)
-	}
-	if !allSecondsOK {
-		t.Errorf("route R-S4-FAILSAFE: a full second after the first record read under %.0f %% of the S0 reading", failsafeFrac*100)
+	if !kAll || s[0].K != in.MaxDuty {
+		t.Errorf("route R-S4-FAILSAFE: the applied level is not max in every record after the boot (first record k=%d, max %d, %d records)", s[0].K, in.MaxDuty, kN)
 	}
 	if errs != 0 {
 		t.Errorf("%d err events after the boot", errs)

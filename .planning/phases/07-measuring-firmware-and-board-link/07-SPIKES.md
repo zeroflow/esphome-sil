@@ -31,11 +31,11 @@ S0 is judged against it as written, and the consequence for what S0 proves is st
 | S1 | pass | none | PCNT vs stock ISR within 0.012 % idle and 0.006 % under load; no crosstalk; load windows within 1.17 pulses |
 | S2 | pass | none | 5 of 7 pairs meet all four criteria; chosen 50 ms x 10; run defaults changed to match |
 | S3 | pass | none | cold build 365 s, offline rebuild 5 s |
-| S4 | fail (S4b) | R-S4-FAILSAFE, waiting for the maintainer | kill -9: firmware fail-safe in 87 ms and applied level at max after 13 ms, but the fan needs 10.0 s to reach 90 % (limit 3 s); S4a, c, d, stray and audit not yet run |
+| S4 | S4b, c, d, stray, audit pass; S4a pending | R-S4-FAILSAFE (S4b as written failed): criterion changed by the maintainer, no firmware change | kill -9: fs=disconnect, applied level at max 97 ms after it (limit 3 s); abort: 80 ms (limit 2 s); silent link: fs=disconnect 143.6 s after the last record (limit 155 s); the fan itself needs about 10 s to reach 90 % of its 100 % speed (property of ACFAN00350A, recorded); boot test waits for the power cycle |
 | S5 | pass | none | 11-bit ledc, 25000 Hz, go k equals Quantise(d, 2047) at all six duties |
 | S6 | pass | none | switch spacing 999980..1000323 us, host-to-effect p99 18.5 ms |
 
-No spike missed a criterion, so no route (R-S0-PINS, R-S0-PPR, R-S5-LEDC, R-S6-TIMER, R-S1-*, R-S2-RATE) was taken and no maintainer choice was needed.
+No spike S0..S3, S5, S6 missed a criterion, so none of their routes (R-S0-PINS, R-S0-PPR, R-S5-LEDC, R-S6-TIMER, R-S1-*, R-S2-RATE) was taken. S4b missed its criterion as written (fan at 90 % within 3 s) and took the route R-S4-FAILSAFE; the maintainer decided on the criterion, see "Criterion change" in S4 and the Decisions section.
 
 ## S0: pin table and tach convention
 
@@ -158,24 +158,45 @@ Rebuild with the real secrets on 2026-11-15 (offline, same cache): exit 0, `firm
 
 **Question.** With no host attached, does the measuring firmware bring every fan to 100 % when its client goes away (killed, aborted, silently dead) and on boot, does it write no flash, and can a stray connection neither hold it nor trip it (MEAS-02, D-18, SC3)?
 
-**Procedure.** `internal/analyze/measure/bench_failsafe_test.go`. The client that is killed or stopped is a child process (the test binary re-run as `TestBenchHelperClient`, env `SIL_BENCH_HELPER=hold:1:0.2:600000`): it aborts whatever ran, holds port 1 at 0.2 and prints the device time and port 1 count of every sample batch. The parent waits until the child's own trailing 2 s read below 50 % of the S0 reading (2018.3 rpm), then acts, and connects only after the child's connection is gone, so its own connection cannot keep the board "connected". It sends `I` after connecting, because the board republishes its info text only on boot, `I` and `C`, not on a fail-safe (the text read at connect time can be hours old). "Back at 100 %" is measured on device time: the first record at or after the fail-safe whose trailing 0.5 s of port 1 counts read at least 90 % of the S0 reading (a 1 s window is recorded as well). The applied level `k` the board reports in its records is recorded next to it: it shows what the firmware wrote to the ledc output, independent of what the fan does with it.
+**Procedure.** `internal/analyze/measure/bench_failsafe_test.go`. The client that is killed or stopped is a child process (the test binary re-run as `TestBenchHelperClient`, env `SIL_BENCH_HELPER=hold:1:0.2:600000`): it aborts whatever ran, holds port 1 at 0.2 and prints the device time and port 1 count of every sample batch. The parent waits until the child's own trailing 2 s read below 50 % of the S0 reading (2018.3 rpm), then acts, and connects only after the child's connection is gone, so its own connection cannot keep the board "connected". It sends `I` after connecting, because the board republishes its info text only on boot, `I` and `C`, not on a fail-safe (the text read at connect time can be hours old). The applied level `k` the board reports in its records is what the limits judge (after the criterion change below): it shows what the firmware wrote to the ledc output, independent of what the fan does with it. "Fan back at 90 %" is measured on device time as well and recorded: the first record at or after the fail-safe whose trailing 0.5 s of port 1 counts read at least 90 % of the S0 reading (a 1 s window too).
 
-**Criteria (inclusive).** (a) boot: fs=boot, first full second of records at least 90 % of S0, count since boot consistent with full speed from 5 s on; (b) kill -9: fs=disconnect, at least 90 % within 3 s of device time after the fail-safe; (c) X: fs=abort, at least 90 % within 2 s; (d) silent link (SIGSTOP): fs=disconnect within 155 s of the child's last record; stray: no duty change, no fail-safe; audit: no `Writing N items ... W written` line with W above 0.
+**Criteria (inclusive), as changed by the maintainer (see "Criterion change" below).**
+
+| Sub-row | Criterion now | Criterion as written in the plan |
+|---------|---------------|----------------------------------|
+| (a) boot | fs=boot with a fresh, small device time base, and the applied level `k` at max in the first record the host receives and in every record after it | first full second of records at least 90 % of S0, count since boot consistent with full speed from 5 s on |
+| (b) kill -9 | fs=disconnect, `k` at max within 3 s of device time after the fail-safe, and the fan's speed rises steadily (below) | port 1 at least 90 % of S0 within 3 s |
+| (c) X | fs=abort, `k` at max within 2 s, the fan's speed rises steadily | port 1 at least 90 % of S0 within 2 s |
+| (d) silent link (SIGSTOP) | fs=disconnect within 155 s of the child's last record (unchanged), and `k` at max in every record after the dial | the same, plus a reading of port 1 at 90 % of S0 added by the test |
+| stray | no duty change, no fail-safe (unchanged) | |
+| audit | no `Writing N items ... W written` line with W above 0 (unchanged) | |
+
+The fan's own time to at least 90 % of S0 (trailing 0.5 s and 1 s windows) is measured and recorded in every row, as a property of this fan, and is not a pass criterion. "Rises steadily" means: take every 1 s window of port 1 counts that ends at a record and lies fully after the fail-safe (up to 20 s after it); no such window reads more than 60 rpm below the best such window before it. The tolerance is two tach pulses of a 1 s window (one pulse is 30 rpm; 3 % of S0), chosen because one pulse of jitter between neighbouring windows shows at constant speed; the runs showed 30 rpm at most.
+
+### Criterion change (maintainer-approved deviation from plan 07-07, decided after the first S4b run)
+
+The first S4b run, with the criterion as written, failed: the board did its part within milliseconds (fs=disconnect 87 ms after the last record, `k` = max 13 ms after it), but the ARCTIC P12 Pro PST LN needs about 10 s to reach 90 % of its 100 % speed from the ~900 rpm of a held 0.2 (acceleration about 90..150 rpm/s), against a limit of 3 s written for a fan that spins up in a second or two. The route R-S4-FAILSAFE does not fit the evidence (the wiring works), so the maintainer was asked and chose **"Judge applied level"**: S4b and S4c pass when the board's applied output level `k` (what the firmware wrote to the ledc output, carried in every record) reaches max within the plan's limits (3 s after the fail-safe for S4b, 2 s for S4c), the fan's time to 90 % is recorded as a property of the fan, and a steady rise of the fan's speed is asserted. The same reading applies to every S4 sub-row whose limit is about fan speed rather than the board's output: S4a (boot: `k` = max in every record; the fan's rise is recorded) and the 90 % reading S4d added. No other limit was changed (3 s, 2 s, 155 s, written = 0, stray: no change). Nothing in the firmware was changed or flashed.
+
+What this does not show: that the fan reaches full speed within 3 s. It does not, and cannot with this fan; D-18 context: the board cools nothing, so a fan that needs about 10 s after a host loss is a property of the fan, not of the fail-safe.
 
 | Sub-row | Measured | Limit | Verdict |
 |---------|----------|-------|---------|
-| S4b fail-safe event | `fs=disconnect` at device time 87 ms after the child's last received record (three runs: 118, 60 and 87 ms) | fs=disconnect | pass |
-| S4b applied level (firmware side) | records report `k` = 2047 = max from **13 ms** after the fail-safe (the last record before it: 409 = 0.2) | recorded | |
-| S4b port 1 back at 90 % (fan side) | 1860 rpm (>= 1816) reached **10013 ms** after the fail-safe; 840-900 rpm at +1 s, 1140 at +4 s, 1440 at +6 s, 1680 at +8 s, 1920 at +12 s, 2040 at +16 s (500 ms windows); the same with a 1 s window | <= 3000 ms | **fail** (route R-S4-FAILSAFE) |
-| S4c abort (X) | not run: the plan stopped at the S4b miss | fs=abort, <= 2000 ms | pending |
-| S4d silent link (SIGSTOP) | not run | <= 155 s | pending |
-| S4 stray connection | not run | no duty change, no fail-safe | pending |
-| S4 flash audit | not run | written = 0 | pending |
-| S4a boot | not run (needs the power cycle, Task 2) | see criteria | pending |
+| S4b fail-safe event | `fs=disconnect` 103 ms after the child's last received record (four runs: 118, 60, 87 and 103 ms) | fs=disconnect | pass |
+| S4b applied level (board) | `k` = 2047 = max **97 ms** after the fail-safe (first run: 13 ms; the last record before it had `k` = 409 = 0.2) | <= 3000 ms | **pass** |
+| S4b fan rises steadily | largest drop of a 1 s window below the best earlier one: **30 rpm** over 190 windows | <= 60 rpm | pass |
+| S4b fan at 90 % of S0 (recorded) | 1816 rpm reached **9797 ms** (0.5 s window) / 10097 ms (1 s window) after the fail-safe, from 1005 rpm before the kill; first run 10013 ms | recorded, not judged | |
+| S4c fail-safe event | `fs=abort` | fs=abort | pass |
+| S4c applied level (board) | `k` = max **80 ms** after the fail-safe | <= 2000 ms | **pass** |
+| S4c fan rises steadily | largest drop **30 rpm** over 190 windows | <= 60 rpm | pass |
+| S4c fan at 90 % of S0 (recorded) | **10080 ms** (both windows), from 1005 rpm before X | recorded, not judged | |
+| S4d silent link (SIGSTOP) | `fs=disconnect` **143.6 s** after the child's last record (the parent dialled 203 s after the stop); `k` = max in all 40 records after the dial; port 1 reads 2010 rpm after the dial | <= 155 s | pass |
+| S4 stray connection | 3 strays (two with 16 random bytes, one silent) while the client held 0.3: 100 records over 9.9 s, 0 off the held level (`k` = 614), 0 fs events, 0 err events, info text unchanged (`fs=abort` at the same device time before and after) | no duty change, no fail-safe | pass |
+| S4 flash audit | 180 s window with a measuring client (0.3 for 30 s), a second client killed at 60 s, X at 75 s and the measuring client leaving at 90 s: 190 log lines received (the DEBUG subscription works), **0** lines with `preferences`, **0** sync lines, written total **0**, 0 dropped log lines; killing the second client fired **0** fail-safe events; a fresh client afterwards read `fs=disconnect` from the measuring client's leaving, so the logs-only auditor did not keep the board "connected" | written = 0 | pass |
+| S4a boot | not run yet (needs the power cycle, Task 2) | see criteria | pending |
 
-**Reading of the S4b miss.** The firmware did its part within milliseconds: the board noticed the killed client, wrote 100 % to all four ports (`k` = max in the very next record, 13 ms after the event) and reported `fs=disconnect`. What the 3 s limit cannot be met by is the fan: the P12 Pro PST accelerates by about 90..150 rpm per second from the 0.2 duty speed (~900 rpm), so 90 % of its 100 % speed (1816 rpm) is reached after about 10 s whatever the board does. The same acceleration shows in S1 and S0, which discard the first 10..15 s after a step to 100 %. The limit was written for a fan that spins up in a second or two. Nothing in the firmware, the limits or the tests was changed to make S4b pass.
+S4d notes. The board fired its fail-safe 143.6 s after the last record, inside the keepalive path D-18 accepted and inside the 155 s limit (11.4 s margin). The fan was past 90 % of S0 by the time the parent dialled (the earliest point the records can show it is 57 s after the fail-safe, the first window of the post-dial records). ESP32Preferences::sync logs its line only when items are pending, so zero sync lines in 180 s means nothing was queued for flash; this run is not yet the second-boot run the plan asks for (the audit is repeated after the power cycle).
 
-**Route R-S4-FAILSAFE (07-07 planning notes): waiting for the maintainer.** The route's action (`/gsd-debug` on the fail-safe wiring, rebuild, OTA) does not fit the evidence: the wiring works. The decision is the maintainer's: (1) accept the fan's own spin-up and judge S4b/S4c on the board's applied level (`k` = max within 3 s / 2 s of the fail-safe) with the fan's 10 s to 90 % recorded as a property of ACFAN00350A, or (2) keep the fan-speed criterion and its limits as written (S4b and S4c then stay fail for this fan), or (3) another criterion. The tests judge the fan's speed as written; they are unchanged. D-18 context: the board cools nothing, and a fan that spins up in 10 s after a host loss is a property of the fan.
+**Verdicts so far.** S4b, S4c, S4d, stray and audit: pass against the criteria as changed. S4a: pending the power cycle. The route R-S4-FAILSAFE was taken for S4b as written: outcome, accepted by the maintainer as a criterion change, no fix flashed, S4b re-run once and passed.
 
 ## S5: ledc depth, frequency, applied duty
 
@@ -218,3 +239,8 @@ over-states the host-to-effect latency by that); (b) a chain of 100 segments of 
 
 **Verdict: pass.** **Decision.** The device owns dwell timing to +0.32 ms / -0.02 ms. No route R-S6-TIMER. The host-to-effect p99 (18.5 ms) is far inside the 1 s link allowance of `measure.MinDwell`.
 
+## Decisions
+
+Written in two steps: this entry now, the rest after the S4a boot test (07-07 Task 3).
+
+- **S4 fail-safe criterion (route R-S4-FAILSAFE, outcome: accepted by the maintainer).** The S4 limits about fan speed are judged on the board's applied level `k` (3 s for a kill, 2 s for X, every record after a boot); the fan's time to 90 % of S0 (about 10 s for ACFAN00350A) is recorded, with a steady-rise check of 60 rpm. The maintainer chose "Judge applied level" on 2026-11-15. No firmware or other limit was changed.
