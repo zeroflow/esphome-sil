@@ -21,7 +21,13 @@ type NativeOptions struct {
 	SampleMS, Batch int
 	// AckTimeout bounds the wait for the board's answer to the C command; default 3 s.
 	AckTimeout time.Duration
+	// AbortBudget bounds Abort: the time, on the meter's clock, the board has to acknowledge the stop command;
+	// default 2 s (the S4 limit for X).
+	AbortBudget time.Duration
 }
+
+// DefaultAbortBudget is the time Abort waits for the board's fs abort event (D-18).
+const DefaultAbortBudget = 2 * time.Second
 
 // StockReading is one reading of a stock fan speed sensor, the cross-check channel. The stock sensor
 // publishes without a device stamp, so AfterT is the device time of the last sample record seen before the
@@ -41,6 +47,10 @@ type BoardStats struct {
 	OtherPulses [4]int64
 	Records     int
 	Stock       []StockReading
+	// Reset says why the run saw the board restart (device time, sequence number or a count going back);
+	// empty when it did not. A restart ends the run as board_unreachable, so a recording that is read back
+	// never carries one: CheckGaps checks it all the same (rule reset).
+	Reset string
 }
 
 // NativeBoard is a Board backed by a board running the measuring firmware (analyze/firmware): the plan runs
@@ -60,8 +70,9 @@ type NativeBoard struct {
 	recs []meterline.Record      // recorded-tag records not yet handed out, in stamp order
 
 	haveRec bool
-	lastT   int64  // stamp of the last record of any tag
-	lastSeq uint32 // its seq
+	lastT   int64    // stamp of the last record of any tag
+	lastSeq uint32   // its seq
+	lastN   [4]int64 // its counts
 
 	haveKept bool // a record of the run was kept
 	keptSeq  uint32
@@ -120,6 +131,48 @@ func (b *NativeBoard) Info() BoardInfo { return b.info }
 
 // Stats is what the run saw beyond the recording.
 func (b *NativeBoard) Stats() BoardStats { return b.stats }
+
+// Abort commands 100 % on every port (the X command) and waits for the board to acknowledge it with its fs
+// abort event, so a run that ends for any reason leaves the fans at full speed before the client goes (D-18).
+// It runs on a context of its own with the AbortBudget on the meter's clock, because the context of the run is
+// usually the reason for the abort and cannot carry it. It returns nil on the acknowledgement; otherwise an
+// error saying why there was none, in which case the board's disconnect fail-safe is what applies. reason
+// says why the run is aborting and appears in the error. Abort is safe to call on a board that is idle or
+// whose plan has already ended; it reads and drops what the board sends until the acknowledgement.
+func (b *NativeBoard) Abort(reason string) error {
+	budget := b.o.AbortBudget
+	if budget <= 0 {
+		budget = DefaultAbortBudget
+	}
+	ctx, cancel := clock.WithTimeout(context.Background(), b.m.clk, budget)
+	defer cancel()
+	b.m.resetStale() // a silent board gets the whole budget to answer, not a stale error at once
+	if err := b.m.Send(ctx, meterline.FormatX()); err != nil {
+		return fmt.Errorf("abort (%s): the stop command could not be sent: %w", reason, err)
+	}
+	for {
+		it, err := b.m.Next(ctx)
+		if err != nil {
+			if clock.TimedOut(ctx) {
+				return fmt.Errorf("abort (%s): the board did not acknowledge within %s", reason, budget)
+			}
+			return fmt.Errorf("abort (%s): %w", reason, err)
+		}
+		if it.Kind != ItemEvent || it.Event.Kind != "fs" {
+			continue
+		}
+		switch it.Event.Reason {
+		case "abort":
+			return nil
+		case "boot":
+			return fmt.Errorf("abort (%s): the board restarted, which is 100 %% as well", reason)
+		}
+	}
+}
+
+// Close tells the board the client is leaving (the DisconnectRequest); the board then runs its own fail-safe.
+// Abort goes first.
+func (b *NativeBoard) Close() error { return b.m.Close() }
 
 // Current is the plan segment of the Segment call in progress or last made, -1 before the first.
 func (b *NativeBoard) Current() int { return b.cur }
@@ -184,6 +237,9 @@ func (b *NativeBoard) invalid(seg int, format string, a ...any) error {
 
 // restarted is the board_unreachable error of a device that began again.
 func (b *NativeBoard) restarted(why string) error {
+	if b.stats.Reset == "" {
+		b.stats.Reset = why
+	}
 	return b.m.errf(CodeBoardUnreachable, map[string]any{"reason": "restarted"}, "the board restarted (%s)", why)
 }
 

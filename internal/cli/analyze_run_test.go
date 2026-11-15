@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/meterfake"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/apiclient/apitest"
@@ -85,6 +86,15 @@ func noLeak(t *testing.T, dev *meterfake.Device, texts ...string) {
 			}
 		}
 	}
+}
+
+// tuneRun sets the stale timeout of the meter and the abort budget of the run for one test; both are real
+// time in these tests, so short values keep a silent board from costing seconds.
+func tuneRun(t *testing.T, stale, abort time.Duration) {
+	t.Helper()
+	oldM, oldA := runMeterOptions, runAbortBudget
+	runMeterOptions, runAbortBudget = measure.MeterOptions{StaleTimeout: stale}, abort
+	t.Cleanup(func() { runMeterOptions, runAbortBudget = oldM, oldA })
 }
 
 var isoDate = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
@@ -428,6 +438,7 @@ func TestFanAnalyzeRunBoardFailures(t *testing.T) {
 		check(t, dev.Addr(), 2, "board_unreachable")
 	})
 	t.Run("interrupted", func(t *testing.T) {
+		tuneRun(t, 0, 300*time.Millisecond)
 		dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: 5 * time.Second})
 		out := filepath.Join(t.TempDir(), "int.ndjson")
 		var so, se bytes.Buffer
@@ -471,5 +482,149 @@ func TestFanAnalyzeRunBoardFailures(t *testing.T) {
 			}
 		}
 		noSecrets(t, addrSecrets(dev.Addr()), r.stdout, r.stderr)
+	})
+}
+
+// countKind counts the lines of an NDJSON recording of kind k.
+func countKind(data []byte, k string) int {
+	return bytes.Count(data, []byte(`"k":"`+k+`"`))
+}
+
+// leftAtFullSpeed checks the command log of the fake: the last command of the run client was an X that
+// arrived while the client was connected, and the fans were all at 100 % at the moment the client went away
+// (so the fail-safe of the disconnect had nothing left to do).
+func leftAtFullSpeed(t *testing.T, dev *meterfake.Device) {
+	t.Helper()
+	log := dev.CommandLog()
+	if len(log) < 2 {
+		t.Fatalf("command log %v is too short", log)
+	}
+	gone := log[len(log)-1]
+	if gone.Connected || gone.Text != "" {
+		t.Fatalf("the last log entry is %+v, want the disconnect", gone)
+	}
+	if gone.Duties != [4]float64{1, 1, 1, 1} {
+		t.Errorf("duties %v when the client went away, want all 1.0", gone.Duties)
+	}
+	x := log[len(log)-2]
+	if x.Text != "X" || !x.Connected {
+		t.Errorf("the command before the disconnect is %+v, want X while connected", x)
+	}
+	if got := dev.Duties(); got != [4]float64{1, 1, 1, 1} {
+		t.Errorf("duties %v at the end, want all 1.0", got)
+	}
+}
+
+// sigint sends SIGINT to the test process; Execute's signal context is the only handler then.
+func sigint(t *testing.T) {
+	t.Helper()
+	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestFanAnalyzeRunAbort: a run that ends before its plan did (an interrupt, a board error, a board that
+// does not acknowledge the stop) commands 100 % on all ports before it disconnects (D-18), keeps what it
+// recorded in <out>.invalid and writes nothing at --out.
+func TestFanAnalyzeRunAbort(t *testing.T) {
+	key := writeBenchKey(t, t.TempDir())
+	t.Setenv("SIL_BENCH_KEY", "")
+
+	t.Run("interrupted", func(t *testing.T) {
+		tuneRun(t, 0, 0)
+		dir := t.TempDir()
+		dev := newFakeMeter(t, meterfake.Options{})
+		out := filepath.Join(dir, "int.ndjson")
+		var so, se bytes.Buffer
+		done := make(chan int, 1)
+		go func() {
+			done <- Execute([]string{"fan-analyze", "run", "--device", dev.Addr(), "--plan", "holdout", "--key-file", key, "--out", out}, &so, &se)
+		}()
+		real := clock.NewReal()
+		ctx, cancel := clock.WithTimeout(context.Background(), real, 60*time.Second)
+		defer cancel()
+		for { // the host has queued segment 11: it is inside segment 10
+			queued := false
+			for _, c := range dev.Commands() {
+				queued = queued || strings.HasPrefix(c, "Q,11,")
+			}
+			if queued {
+				break
+			}
+			if real.Sleep(ctx, 2*time.Millisecond) != nil {
+				t.Fatal("the plan never reached segment 11")
+			}
+		}
+		sigint(t)
+		var exit int
+		select {
+		case exit = <-done:
+		case <-ctx.Done():
+			t.Fatal("run did not end after SIGINT")
+		}
+		r := result{so.String(), se.String(), exit}
+		if exit != 1 || r.errCode(t) != "measurement_invalid" {
+			t.Fatalf("exit %d code %q: %s", exit, r.errCode(t), r.stdout)
+		}
+		d := r.detail(t)
+		seg, _ := d["segment"].(float64)
+		if d["reason"] != "interrupted" || seg < 9 || seg > 12 || d["invalid_out"] != out+".invalid" {
+			t.Errorf("detail = %v", d)
+		}
+		if fileExists(out) {
+			t.Error("--out was written")
+		}
+		data := readFile(t, out+".invalid")
+		if n := countKind(data, "cmd"); n < 9 || n > 12 || countKind(data, "hdr") != 1 || countKind(data, "s") == 0 {
+			t.Errorf(".invalid has %d cmd lines, %d samples", countKind(data, "cmd"), countKind(data, "s"))
+		}
+		leftAtFullSpeed(t, dev)
+		noLeak(t, dev, r.stdout, r.stderr, string(data))
+	})
+
+	t.Run("board error", func(t *testing.T) {
+		tuneRun(t, 0, 0)
+		dir := t.TempDir()
+		dev := newFakeMeter(t, meterfake.Options{EndEarlyAt: 3})
+		out := filepath.Join(dir, "be.ndjson")
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--key-file", key, "--out", out)
+		if r.exit != 1 || r.errCode(t) != "measurement_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		d := r.detail(t)
+		if d["segment"] != float64(3) || d["invalid_out"] != out+".invalid" {
+			t.Errorf("detail = %v", d)
+		}
+		if fileExists(out) {
+			t.Error("--out was written")
+		}
+		data := readFile(t, out+".invalid")
+		if n := countKind(data, "cmd"); n != 3 {
+			t.Errorf(".invalid has %d cmd lines, want the 3 segments that were complete", n)
+		}
+		if strings.Contains(r.stderr, "did not acknowledge") {
+			t.Errorf("stderr %q reports a missing acknowledgement", r.stderr)
+		}
+		leftAtFullSpeed(t, dev)
+		noLeak(t, dev, r.stdout, r.stderr, string(data))
+	})
+
+	t.Run("unacknowledged", func(t *testing.T) {
+		tuneRun(t, 0, 300*time.Millisecond)
+		dir := t.TempDir()
+		dev := newFakeMeter(t, meterfake.Options{EndEarlyAt: 3, NoAbortAck: true})
+		out := filepath.Join(dir, "ua.ndjson")
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--key-file", key, "--out", out)
+		if r.exit != 1 || r.errCode(t) != "measurement_invalid" {
+			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+		if !strings.Contains(r.stderr, "did not acknowledge 100 %") || !strings.Contains(r.stderr, "disconnect fail-safe") {
+			t.Errorf("stderr %q does not say the board's own fail-safe applies", r.stderr)
+		}
+		if fileExists(out) {
+			t.Error("--out was written")
+		}
+		leftAtFullSpeed(t, dev)
+		noLeak(t, dev, r.stdout, r.stderr)
 	})
 }

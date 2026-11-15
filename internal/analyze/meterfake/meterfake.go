@@ -68,6 +68,9 @@ type Options struct {
 	OmitEntity string
 	// OtherPortPulsesPerS are the pulse rates of the ports other than Port, counted from device time zero.
 	OtherPortPulsesPerS [4]float64
+	// NoAbortAck makes the device obey an X command (everything to 100 %, the queue cleared) without publishing
+	// the fs abort event: the unacknowledged abort.
+	NoAbortAck bool
 	// SkewRecordK makes every sample record of a running segment report k+1 instead of the applied level.
 	SkewRecordK bool
 }
@@ -123,6 +126,15 @@ type qseg struct {
 	dwell     time.Duration
 }
 
+// CommandEntry is one line of the command log: a command line the device received while its client was
+// connected, or (Connected false, Text empty) the moment the client went away. Duties are the duties on the four
+// ports when the entry was made, before the device acted on the command or ran its disconnect fail-safe.
+type CommandEntry struct {
+	Text      string
+	Connected bool
+	Duties    [4]float64
+}
+
 // Device is a running fake measuring device.
 type Device struct {
 	o      Options
@@ -133,9 +145,10 @@ type Device struct {
 	wg     sync.WaitGroup
 	serveM sync.Mutex // one client at a time
 
-	mu       sync.Mutex // guards duties, commands and sessions
+	mu       sync.Mutex // guards duties, commands, log and sessions
 	duties   [4]float64
 	commands []string
+	log      []CommandEntry
 	sessions []*apitest.ServerConn
 
 	silenced   chan struct{} // closed when the device goes silent
@@ -221,6 +234,15 @@ func (d *Device) Duties() [4]float64 {
 	return d.duties
 }
 
+// CommandLog is the command lines the device has received, in order, each with the duties it found, and an
+// entry with Connected false for every moment a client went away. A test reads it to see that an X arrived
+// while the client was still connected and that the fans were at 100 % before the disconnect.
+func (d *Device) CommandLog() []CommandEntry {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]CommandEntry(nil), d.log...)
+}
+
 // Commands are the command lines the device has received, in order.
 func (d *Device) Commands() []string {
 	d.mu.Lock()
@@ -264,7 +286,12 @@ func (d *Device) serve(sc *apitest.ServerConn) {
 	d.serveM.Lock()
 	defer d.serveM.Unlock()
 	d.dead = false
-	defer d.failsafe(nil, "disconnect")
+	defer func() {
+		d.mu.Lock()
+		d.log = append(d.log, CommandEntry{Duties: d.duties})
+		d.mu.Unlock()
+		d.failsafe(nil, "disconnect")
+	}()
 	for {
 		select {
 		case msg, ok := <-sc.Received():
@@ -340,11 +367,16 @@ func (d *Device) errEvent(sc *apitest.ServerConn, code string) {
 func (d *Device) command(sc *apitest.ServerConn, text string) {
 	d.mu.Lock()
 	d.commands = append(d.commands, text)
+	d.log = append(d.log, CommandEntry{Text: text, Connected: true, Duties: d.duties})
 	d.mu.Unlock()
 	f := strings.Split(text, ",")
 	switch f[0] {
 	case "X":
-		d.failsafe(sc, "abort")
+		if d.o.NoAbortAck {
+			d.failsafe(nil, "abort")
+		} else {
+			d.failsafe(sc, "abort")
+		}
 	case "I":
 		d.publishInfo(sc)
 	case "C":

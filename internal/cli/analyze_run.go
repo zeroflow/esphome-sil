@@ -44,6 +44,16 @@ const benchKeyEnv = "SIL_BENCH_KEY"
 // maxKeyFileBytes caps the key file: a key is one base64 line of 44 characters.
 const maxKeyFileBytes = 1024
 
+// runMeterOptions and runAbortBudget are what the run dials and aborts with; the zero values take the defaults
+// (a 5 s stale timeout, a 2 s abort budget). Tests set them to short values.
+var (
+	runMeterOptions = measure.MeterOptions{}
+	runAbortBudget  time.Duration
+)
+
+// invalidSuffix is appended to --out for a recording that is not a measurement (D-15).
+const invalidSuffix = ".invalid"
+
 // runDay is the UTC day of a run, YYYY-MM-DD, the date of the recording header (day only, as the other
 // artifacts of the chain). A variable so a test can fix it.
 var runDay = func(clk clock.Clock) string { return clk.Deadline(0).UTC().Format(time.DateOnly) }
@@ -72,6 +82,9 @@ func (c *RunCmd) Run(env *runEnv) error {
 	if err := checkOutNotInput(c.Out, inputs...); err != nil {
 		return err
 	}
+	if err := checkOutNotInput(c.Out+invalidSuffix, inputs...); err != nil {
+		return err
+	}
 	period := time.Duration(c.SampleMS) * time.Millisecond
 	plan, err := measure.ResolvePlan(c.Plan, period)
 	if err != nil {
@@ -96,21 +109,30 @@ func (c *RunCmd) Run(env *runEnv) error {
 	}
 
 	clk := clock.NewReal()
-	meter, err := measure.DialMeter(env.context, c.Device, key, clk, measure.MeterOptions{})
+	meter, err := measure.DialMeter(env.context, c.Device, key, clk, runMeterOptions)
 	if err != nil {
-		return c.failure(env, err, nil, nil)
+		return c.failure(env, err, nil, nil, "")
 	}
-	defer meter.Close()
+	defer meter.Close() // idempotent; the board's own cleanup below closes it first once the board is configured
 	board, err := measure.NewNativeBoard(env.context, meter, measure.NativeOptions{
-		Port: c.Port, Board: c.BoardID, Date: runDay(clk), SampleMS: c.SampleMS, Batch: c.Batch,
+		Port: c.Port, Board: c.BoardID, Date: runDay(clk), SampleMS: c.SampleMS, Batch: c.Batch, AbortBudget: runAbortBudget,
 	})
 	if err != nil {
-		return c.failure(env, err, meter, nil)
+		return c.failure(env, err, meter, nil, "")
 	}
+	// From here on every way out of Run, a finished plan included, commands 100 % on all ports before the
+	// client disconnects (D-18). The context of the run may be the very reason for leaving, so Abort works on a
+	// context of its own; when the board does not acknowledge, its disconnect fail-safe is the second layer.
+	defer func() {
+		if err := board.Abort("run ended"); err != nil {
+			fmt.Fprintln(env.stderr, "run: the board did not acknowledge 100 %; its disconnect fail-safe applies ("+scrubDevice(err.Error(), c.Device)+")")
+		}
+		board.Close()
+	}()
 	var buf bytes.Buffer
 	sum, err := measure.Run(env.context, board, plan, toolVersion(), &buf)
 	if err != nil {
-		return c.failure(env, err, meter, board)
+		return c.failure(env, err, meter, board, c.keepInvalid(env, buf.Bytes(), sum.Segments))
 	}
 	if err := writeFileAtomic(c.Out, buf.Bytes()); err != nil {
 		return apperr.Infra("output_write_failed", fmt.Sprintf("cannot write %s: %v", c.Out, err), map[string]any{"out": c.Out})
@@ -127,6 +149,25 @@ func (c *RunCmd) Run(env *runEnv) error {
 	fmt.Fprintf(env.stderr, "run: wrote %s (%s plan, %d segments, %d samples, %d holes, port %d)\n",
 		c.Out, plan.Name, sum.Segments, sum.Samples, holes, c.Port)
 	return nil
+}
+
+// scrubDevice removes the address of the board from a message.
+func scrubDevice(msg, device string) string { return measure.RedactDevice(msg, device) }
+
+// keepInvalid writes what a failed run recorded to <out>.invalid, atomically, and returns its path; "" when
+// the run recorded no segment or the file could not be written (the failure of the run is what is reported
+// either way). The file is a recording of the format, so it can be inspected with the same tools, but it is
+// never mistaken for a measurement: --out is not written (D-15).
+func (c *RunCmd) keepInvalid(env *runEnv, data []byte, segments int) string {
+	if segments == 0 || len(data) == 0 {
+		return ""
+	}
+	path := c.Out + invalidSuffix
+	if err := writeFileAtomic(path, data); err != nil {
+		fmt.Fprintf(env.stderr, "run: cannot keep the partial recording at %s: %v\n", path, err)
+		return ""
+	}
+	return path
 }
 
 // loadKey reads the board key: --key-file, else the environment variable, else --key. The key is base64 of
@@ -179,13 +220,19 @@ func readKeyFile(path string) ([]byte, error) {
 // failure maps what went wrong on the way to a recording to its registered code. A MeterError keeps its
 // code (one literal call per code, so the registry check sees each); everything is scrubbed of the address
 // of the board.
-func (c *RunCmd) failure(env *runEnv, err error, meter *measure.Meter, board *measure.NativeBoard) error {
+//
+// invalidOut is the path of the partial recording kept for the failure ("" when none); it goes into the detail
+// of every failure that has one.
+func (c *RunCmd) failure(env *runEnv, err error, meter *measure.Meter, board *measure.NativeBoard, invalidOut string) error {
 	scrub := func(s string) string { return measure.RedactDevice(s, c.Device) }
 	var me *measure.MeterError
 	if errors.As(err, &me) {
 		detail := map[string]any{}
 		for k, v := range me.Detail {
 			detail[k] = v
+		}
+		if invalidOut != "" {
+			detail["invalid_out"] = invalidOut
 		}
 		if len(detail) == 0 {
 			detail = nil
@@ -210,11 +257,20 @@ func (c *RunCmd) failure(env *runEnv, err error, meter *measure.Meter, board *me
 			detail["segment"] = board.Current()
 			msg = fmt.Sprintf("the run was interrupted during segment %d", board.Current())
 		}
-		return apperr.Failed("measurement_invalid", msg+"; nothing was written, and the board falls back to 100 % when this client is gone", detail)
+		msg += "; " + c.Out + " was not written"
+		if invalidOut != "" {
+			detail["invalid_out"] = invalidOut
+			msg += ", the partial recording is kept as " + invalidOut
+		}
+		return apperr.Failed("measurement_invalid", msg+"; the board is commanded to 100 % before this client leaves", detail)
 	}
 	var pe *measure.PlanError
 	if errors.As(err, &pe) {
 		return planError(err)
 	}
-	return apperr.Infra("internal", "measurement failed: "+scrub(err.Error()), nil)
+	var detail map[string]any
+	if invalidOut != "" {
+		detail = map[string]any{"invalid_out": invalidOut}
+	}
+	return apperr.Infra("internal", "measurement failed: "+scrub(err.Error()), detail)
 }

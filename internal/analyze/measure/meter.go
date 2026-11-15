@@ -216,6 +216,20 @@ func (m *Meter) DeviceInfo() apiproto.DeviceInfo {
 	return m.dev
 }
 
+// resetStale restarts the stale timer: Abort gives a silent board its whole budget to answer.
+func (m *Meter) resetStale() { m.lastData = m.clk.Now() }
+
+// HasStock reports whether the board has a stock fan speed sensor for port (the cross-check channel; the
+// 07-04 firmware layout has one on port 1 only).
+func (m *Meter) HasStock(port int) bool {
+	for _, s := range m.byKey {
+		if s.kind == ItemStock && s.port == port {
+			return true
+		}
+	}
+	return false
+}
+
 // Send writes a command line to the board's command entity.
 func (m *Meter) Send(ctx context.Context, line string) error {
 	if err := m.conn.TextCommand(ctx, m.cmdKey, line); err != nil {
@@ -257,6 +271,9 @@ func (m *Meter) next(ctx context.Context) (Item, error) {
 
 // recv takes the next state from the connection, waiting at most until the stale deadline.
 func (m *Meter) recv(ctx context.Context) (apiproto.State, error) {
+	if err := ctx.Err(); err != nil { // a cancelled run does not read on through a backlog
+		return apiproto.State{}, err
+	}
 	select {
 	case st, ok := <-m.states:
 		if !ok {

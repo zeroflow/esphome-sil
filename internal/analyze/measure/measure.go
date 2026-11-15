@@ -83,6 +83,12 @@ func Run(ctx context.Context, b Board, plan recording.Plan, tool string, w io.Wr
 	if err != nil {
 		return sum, err
 	}
+	// A run that stops early leaves the whole lines of what was recorded so far in w: a caller that keeps them
+	// as an invalid recording reads complete lines only.
+	fail := func(err error) (Summary, error) {
+		_ = rw.Flush()
+		return sum, err
+	}
 	specs := make([]SegmentSpec, len(plan.Segments))
 	for i, seg := range plan.Segments {
 		specs[i] = SegmentSpec{Index: i, Duty: seg.Duty, Dwell: time.Duration(math.Round(seg.DwellS*1e3)) * time.Millisecond}
@@ -94,14 +100,14 @@ func Run(ctx context.Context, b Board, plan recording.Plan, tool string, w io.Wr
 		}
 		eff, samples, err := b.Segment(ctx, spec, next)
 		if err != nil {
-			return sum, fmt.Errorf("segment %d: %w", i, err)
+			return fail(fmt.Errorf("segment %d: %w", i, err))
 		}
 		if err := rw.Cmd(recording.Cmd{Seg: i, T: eff.T.Microseconds(), Duty: eff.Applied}); err != nil {
-			return sum, fmt.Errorf("segment %d: %w", i, err)
+			return fail(fmt.Errorf("segment %d: %w", i, err))
 		}
 		for _, s := range samples {
 			if err := rw.Sample(s); err != nil {
-				return sum, fmt.Errorf("segment %d: %w", i, err)
+				return fail(fmt.Errorf("segment %d: %w", i, err))
 			}
 		}
 		sum.Segments++
