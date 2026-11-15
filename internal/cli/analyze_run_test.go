@@ -104,8 +104,8 @@ func TestFanAnalyzeRunTracer(t *testing.T) {
 	}
 	o := r.object(t)
 	for k, want := range map[string]any{
-		"out": out, "plan": "holdout", "segments": float64(97), "samples": float64(11350), "holes": float64(0),
-		"duration_s": float64(1135), "sample_ms": float64(100), "batch": float64(5), "port": float64(1),
+		"out": out, "plan": "holdout", "segments": float64(97), "samples": float64(22700), "holes": float64(0),
+		"duration_s": float64(1135), "sample_ms": float64(50), "batch": float64(10), "port": float64(1),
 		"board": "wifi-fancontroller-rev4.0b", "esphome": "2026.10.1", "fw": "fake-0.1",
 	} {
 		if o[k] != want {
@@ -124,13 +124,13 @@ func TestFanAnalyzeRunTracer(t *testing.T) {
 		t.Fatalf("the recording does not read back: %v", err)
 	}
 	h := rec.Header
-	if h.Board != "wifi-fancontroller-rev4.0b" || h.Port != 1 || h.SampleMS != 100 || h.Seed != nil || h.ESPHome != "2026.10.1" {
+	if h.Board != "wifi-fancontroller-rev4.0b" || h.Port != 1 || h.SampleMS != 50 || h.Seed != nil || h.ESPHome != "2026.10.1" {
 		t.Errorf("header = %+v", h)
 	}
 	if !isoDate.MatchString(h.Date) {
 		t.Errorf("header date %q is not a day", h.Date)
 	}
-	if len(rec.Cmds) != 97 || len(rec.Samples) != 11350 || rec.Gaps != 0 {
+	if len(rec.Cmds) != 97 || len(rec.Samples) != 22700 || rec.Gaps != 0 {
 		t.Errorf("%d cmds, %d samples, %d gaps", len(rec.Cmds), len(rec.Samples), rec.Gaps)
 	}
 
@@ -338,7 +338,7 @@ func TestFanAnalyzeRunRefusesShortDwell(t *testing.T) {
 	}
 	t.Run("1.45 s in the middle", func(t *testing.T) {
 		plan := writePlan(t, dir, "short145", 1, 1.45, 1)
-		r := refuse(t, plan)
+		r := refuse(t, plan, "--sample-ms", "100", "--batch", "5")
 		d := r.detail(t)
 		if d["segment"] != float64(2) || d["file"] != plan {
 			t.Errorf("detail = %v", d)
@@ -365,7 +365,7 @@ func TestFanAnalyzeRunRefusesShortDwell(t *testing.T) {
 		}
 	})
 	t.Run("the bound follows the batch", func(t *testing.T) {
-		r := refuse(t, writePlan(t, dir, "b10", 1, 1.5, 1), "--batch", "10")
+		r := refuse(t, writePlan(t, dir, "b10", 1, 1.5, 1), "--sample-ms", "100", "--batch", "10")
 		msg := r.object(t)["error"].(map[string]any)["message"].(string)
 		if !strings.Contains(msg, "2 s") || !strings.Contains(msg, "--batch 10") {
 			t.Errorf("message %q", msg)

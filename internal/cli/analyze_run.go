@@ -27,8 +27,8 @@ type RunCmd struct {
 	Device   string `required:"" name:"device" help:"Address of the board, HOST:PORT (the native API port, usually 6053)."`
 	Port     int    `name:"port" default:"1" help:"Fan port to measure, 1 to 4."`
 	Plan     string `name:"plan" default:"default" help:"Measurement plan: default, holdout, or the path of a plan .toml file."`
-	SampleMS int    `name:"sample-ms" default:"100" help:"Sample period in ms of device time: a multiple of 10 from 10 to 1000."`
-	Batch    int    `name:"batch" default:"5" help:"Sample records the board publishes at once, 1 to 10 (at most 2000 ms of samples per publish)."`
+	SampleMS int    `name:"sample-ms" default:"50" help:"Sample period in ms of device time: a multiple of 10 from 10 to 1000."`
+	Batch    int    `name:"batch" default:"10" help:"Sample records the board publishes at once, 1 to 10 (at most 2000 ms of samples per publish)."`
 	BoardID  string `name:"board-id" default:"wifi-fancontroller-rev4.0b" help:"Board id for the recording header: lower-case letters, digits, dots and dashes ending in -revN.N, for example wifi-fancontroller-rev4.0b."`
 	KeyFile  string `name:"key-file" help:"File with the API key of the board, one base64 line. Preferred; else the environment variable SIL_BENCH_KEY."`
 	Key      string `name:"key" help:"API key of the board, base64. It is visible in the process list: prefer --key-file or SIL_BENCH_KEY."`

@@ -23,6 +23,20 @@ The S0 band 1530..2070 rpm (1800 rpm +/- 15 %) and RESEARCH A1 come from the pla
 P12 Pro PST is a different fan with its own maximum speed and curve. The band is **not** widened or changed:
 S0 is judged against it as written, and the consequence for what S0 proves is stated in the S0 row.
 
+## Results
+
+| Spike | Verdict | Route taken | One line |
+|-------|---------|-------------|----------|
+| S0 | pass | none | port 1 at 100 % reads 2018.3 rpm, ports 2-4 count 0; the band is the plain P12's, the fan is a P12 Pro (see S0) |
+| S1 | pass | none | PCNT vs stock ISR within 0.012 % idle and 0.006 % under load; no crosstalk; load windows within 1.17 pulses |
+| S2 | pass | none | 5 of 7 pairs meet all four criteria; chosen 50 ms x 10; run defaults changed to match |
+| S3 | pass | none | cold build 365 s, offline rebuild 5 s |
+| S4 | 07-07 | | fail-safe |
+| S5 | pass | none | 11-bit ledc, 25000 Hz, go k equals Quantise(d, 2047) at all six duties |
+| S6 | pass | none | switch spacing 999980..1000323 us, host-to-effect p99 18.5 ms |
+
+No spike missed a criterion, so no route (R-S0-PINS, R-S0-PPR, R-S5-LEDC, R-S6-TIMER, R-S1-*, R-S2-RATE) was taken and no maintainer choice was needed.
+
 ## S0: pin table and tach convention
 
 **Question.** Is the B-sample pin table (`hardware-rev-4.0a.yaml`: ledc GPIO1/0/7/6, tach GPIO18/14/20/19) right for this
@@ -86,7 +100,40 @@ about twice or half of 2018 rpm, ppr would be 1 or 4; the maintainer confirms th
 
 ## S2: achievable sample and publish rate
 
-_pending_
+**Question.** Which (sample period, batch) can the board and the Wi-Fi carry without holes, with a bounded arrival latency and a steady device sample clock (D-14)?
+
+**Procedure.** `TestBenchSpikeS2` (72 min). For each of the seven pairs the core accepts (batch = publish / sample_ms an integer of at most 10): (50, 4), (50, 10), (100, 2), (100, 5), (100, 10), (200, 1), (200, 5): X, `C,<ms>,<batch>`, then port 1 at 1.0 held for 5 min idle (first second dropped, 299 s analysed), then the same 5 min under the S1 load (3 extra subscribed clients; ping not applied, see S1). Plan assumption S2-LENGTH: 5 + 5 min per pair instead of RESEARCH's 10 + 10. Metrics per phase: **holes** = seq gaps / expected records; **arrival latency** = (host arrival of the S line - device `t_us` of the record) minus the minimum of that difference over the pair's two phases (clock offset estimate), p99 **per record, so it includes the time a record waits for its batch to fill** (the first record of a batch waits (batch - 1) x sample_ms); **sample spacing** = |consecutive device `t_us` difference - period| p99 in ms. The sample-ring drop counter of the info text was read before and after each phase.
+
+**Criteria (inclusive).** 0 missing records idle; <= 2 % missing under load; arrival p99 <= 500 ms (idle and load); spacing deviation p99 <= 1 ms (idle and load). Decision: the largest batch meeting all four, ties to the smaller sample period.
+
+| Pair | Missing records idle / load | Records per phase | Arrival p99 ms idle / load (limit 500) | Spacing dev p99 ms idle / load (limit 1) | Ring drops idle / load | MinDwell bound | Meets all four |
+|------|-----------------------------|-------------------|----------------------------------------|------------------------------------------|------------------------|----------------|----------------|
+| 50 ms x 4 | 0 / 0 | 5980 | 167 / 166 | 0.022 / 0.023 | 0 / 0 | 1.2 s | pass |
+| 50 ms x 10 | 0 / 0 | 5980 | 465 / 456 | 0.028 / 0.024 | 0 / 0 | 1.5 s | pass |
+| 100 ms x 2 | 0 / 0 | 2990 | 117 / 116 | 0.012 / 0.012 | 0 / 0 | 1.2 s | pass |
+| 100 ms x 5 | 0 / 0 | 2990 | 416 / 415 | 0.012 / 0.012 | 0 / 0 | 1.5 s | pass |
+| 100 ms x 10 | 0 / 0 | 2990 | 915 / 914 | 0.010 / 0.014 | 0 / 0 | 2 s | fail |
+| 200 ms x 1 | 0 / 0 | 1495 | 19 / 18 | 0.025 / 0.026 | 0 / 0 | 1.2 s | pass |
+| 200 ms x 5 | 0 / 0 | 1495 | 815 / 816 | 0.027 / 0.027 | 0 / 0 | 2 s | fail |
+
+Further numbers (S2.json): the arrival p50 is 101 / 73 ms for 50 x 4, 220 / 219 for 50 x 10, 33 / 31 for 100 x 2, 209 / 205 for 100 x 5, 418 / 436 for 100 x 10, 9 / 8 for 200 x 1 and 408 / 408 for 200 x 5 (idle / load); the p99 of the **last record of each batch** (pure transport and loop latency, no batching wait) is 14..20 ms in every pair and phase. The longest single arrival seen among the passing pairs was 486 ms (100 x 5 under load) and 470 ms for the chosen 50 x 10. The worst single sample-spacing deviation was 1.42 ms (50 x 4, under load): isolated, the p99 is 0.01..0.03 ms in all fourteen phases, so the device sample clock is steady. Pairs 100 x 10 and 200 x 5 fail only the arrival criterion, and only because of the batching wait ((batch - 1) x period = 900 ms and 800 ms); no pair lost a single record.
+
+**Verdict: pass** (five of seven pairs meet all four criteria; no record was lost in any of the 14 phases of 1495..5980 records).
+
+**Decision (D-14).** By the rule the chosen pair is **50 ms x 10** (largest batch meeting all four, ties to the smaller period): arrival p99 **465 / 456 ms** (margin 35 ms / 44 ms, all of it batching wait: 9 x 50 = 450 ms), 0 holes idle and under load, spacing p99 0.028 / 0.024 ms. `RunCmd` defaults become `--sample-ms 50 --batch 10` (applied at run time through the `C` command, no reflash; the firmware boots with 100 / 5). 100 ms x 5 (arrival p99 416 / 415 ms) is the fallback if the thin 35 ms margin on the 500 ms criterion ever matters: it has the same lookahead bound and half the sample rate.
+
+**Lookahead bound and link allowance (07-05 `measure.MinDwell` = batch x sample_ms + 1 s).**
+
+| Quantity | Value | Limit |
+|----------|-------|-------|
+| `MinDwell(50, 10)` | 10 x 50 ms + 1 s = **1.5 s** (same as the old default 100 ms x 5) | the built-in plans' shortest middle dwell is 6 s; the largest bound over the seven pairs is 2 s |
+| S2 arrival p99 of the chosen pair (batching wait included) | 465 ms idle / 456 ms load | |
+| S6 host-to-effect p99 | 18.5 ms | |
+| sum, worse case | **483.5 ms** | <= 1 s link allowance of `MinDwell`: pass |
+
+No route R-S2-RATE: a configuration meets all four criteria and the latency sum is inside the 1 s allowance.
+
+**Inputs for the 07-09 gap-rule defaults.** Holes per 10 min: **0** in every pair, idle and under load (a total of 47,840 records in 14 phases of 5 min). Longest hole: **0 s**. Board ring drops: **0**. So the RESEARCH proposals (total > 2 %, single hole > 1 s) stay as the starting values; the measured link is far inside them, and the 2 % / 1 s limits are guard rails for a worse network, not tuned numbers. The load was three extra subscribed clients without the ping flood; a longer or harsher link than this bench network may differ.
 
 ## S3: cold-cache C6 build and offline rebuild (from the 07-04 SUMMARY)
 
