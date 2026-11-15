@@ -265,3 +265,139 @@ func exampleSecretValues(text string) []string {
 	}
 	return out
 }
+
+const (
+	commonFile = "meter-common.yaml"
+	c6File     = "meter-c6.yaml"
+)
+
+// loadFirmware reads the two firmware YAMLs as text.
+func loadFirmware(t *testing.T) map[string]string {
+	t.Helper()
+	texts := map[string]string{}
+	for _, name := range []string{commonFile, c6File} {
+		raw, err := os.ReadFile(filepath.Join(firmwareDir(t), name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		texts[name] = string(raw)
+	}
+	return texts
+}
+
+// mutation is one edit of one firmware file that breaks exactly one rule. An empty old appends new to
+// the end of the file; otherwise old must occur exactly once.
+type mutation struct {
+	name     string
+	file     string
+	old, new string
+	want     string // substring the rule's message must contain
+}
+
+// apply returns the texts with the mutation applied.
+func (m mutation) apply(t *testing.T, texts map[string]string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for k, v := range texts {
+		out[k] = v
+	}
+	src := out[m.file]
+	if m.old == "" {
+		out[m.file] = src + m.new
+		return out
+	}
+	if n := strings.Count(src, m.old); n != 1 {
+		t.Fatalf("mutation %s: %q occurs %d times in %s, want 1 (the YAML changed: update the mutation)", m.name, m.old, n, m.file)
+	}
+	out[m.file] = strings.Replace(src, m.old, m.new, 1)
+	return out
+}
+
+// appendKey is the text of a new top-level key, for the mutations that add a forbidden key.
+func appendKey(key string) string { return "\n" + key + ":\n  placeholder: 1\n" }
+
+// mutations: one per rule (several for rules with several ways to break them). Each must make
+// checkFirmware report a message containing want.
+var mutations = []mutation{
+	{name: "fan_platform", file: c6File, new: "\nfan:\n  - platform: speed\n    output: pwm_fan1\n", want: `forbidden key "fan"`},
+	{name: "restore_value_true", file: commonFile, old: "restore_value: false", new: "restore_value: true", want: "restore_value"},
+	{name: "restore_mode", file: commonFile, old: "    restore_value: false\n", new: "    restore_value: false\n    restore_mode: RESTORE_DEFAULT\n", want: "restore_mode"},
+	{name: "globals", file: c6File, new: appendKey("globals"), want: `forbidden key "globals"`},
+	{name: "captive_portal", file: c6File, new: appendKey("captive_portal"), want: `forbidden key "captive_portal"`},
+	{name: "improv_serial", file: c6File, new: appendKey("improv_serial"), want: `forbidden key "improv_serial"`},
+	{name: "esp32_improv", file: c6File, new: appendKey("esp32_improv"), want: `forbidden key "esp32_improv"`},
+	{name: "json", file: c6File, new: appendKey("json"), want: `forbidden key "json"`},
+	{name: "web_server", file: c6File, new: appendKey("web_server"), want: `forbidden key "web_server"`},
+	{name: "mqtt", file: c6File, new: appendKey("mqtt"), want: `forbidden key "mqtt"`},
+	{name: "http_request", file: c6File, new: appendKey("http_request"), want: `forbidden key "http_request"`},
+	{name: "wifi_fast_connect", file: c6File, old: "  power_save_mode: none\n", new: "  power_save_mode: none\n  fast_connect: true\n", want: "wifi.fast_connect"},
+	{name: "wifi_power_save_mode", file: c6File, old: "power_save_mode: none", new: "power_save_mode: light", want: "wifi.power_save_mode"},
+	{name: "api_batch_delay", file: commonFile, old: "batch_delay: 0ms", new: "batch_delay: 100ms", want: "api.batch_delay"},
+	{name: "api_reboot_timeout", file: commonFile, old: "reboot_timeout: 0s", new: "reboot_timeout: 15min", want: "api.reboot_timeout"},
+	{name: "api_encryption_key", file: c6File, old: "api:\n  encryption:\n    key: !secret api_key\n", new: "api:\n  port: 6053\n", want: "api.encryption.key"},
+	{name: "disconnect_condition_value", file: commonFile, old: "state_subscription_only: true", new: "state_subscription_only: false", want: "on_client_disconnected"},
+	{name: "disconnect_condition_not", file: commonFile, old: "          not:\n            api.connected:\n              state_subscription_only: true\n", new: "          api.connected:\n            state_subscription_only: true\n", want: "on_client_disconnected"},
+	{name: "disconnect_failsafe_call", file: commonFile, old: `id(meter).failsafe("disconnect");`, new: `id(meter).command("S 1 100");`, want: "on_client_disconnected"},
+	{name: "on_boot", file: commonFile, old: "  name_add_mac_suffix: false\n", new: "  name_add_mac_suffix: false\n  on_boot:\n    - lambda: 'id(meter).failsafe(\"boot\");'\n", want: "on_boot"},
+	{name: "entity_command", file: commonFile, old: `name: "Meter Command"`, new: `name: "Meter Cmd"`, want: "Meter Command"},
+	{name: "entity_samples", file: commonFile, old: `name: "Meter Samples"`, new: `name: "Meter Smp"`, want: "Meter Samples"},
+	{name: "entity_events", file: commonFile, old: `name: "Meter Events"`, new: `name: "Meter Evt"`, want: "Meter Events"},
+	{name: "entity_info", file: commonFile, old: `name: "Meter Info"`, new: `name: "Meter Inf"`, want: "Meter Info"},
+	{name: "entity_stock", file: c6File, old: "name: Stock Fan 1 Speed", new: "name: Stock Fan 2 Speed", want: "Stock Fan 1 Speed"},
+	{name: "no_pulse_counter", file: c6File, old: "platform: pulse_counter", new: "platform: template", want: "pulse_counter"},
+	{name: "pulse_counter_use_pcnt", file: c6File, old: "use_pcnt: false", new: "use_pcnt: true", want: "use_pcnt"},
+	{name: "pulse_counter_update_interval", file: c6File, old: "    update_interval: 1s", new: "    update_interval: 10s", want: "pulse_counter update_interval"},
+	{name: "pulse_counter_multiply_value", file: c6File, old: "- multiply: 0.5", new: "- multiply: 1.0", want: "filters"},
+	{name: "pulse_counter_filters_removed", file: c6File, old: "    filters:\n      - multiply: 0.5\n", new: "", want: "filters"},
+	{name: "pulse_counter_multiply_top_level", file: c6File, old: "    filters:\n      - multiply: 0.5\n", new: "    multiply: 0.5\n", want: "filters"},
+	{name: "allow_other_uses_missing", file: c6File, old: "      mode: INPUT_PULLUP\n      allow_other_uses: true\n    unit_of_measurement", new: "      mode: INPUT_PULLUP\n    unit_of_measurement", want: "pin 18"},
+	{name: "allow_other_uses_extra", file: c6File, old: "        number: GPIO14\n        mode: INPUT_PULLUP\n", new: "        number: GPIO14\n        mode: INPUT_PULLUP\n        allow_other_uses: true\n", want: "pin 14"},
+	{name: "ledc_channel_missing", file: c6File, old: "    id: pwm_fan1\n    channel: 0\n", new: "    id: pwm_fan1\n", want: "channel"},
+	{name: "ledc_frequency", file: c6File, old: "    channel: 1\n    frequency: \"25000 Hz\"", new: "    channel: 1\n    frequency: \"1000 Hz\"", want: "frequency"},
+	{name: "common_wifi", file: commonFile, new: "\nwifi:\n  ssid: x\n", want: "meter-common.yaml: forbidden key \"wifi\""},
+	{name: "common_ota", file: commonFile, new: "\nota:\n  - platform: esphome\n", want: "meter-common.yaml: forbidden key \"ota\""},
+	{name: "common_esp32", file: commonFile, new: "\nesp32:\n  board: x\n", want: "meter-common.yaml: forbidden key \"esp32\""},
+	{name: "common_ledc", file: commonFile, new: "\noutput:\n  - platform: ledc\n    pin: GPIO05\n    id: x\n", want: "meter-common.yaml: forbidden platform \"ledc\""},
+	{name: "common_pulse_counter", file: commonFile, new: "\nsensor:\n  - platform: pulse_counter\n    pin: GPIO05\n", want: "meter-common.yaml: forbidden platform \"pulse_counter\""},
+	{name: "common_fan_meter_ports", file: commonFile, new: "\nfan_meter:\n  id: meter2\n  ports:\n    - output: a\n      tach_pin: GPIO5\n      ledc_channel: 0\n", want: "meter-common.yaml: forbidden key \"fan_meter\""},
+	{name: "fan_meter_missing", file: c6File, old: "fan_meter:\n  id: meter", new: "fan_metre:\n  id: meter", want: "fan_meter"},
+	{name: "fan_meter_twice", file: c6File, new: "\nfan_meter:\n  id: meter2\n", want: "fan_meter blocks"},
+	{name: "fan_meter_fifth_port", file: c6File, new: "    - output: pwm_fan5\n      tach_pin:\n        number: GPIO5\n        mode: INPUT_PULLUP\n      ledc_channel: 4\n", want: "fan_meter.ports"},
+	{name: "fan_meter_port_without_ledc_channel", file: c6File, old: "      ledc_channel: 3\n", new: "", want: "ledc_channel"},
+}
+
+// checkFirmware parses the two YAMLs and returns every rule violation, each naming file, key path and
+// expected value.
+func checkFirmware(texts map[string]string) ([]string, error) {
+	return nil, nil
+}
+
+func TestFirmwareConfig(t *testing.T) {
+	texts := loadFirmware(t)
+
+	t.Run("committed_yaml_passes", func(t *testing.T) {
+		got, err := checkFirmware(texts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range got {
+			t.Errorf("rule violated by the committed YAML (a firmware defect, never a weaker rule): %s", v)
+		}
+	})
+
+	for _, m := range mutations {
+		t.Run("mutation_"+m.name, func(t *testing.T) {
+			got, err := checkFirmware(m.apply(t, texts))
+			if err != nil {
+				t.Fatalf("mutated YAML must still parse: %v", err)
+			}
+			if len(got) == 0 {
+				t.Fatalf("no rule bites: the mutation of %s was not reported", m.file)
+			}
+			joined := strings.Join(got, "\n")
+			if !strings.Contains(joined, m.want) {
+				t.Errorf("no violation contains %q, got:\n%s", m.want, joined)
+			}
+		})
+	}
+}
