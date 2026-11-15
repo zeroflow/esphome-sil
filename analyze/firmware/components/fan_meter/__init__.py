@@ -2,7 +2,9 @@
 
 One FanMeter drives four fan ports through stock float outputs and counts four tach inputs with
 four PCNT units on the ESP32-C6. The sequencer, batcher and fail-safe are the portable core in
-meter_core.h; this package only declares the YAML surface and binds the ESP32 backend.
+meter_core.h; this package only declares the YAML surface and binds a backend: the ESP32 one
+(backend_pcnt.cpp) or, on the host platform, the sim_bus one (backend_sim.cpp, plan 07-10), where the
+duty goes out through sim_bus outputs and the counts come from sim_bus `mode: count` sensors.
 
 The complete `fan_meter:` block lives in each platform file (meter-c6.yaml here) and never in
 meter-common.yaml: ESPHome's package merge concatenates lists without ids, so a `ports:` list split
@@ -26,6 +28,7 @@ FanMeter = fan_meter_ns.class_("FanMeter", cg.Component)
 CONF_PORTS = "ports"
 CONF_TACH_PIN = "tach_pin"
 CONF_LEDC_CHANNEL = "ledc_channel"
+CONF_COUNT = "count"
 CONF_MAX_DUTY = "max_duty"
 CONF_SAMPLE_MS = "sample_ms"
 CONF_BATCH = "batch"
@@ -36,6 +39,22 @@ CONF_INFO = "info"
 
 PORT_COUNT = 4
 
+def count_sensor_id(value):
+    """The `count` key of a port: the id of a sim_bus sensor with `mode: count`, host platform only.
+
+    The class is imported here, not at module level, because the ESP32 build has no sim_bus component.
+    """
+    if CORE.is_esp32:
+        raise cv.Invalid(f"{CONF_COUNT} is only valid on the host platform")
+    try:
+        from esphome.components.sim_bus.sensor import SimCountSensor
+    except ImportError as err:
+        raise cv.Invalid(
+            f"{CONF_COUNT} needs the sim_bus external component (external_components: ../../components)"
+        ) from err
+    return cv.use_id(SimCountSensor)(value)
+
+
 PORT_SCHEMA = cv.Schema(
     {
         cv.Required(CONF_OUTPUT): cv.use_id(output.FloatOutput),
@@ -43,6 +62,8 @@ PORT_SCHEMA = cv.Schema(
         # (checked in validate_ports, once the target platform is known).
         cv.Optional(CONF_TACH_PIN): pins.internal_gpio_input_pin_schema,
         cv.Optional(CONF_LEDC_CHANNEL): cv.int_range(min=0, max=5),
+        # The host backend's counter: required on the host platform, refused on esp32.
+        cv.Optional(CONF_COUNT): count_sensor_id,
     }
 )
 
@@ -72,6 +93,8 @@ def validate_ports(config):
                 for key in (CONF_TACH_PIN, CONF_LEDC_CHANNEL):
                     if key in port:
                         raise cv.Invalid(f"{key} is only valid on esp32", path=[key])
+                if CONF_COUNT not in port:
+                    raise cv.Invalid(f"{CONF_COUNT} is required on the host platform", path=[CONF_COUNT])
     return config
 
 
@@ -118,8 +141,12 @@ async def to_code(config):
         if CORE.is_esp32:
             cg.add(var.set_tach_pin(i, await cg.gpio_pin_expression(port[CONF_TACH_PIN])))
             cg.add(var.set_ledc_channel(i, port[CONF_LEDC_CHANNEL]))
+        else:
+            cg.add(var.set_count(i, await cg.get_variable(port[CONF_COUNT])))
 
     if CORE.is_esp32:
         include_builtin_idf_component("esp_driver_pcnt")
         include_builtin_idf_component("esp_driver_ledc")
         cg.add_define("USE_FAN_METER_PCNT")
+    else:
+        cg.add_define("USE_FAN_METER_SIM")

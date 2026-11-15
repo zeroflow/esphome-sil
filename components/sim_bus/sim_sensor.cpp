@@ -2,6 +2,8 @@
 #ifdef USE_SENSOR
 #include "sim_sensor.h"
 #include "esphome/core/hal.h"
+#include <cmath>
+#include <ctime>
 
 namespace esphome::sim_bus {
 static const char *const TAG = "sim_bus.sensor";
@@ -15,6 +17,35 @@ void SimSensor::dump_config() {
 void SimValueSensor::dump_config() {
   LOG_SENSOR("", "Sim bus value sensor", this);
   ESP_LOGCONFIG(TAG, "  Channel: %s", this->channel_.c_str());
+}
+
+void SimCountSensor::dump_config() {
+  LOG_SENSOR("", "Sim bus count sensor", this);
+  ESP_LOGCONFIG(TAG, "  Channel: %s\n  Pulses per revolution: %d", this->channel_.c_str(), this->ppr_);
+}
+
+int64_t SimCountSensor::now_us_() const {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return static_cast<int64_t>(ts.tv_sec) * 1000000 + ts.tv_nsec / 1000;
+}
+
+void SimCountSensor::advance_() {
+  const int64_t now = this->now_us_();
+  if (this->have_ && now > this->last_us_) this->acc_ += this->rate_ * static_cast<double>(now - this->last_us_);
+  this->last_us_ = now;
+}
+
+void SimCountSensor::on_value(float rpm) {
+  this->advance_();
+  // A negative or non-finite rate counts as a stopped fan.
+  this->rate_ = std::isfinite(rpm) && rpm > 0 ? static_cast<double>(rpm) * this->ppr_ : 0;
+  this->have_ = true;
+}
+
+uint64_t SimCountSensor::total() {
+  this->advance_();
+  return static_cast<uint64_t>(std::floor(this->acc_ / 6e7));
 }
 
 void SimSensor::on_value(float v) {

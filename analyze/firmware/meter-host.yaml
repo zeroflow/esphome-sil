@@ -1,0 +1,120 @@
+# Measuring firmware, host twin (plan 07-10): the same entities, the same core (meter_core.h), the same line
+# grammar and the same 11-bit duty quantisation as meter-c6.yaml, on the ESPHome host: platform behind the
+# sim-bus. `sil up <name> --config analyze/firmware/meter-host.yaml` runs it; the simulator plays the fan, so
+# the Go measuring path (`sil fan-analyze run`, the NativeBoard) has a board without hardware (MEAS-05,
+# ANLZ-07 host leg). Never flashed: the board build is meter-c6.yaml.
+#
+# Only the backend differs (backend_sim.cpp): the duty goes out on the port duty channels, the pulse counts
+# are the integral of the portN.rpm channels (sim_bus `mode: count`), and the clock is CLOCK_MONOTONIC.
+#
+# Identity is never hand-written here. `sil` (and the e2e harness) inject sil_name / sil_mac / sil_port with
+# `-s` and the API key via env SIL_API_KEY; the defaults below only keep `esphome config` usable by hand.
+#
+# The complete fan_meter block lives here and not in meter-common.yaml (a package merge concatenates lists
+# without ids, so a split `ports:` list would become eight ports; the schema takes exactly four).
+substitutions:
+  sil_name: dev
+  sil_mac: "02:00:00:00:00:01"
+  sil_port: "6054"
+
+packages:
+  common: !include meter-common.yaml
+
+esphome:
+  name: sil-${sil_name}
+  friendly_name: SiL ${sil_name} meter
+  build_flags:
+    - -static
+  # The host main loop wakes every 16 ms by default. The sampler and the segment switch are polled from
+  # it (backend_sim.cpp), so a shorter interval keeps the sample grid closer to its 50 ms period.
+  loop_interval: 5ms
+
+host:
+  mac_address: ${sil_mac}
+
+api:
+  port: ${sil_port}
+  encryption:
+    key: !env_var SIL_API_KEY
+
+# The product repo's source is github://; here the checkout is local. fan_meter comes from meter-common.yaml.
+external_components:
+  - source:
+      type: local
+      path: ../../components
+    components: [sim_bus]
+
+sim_bus:
+  id: bus
+
+# Fan PWM: the duty channels of the four ports, written by fan_meter at k / 2047.
+output:
+  - platform: sim_bus
+    id: pwm_fan1
+    channel: port1.duty
+  - platform: sim_bus
+    id: pwm_fan2
+    channel: port2.duty
+  - platform: sim_bus
+    id: pwm_fan3
+    channel: port3.duty
+  - platform: sim_bus
+    id: pwm_fan4
+    channel: port4.duty
+
+sensor:
+  # Cumulative pulses, the host's PCNT: internal, read by fan_meter only.
+  - platform: sim_bus
+    mode: count
+    channel: port1.rpm
+    id: count1
+    internal: true
+    ppr: 2
+  - platform: sim_bus
+    mode: count
+    channel: port2.rpm
+    id: count2
+    internal: true
+    ppr: 2
+  - platform: sim_bus
+    mode: count
+    channel: port3.rpm
+    id: count3
+    internal: true
+    ppr: 2
+  - platform: sim_bus
+    mode: count
+    channel: port4.rpm
+    id: count4
+    internal: true
+    ppr: 2
+  # The stock cross-check, as on the board (xcheck:one-port1, pins-rev4.0b.golden stock_ports=1): one
+  # 'Stock Fan 1 Speed', the 1 s mean of port 1's rpm, the host's stand-in for the pulse_counter.
+  - platform: sim_bus
+    mode: window_mean
+    channel: port1.rpm
+    name: Stock Fan 1 Speed
+    id: stock_fan1_speed
+    unit_of_measurement: 'RPM'
+    accuracy_decimals: 0
+    update_interval: 1s
+
+# The instrument: one complete block, four ports {output, count}.
+fan_meter:
+  id: meter
+  max_duty: 2047
+  sample_ms: 100
+  batch: 5
+  filter_us: 13
+  samples: meter_samples
+  events: meter_events
+  info: meter_info
+  ports:
+    - output: pwm_fan1
+      count: count1
+    - output: pwm_fan2
+      count: count2
+    - output: pwm_fan3
+      count: count3
+    - output: pwm_fan4
+      count: count4

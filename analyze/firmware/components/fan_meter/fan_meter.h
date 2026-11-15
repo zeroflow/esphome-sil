@@ -1,7 +1,8 @@
 #pragma once
 // ESPHome face of the measuring firmware: FanMeter binds the portable core (meter_core.h) to the stock
 // float outputs, three text sensors and a platform backend. The ESP32-C6 backend is backend_pcnt.cpp
-// (PCNT, esp_timer, ledc); the host twin of plan 07-10 provides its own make_backend().
+// (PCNT, esp_timer, ledc); the host twin of plan 07-10 is backend_sim.cpp (sim_bus outputs and count
+// sensors, a clock-driven sampler polled from loop()). Exactly one of the two exists in a build.
 #include <memory>
 #include <string>
 
@@ -13,13 +14,23 @@
 
 #include "meter_core.h"
 
+#ifdef USE_FAN_METER_SIM
+namespace esphome::sim_bus {
+class SimCountSensor;  // components/sim_bus/sim_sensor.h; only backend_sim.cpp includes it
+}  // namespace esphome::sim_bus
+#endif
+
 namespace esphome::fan_meter {
 
-/// What one port needs from the YAML. tach_pin and ledc_channel exist on the ESP32 only.
+/// What one port needs from the YAML. tach_pin and ledc_channel exist on the ESP32 only, count on the
+/// host only.
 struct PortBinding {
   output::FloatOutput *output{nullptr};
   InternalGPIOPin *tach_pin{nullptr};
   int ledc_channel{-1};
+#ifdef USE_FAN_METER_SIM
+  sim_bus::SimCountSensor *count{nullptr};
+#endif
 };
 
 /// A core::Backend that can be built before any hardware is touched. Everything the boot fail-safe
@@ -32,6 +43,9 @@ class MeterBackend : public core::Backend {
   virtual bool start(core::MeterCore *core, int sample_ms) = 0;
   /// Restart the periodic sampler at a new period (the idle-only C command).
   virtual void retime(int sample_ms) = 0;
+  /// Called from FanMeter::loop() on every pass of the main loop, before the core drains its queues. A
+  /// backend without timer tasks (the host's) samples and switches here; the ESP32 backend has nothing to do.
+  virtual void poll() {}
   virtual void dump_config() = 0;
 };
 
@@ -50,6 +64,9 @@ class FanMeter : public Component, public core::Sink {
   void set_output(int port, output::FloatOutput *o) { this->ports_[port].output = o; }
   void set_tach_pin(int port, InternalGPIOPin *p) { this->ports_[port].tach_pin = p; }
   void set_ledc_channel(int port, int ch) { this->ports_[port].ledc_channel = ch; }
+#ifdef USE_FAN_METER_SIM
+  void set_count(int port, sim_bus::SimCountSensor *c) { this->ports_[port].count = c; }
+#endif
 
   /// The one boot fail-safe (MEAS-02, D-18): core.boot() runs first, then the counters and timers.
   void setup() override;

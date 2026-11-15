@@ -7,6 +7,13 @@ namespace esphome::fan_meter {
 
 static const char *const TAG = "fan_meter";
 
+// The firmware id of the info text: the board build and the host twin never read alike.
+#ifdef USE_HOST
+#define FAN_METER_FW "host-" ESPHOME_VERSION
+#else
+#define FAN_METER_FW "c6-" ESPHOME_VERSION
+#endif
+
 void FanMeter::setup() {
   // The backend object exists before anything touches hardware; set_level goes through the stock
   // outputs, which the setup priority has already set up.
@@ -17,7 +24,7 @@ void FanMeter::setup() {
     this->mark_failed();
     return;
   }
-  this->core_ = std::make_unique<core::MeterCore>(*this->backend_, *this, "c6-" ESPHOME_VERSION, this->max_duty_,
+  this->core_ = std::make_unique<core::MeterCore>(*this->backend_, *this, FAN_METER_FW, this->max_duty_,
                                                   this->sample_ms_, this->batch_);
 
   // MEAS-02: all four ports to 100 % first. Nothing below may run before this line, so a failed
@@ -35,6 +42,7 @@ void FanMeter::setup() {
 
 void FanMeter::loop() {
   if (!this->started_) return;
+  this->backend_->poll();
   this->core_->loop();
   // The idle-only C command changes the period; the sampler follows here, in the main loop.
   int ms = this->core_->sample_ms();

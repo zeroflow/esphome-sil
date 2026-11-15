@@ -71,6 +71,12 @@ def check_unique_channels(config):
         for entry in entries:
             if not isinstance(entry, dict) or entry.get("platform") != "sim_bus":
                 continue
+            # A `mode: count` sensor only integrates the rate another sensor of that port also reads (the
+            # measuring firmware's host twin counts pulses next to its stock speed sensor); it adds a
+            # listener, not a second binding. The hub routes an `in` frame to every child of the
+            # channel, and the simulator's manifest check already takes the first of two chan frames.
+            if domain == "sensor" and entry.get("mode") == "count":
+                continue
             channel = entry.get(CONF_CHANNEL)
             if channel is None:
                 continue
