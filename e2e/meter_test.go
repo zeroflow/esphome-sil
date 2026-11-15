@@ -79,11 +79,12 @@ type meterInst struct {
 }
 
 // meterUp brings up meter-host.yaml as instance name, with ports 2 to 4 unplugged like the single-fan
-// bench (Phase 5 FAULT-05), so the other-ports rule of the run preflight sees 0.
-func meterUp(t *testing.T, name string) *meterInst {
+// bench (Phase 5 FAULT-05), so the other-ports rule of the run preflight sees 0. extra are more flags of
+// `sil up` (the recovery test passes --seed).
+func meterUp(t *testing.T, name string, extra ...string) *meterInst {
 	t.Helper()
 	env := newEnv(t)
-	up := env.Up(t, name, "--config", filepath.Join(repoRoot(t), "analyze", "firmware", "meter-host.yaml"))
+	up := env.Up(t, name, append([]string{"--config", filepath.Join(repoRoot(t), "analyze", "firmware", "meter-host.yaml")}, extra...)...)
 	api, _ := up["api"].(map[string]any)
 	port, _ := api["port"].(float64)
 	key, _ := api["key"].(string)

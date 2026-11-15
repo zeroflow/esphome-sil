@@ -6,7 +6,7 @@ PKG ?= ./...
 E2E_RUN ?= .
 UI_RUN ?= .
 
-.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract analyze-firmware analyze-firmware-offline-check
+.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract analyze-firmware analyze-firmware-offline-check e2e-meter-recovery
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/sil ./cmd/sil
@@ -62,6 +62,13 @@ mod-verify:
 
 e2e:
 	$(GO) test -tags sil_e2e -count=1 -timeout 30m -v -run '$(E2E_RUN)' ./e2e/
+
+# The host-firmware leg of the ANLZ-07 recovery (plan 07-12): a synthetic Arctic measured through the measuring
+# firmware on the host platform by the real `sil fan-analyze run` (the default plan once, about 20 min of real
+# time, plus the build), fitted and judged with fit.CheckRecovery. Opt-in: it is not part of `check` or `e2e`
+# (without SIL_E2E_LONG the test skips). The Phase 6 bands are never changed to make it pass.
+e2e-meter-recovery:
+	SIL_E2E_LONG=1 $(GO) test -tags sil_e2e -count=1 -timeout 60m -v -run '^TestMeterRecovery$$' ./e2e/
 
 # Browser tests of the page (headless Chrome, offline) against a fake bench behind the real web handler.
 # Needs Chrome (google-chrome on PATH, or SIL_CHROME); not part of `check`, like e2e.

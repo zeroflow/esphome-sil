@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/model"
@@ -34,16 +35,6 @@ const (
 	eps  = 1e-9
 )
 
-// curveBand is the band a fitted curve point must lie in around the true curve (D-22, D-23, D-29): a point
-// within one ramp step (0.01) of the true start or stop duty gets max(60 rpm, 10 %) of the true rpm, every
-// other point max(30 rpm, 3 %).
-func curveBand(duty, trueRPM float64, truth model.Params) float64 {
-	if math.Abs(duty-truth.StartDuty) <= ramp+eps || math.Abs(duty-truth.MinDuty) <= ramp+eps {
-		return math.Max(60, 0.10*trueRPM)
-	}
-	return math.Max(30, 0.03*trueRPM)
-}
-
 // TestCurveBand pins the edge of D-29: exactly 0.01 from a threshold is the relaxed band, 0.02 the strict one.
 func TestCurveBand(t *testing.T) {
 	fan2 := loadFan(t, fan2File) // start 0.18, stop 0.12
@@ -63,8 +54,8 @@ func TestCurveBand(t *testing.T) {
 		{0.50, 500, 30, "elsewhere"},
 		{0.50, 2000, 60, "elsewhere, 3 % of 2000"},
 	} {
-		if got := curveBand(c.duty, c.rpm, fan2); got != c.want {
-			t.Errorf("curveBand(%g, %g) = %g, want %g (%s)", c.duty, c.rpm, got, c.want, c.why)
+		if got := CurveBand(c.duty, c.rpm, fan2); got != c.want {
+			t.Errorf("CurveBand(%g, %g) = %g, want %g (%s)", c.duty, c.rpm, got, c.want, c.why)
 		}
 	}
 }
@@ -97,46 +88,11 @@ func TestRecoveryBands(t *testing.T) {
 					who, p.TauUp, p.TauDown, p.CoastTau, truth.TauUp, truth.TauDown, truth.CoastTau, p.StartDelay, truth.StartDelay,
 					p.StartDuty, truth.StartDuty, p.MinDuty, truth.MinDuty, p.Tach.NoiseRPM, truth.Tach.NoiseRPM, f.res.Objective)
 
-				for _, c := range []struct {
-					name      string
-					got, want float64
-				}{{"tau_up", p.TauUp, truth.TauUp}, {"tau_down", p.TauDown, truth.TauDown}, {"coast_tau", p.CoastTau, truth.CoastTau}} {
-					if rel := math.Abs(c.got-c.want) / c.want; rel > 0.15 {
-						t.Errorf("%s: %s %g is %.1f %% from %g (band 15 %%)", who, c.name, c.got, rel*100, c.want)
-					}
+				// The bands, the stop duty's provenance and the flat-but-measured rule are one function, shared with the
+				// quantised leg and the end-to-end host leg of ANLZ-07 (CheckRecovery).
+				for _, m := range CheckRecovery(truth, p, f.res) {
+					t.Errorf("%s: %s: fitted %g, true %g, band %g: %s", who, m.Path, m.Fitted, m.Truth, m.Band, m.Why)
 				}
-				if d, want := p.StartDelay.Seconds(), truth.StartDelay.Seconds(); math.Abs(d-want) > 0.2+eps {
-					t.Errorf("%s: start delay %g s, true %g (band 0.2 s)", who, d, want)
-				}
-				if math.Abs(p.StartDuty-truth.StartDuty) > ramp+eps {
-					t.Errorf("%s: start duty %g, true %g (band one ramp step, %g)", who, p.StartDuty, truth.StartDuty, ramp)
-				}
-				if k := provKind(p, "stop.duty"); k != model.KindMeasured {
-					r, _ := unobservableReason(f.res, "stop.duty")
-					t.Errorf("%s: stop.duty provenance %q, want measured: the default plan observes the stop of both fans (SC3); identifiability: %s", who, k, r)
-				}
-				if math.Abs(p.MinDuty-truth.MinDuty) > ramp+eps {
-					t.Errorf("%s: stop duty %g, true %g (band one ramp step, %g)", who, p.MinDuty, truth.MinDuty, ramp)
-				}
-				if !within(p.Tach.NoiseRPM, truth.Tach.NoiseRPM, 0.3*truth.Tach.NoiseRPM) {
-					t.Errorf("%s: noise %g rpm, true %g (band 30 %%)", who, p.Tach.NoiseRPM, truth.Tach.NoiseRPM)
-				}
-				for dir, c := range map[string]struct{ got, want model.Curve }{
-					"up": {p.Curve.Up, truth.Curve.Up}, "down": {p.Curve.Down, truth.Curve.Down},
-				} {
-					for _, pt := range c.got {
-						want := c.want.At(pt.Duty)
-						band := curveBand(pt.Duty, want, truth)
-						if !within(pt.RPM, want, band) {
-							kind := "strict"
-							if band != math.Max(30, 0.03*want) {
-								kind = "relaxed (D-29)"
-							}
-							t.Errorf("%s: curve.%s at duty %g: %g rpm, true %g, off by %.0f rpm, band %.0f rpm (%s)", who, dir, pt.Duty, pt.RPM, want, pt.RPM-want, band, kind)
-						}
-					}
-				}
-				checkFlatNotMeasured(t, who, f.res)
 			})
 		}
 	}
@@ -153,8 +109,78 @@ func TestRecoveryBands(t *testing.T) {
 			t.Fatalf("fan2 curve.up has no point at duty 0.19: %v", up)
 		}
 		want := truth.Curve.Up.At(0.19)
-		if got := up.At(0.19); !within(got, want, curveBand(0.19, want, truth)) {
+		if got := up.At(0.19); !within(got, want, CurveBand(0.19, want, truth)) {
 			t.Errorf("curve.up.At(0.19) = %g, true %g: a flat extrapolation from the first dwell", got, want)
+		}
+	})
+}
+
+// TestCheckRecoveryNamesTheMiss: CheckRecovery is the one judge of every recovery leg, so each kind of miss it
+// must report is pinned on a fit made by hand (the truth with one value moved): nothing moved is no miss, and a
+// value just inside its band is no miss either.
+func TestCheckRecoveryNamesTheMiss(t *testing.T) {
+	t.Parallel()
+	truth := loadFan(t, arcticFile)
+	fit := func(edit func(*model.Params)) (model.Params, Result) {
+		p := truth.Clone()
+		p.Provenance = slices.Clone(p.Provenance)
+		if i := slices.IndexFunc(p.Provenance, func(e model.ProvEntry) bool { return e.Path == "stop.duty" }); i >= 0 {
+			p.Provenance[i].Kind = model.KindMeasured
+		} else {
+			p.Provenance = append(p.Provenance, model.ProvEntry{Path: "stop.duty", Kind: model.KindMeasured})
+		}
+		edit(&p)
+		return p, Result{Params: p, Measured: []string{"stop.duty"}}
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*model.Params)
+		want string // the path of the one expected miss, "" for none
+	}{
+		{"truth itself", func(*model.Params) {}, ""},
+		{"tau_up just inside 15 %", func(p *model.Params) { p.TauUp *= 1.14 }, ""},
+		{"tau_up just outside 15 %", func(p *model.Params) { p.TauUp *= 1.16 }, "dynamics.tau_up_s"},
+		{"tau_down far out", func(p *model.Params) { p.TauDown *= 2 }, "dynamics.tau_down_s"},
+		{"coast_tau far out", func(p *model.Params) { p.CoastTau *= 0.5 }, "dynamics.coast_tau_s"},
+		{"start delay just inside 0.2 s", func(p *model.Params) { p.StartDelay += 190 * time.Millisecond }, ""},
+		{"start delay outside 0.2 s", func(p *model.Params) { p.StartDelay += 250 * time.Millisecond }, "start.delay_s"},
+		{"start duty one step off", func(p *model.Params) { p.StartDuty += ramp }, ""},
+		{"start duty two steps off", func(p *model.Params) { p.StartDuty += 2 * ramp }, "start.duty"},
+		{"stop duty two steps off", func(p *model.Params) { p.MinDuty += 2 * ramp }, "stop.duty"},
+		{"noise outside 30 %", func(p *model.Params) { p.Tach.NoiseRPM *= 1.5 }, "tach.noise_rpm"},
+		{"a strict curve point 31 rpm off", func(p *model.Params) {
+			c := slices.Clone(p.Curve.Up)
+			i := len(c) - 1
+			c[i].RPM += math.Max(StrictBandRPM, StrictBandFrac*c[i].RPM) + 1
+			p.Curve.Up = c
+		}, "curve.up@1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, res := fit(c.edit)
+			miss := CheckRecovery(truth, p, res)
+			switch {
+			case c.want == "" && len(miss) != 0:
+				t.Errorf("misses %+v, want none", miss)
+			case c.want != "" && (len(miss) != 1 || miss[0].Path != c.want):
+				t.Errorf("misses %+v, want exactly %s", miss, c.want)
+			}
+		})
+	}
+	t.Run("stop duty not measured", func(t *testing.T) {
+		p := truth.Clone()
+		res := Result{Params: p, Unobservable: []Finding{{Path: "stop.duty", Reason: "flat"}}}
+		miss := CheckRecovery(truth, p, res)
+		if len(miss) != 1 || miss[0].Path != "stop.duty" || !strings.Contains(miss[0].Why, "measured") {
+			t.Errorf("misses %+v, want the stop duty's provenance", miss)
+		}
+	})
+	t.Run("flat and measured", func(t *testing.T) {
+		p, res := fit(func(*model.Params) {})
+		res.Identifiability = []Ident{{Path: "dynamics.coast_tau_s", Flat: true}}
+		res.Measured = append(res.Measured, "dynamics.coast_tau_s")
+		miss := CheckRecovery(truth, p, res)
+		if len(miss) != 1 || miss[0].Path != "dynamics.coast_tau_s" {
+			t.Errorf("misses %+v, want the flat-but-measured coast_tau", miss)
 		}
 	})
 }
