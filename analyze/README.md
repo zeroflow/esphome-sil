@@ -57,6 +57,9 @@ directory; the second then builds offline.
 build, which is offline, fails. Delete the cache directory named above and build again (that is the
 one-time fetch again). The script never goes online by itself once the toolchain directory exists.
 
+`make analyze-firmware-offline-check` rebuilds with `--network none` after a change of the staged YAML (the
+MEAS-04 proof; it refuses, naming the missing cache, when no toolchain is cached, and never fetches).
+
 `analyze/firmware/build.sh --config` prints ESPHome's merged and validated configuration of
 `meter-c6.yaml` (always with the example secrets, always offline).
 

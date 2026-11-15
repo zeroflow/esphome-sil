@@ -6,7 +6,7 @@ PKG ?= ./...
 E2E_RUN ?= .
 UI_RUN ?= .
 
-.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract analyze-firmware
+.PHONY: build test test-pkg vet fmt-check check mod-verify e2e test-ui test-cpp test-cpp-image lock-check test-contract analyze-firmware analyze-firmware-offline-check
 
 build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/sil ./cmd/sil
@@ -86,3 +86,9 @@ ANALYZE_SECRETS ?=
 
 analyze-firmware:
 	@ANALYZE_SECRETS=$(ANALYZE_SECRETS) analyze/firmware/build.sh
+
+# MEAS-04 proof: recompile the measuring firmware with --network none after a change of the staged YAML.
+# Refuses (exit 1, naming the cache) while the toolchain cache from one `make analyze-firmware` is absent;
+# never fetches. Writes nothing to analyze/firmware/build/. Not part of check, examples/ or sil up.
+analyze-firmware-offline-check:
+	@ANALYZE_SECRETS=$(ANALYZE_SECRETS) analyze/firmware/build.sh --offline-check

@@ -5,6 +5,11 @@
 #                                        analyze/firmware/build/
 #   analyze/firmware/build.sh --config   print ESPHome's merged, validated configuration of meter-c6.yaml
 #                                        (always with secrets.example.yaml, network none)
+#   analyze/firmware/build.sh --offline-check
+#                                        recompile with --network none after a change of the staged YAML
+#                                        (MEAS-04 proof). Refuses, naming the missing toolchain cache,
+#                                        when the cache is absent and never fetches. Writes nothing to
+#                                        analyze/firmware/build/ (the flashing output stays as it is).
 #
 # Environment:
 #   ANALYZE_SECRETS=example   build with secrets.example.yaml (CI, the S3 check); without it a missing
@@ -33,11 +38,20 @@ mode=build
 case "${1:-}" in
   "") ;;
   --config) mode=config ;;
+  --offline-check) mode=offline ;;
   *)
-    echo "usage: build.sh [--config]" >&2
+    echo "usage: build.sh [--config | --offline-check]" >&2
     exit 2
     ;;
 esac
+
+# The offline check proves a rebuild without network, so it needs the toolchain from an earlier build and
+# never fetches one.
+if [ "$mode" = offline ] && [ ! -d "$cache/cache/idf/frameworks" ]; then
+  echo "build.sh: --offline-check needs the cached toolchain, and $cache/cache/idf/frameworks is missing." >&2
+  echo "  Run \`make analyze-firmware\` once with network (the one-time toolchain fetch); this check never fetches." >&2
+  exit 1
+fi
 
 # Which secrets file feeds the build. --config never sees real secrets, whatever ANALYZE_SECRETS says.
 secrets_src=""
@@ -52,8 +66,8 @@ else
   exit 1
 fi
 
-# Network only while the toolchain is not cached. config is always offline.
-if [ "$mode" = config ] || [ -d "$cache/cache/idf/frameworks" ]; then
+# Network only while the toolchain is not cached. config and the offline check are always offline.
+if [ "$mode" = config ] || [ "$mode" = offline ] || [ -d "$cache/cache/idf/frameworks" ]; then
   network=none
 else
   network=bridge
@@ -110,6 +124,13 @@ cp -r "$here/components" "$cache/src/components"
 find "$cache/src/components" -name __pycache__ -prune -exec rm -rf {} +
 install -m 600 "$secrets_src" "$cache/src/secrets.yaml"
 
+# A changed device comment in the staged copy only (never the repository file) changes the generated
+# configuration, so the offline check really recompiles. A YAML comment line would not: ESPHome hashes the
+# parsed configuration and, measured, relinks in 2 s without compiling anything.
+if [ "$mode" = offline ]; then
+  printf 'esphome:\n  comment: "offline-check %s"\n' "$(date +%s)" >> "$cache/src/meter-c6.yaml"
+fi
+
 if [ "$network" = bridge ]; then
   echo "build.sh: one-time toolchain fetch: the ESP-IDF toolchain is not cached yet, so this build needs" >&2
   echo "  network (about 3 GB, about 6 min). Later builds run with --network none." >&2
@@ -117,6 +138,11 @@ if [ "$network" = bridge ]; then
 fi
 
 if [ "$mode" = config ]; then
+  "${docker_argv[@]}"
+  exit 0
+fi
+
+if [ "$mode" = offline ]; then
   "${docker_argv[@]}"
   exit 0
 fi
