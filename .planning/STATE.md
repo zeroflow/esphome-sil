@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-06-PLAN.md
-last_updated: "2026-11-15T08:01:16.397Z"
+stopped_at: Completed 07-07-PLAN.md (S4a deferred by the maintainer)
+last_updated: "2026-11-15T13:02:16.938Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: 20ff39f336e242924059ea24493d72f84c3bff6d
+state_head: b4a0a3eec57fd9e5b5bfd51894421ed7297295a1
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 40
+  completed_plans: 41
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 8 of 13
+Plan: 9 of 13
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -139,6 +139,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P04 | 20min | 3 tasks | 12 files |
 | Phase 07 P13 | 25 min | 3 tasks | 5 files |
 | Phase 07 P06 | 1h50m | 3 tasks | 5 files |
+| Phase 07 P07 | multi-session (bench waits) | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -319,6 +320,9 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-13: firmware guards live in the test-only package internal/analyze/firmwarecfg; a YAML change on a spike route edits pins-rev4.0b.golden in the same commit
 - [Phase 07]: 07-06: run defaults 50 ms x 10 from spike S2 (largest batch meeting all four criteria; arrival p99 465 ms, MinDwell 1.5 s)
 - [Phase 07]: 07-06: fan on port 1 is ACFAN00350A (P12 Pro PST); S0 judged against the plain-P12 band as written, rated speed to be confirmed before 07-08
+- [Phase 07]: 07-07: S4 fan-speed limits judged on the board's applied level k (maintainer chose 'Judge applied level' after S4b failed as written on the fan's own ~10 s spin-up); nothing flashed
+- [Phase 07]: 07-07: S4a boot fail-safe and the second-boot flash audit permanently deferred by the maintainer (verdict deferred (maintainer)); SC3 '100 % on boot' has no hardware evidence
+- [Phase 07]: 07-07: no Wi-Fi-loss trigger (D-18, silent link 143.6 s vs 155 s), no overlapped-record loss insurance (D-15), counts sufficient so MEAS-07 not needed
 
 ### Pending Todos
 
@@ -359,12 +363,13 @@ Items acknowledged and deferred at milestone close, most recent first:
 | Category | Item | Status | Deferred At | Milestone |
 |----------|------|--------|-------------|-----------|
 | deferred_items | 03/deferred-items.md: TestWSPingReaps flake (found in 03-04, resolved in 03-05) | acknowledged | 2026-11-10 | v0.1.0 |
+| hardware_evidence | 07-07: S4a boot fail-safe on hardware and the second-boot flash audit (MEAS-02 'on boot'; SC3): permanently deferred by the maintainer, `TestBenchFailsafeBoot` kept; see 07-SPIKES.md S4a and 07/deferred-items.md | deferred (maintainer) | 2026-11-15 | v0.2.0 |
 | verification | Phases 1, 2, 3, 03.1: VERIFICATION.md stale (later phases and review fixes touched covered files) | override (UATs passed) | 2026-11-10 | v0.1.0 |
 
 ## Session Continuity
 
-Last session: 2026-11-15T08:01:16.326Z
-Stopped at: Completed 07-06-PLAN.md
+Last session: 2026-11-15T13:02:16.868Z
+Stopped at: Completed 07-07-PLAN.md (S4a deferred by the maintainer)
 Resume file: None
 
 ## Needs Human
