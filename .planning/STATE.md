@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-11-PLAN.md
-last_updated: "2026-11-15T17:04:05.069Z"
+stopped_at: Completed 07-12-PLAN.md
+last_updated: "2026-11-15T21:11:57.244Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: 66dea1a0f6aaa5e97dbeacade708bc98b44c101e
+state_head: afa11aa90c3853ace80f3f7a43b8bf527ffbb6a7
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 45
+  completed_plans: 46
   percent: 60
 ---
 
@@ -30,9 +30,9 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 12 of 13 done (07-11 complete; next 07-12 in wave 7, the last of the phase)
-Status: Ready to execute
-Last activity: 2026-11-14 — Phase 07 execution started
+Plan: 13 of 13 done (07-12 complete, the last of the phase; awaiting the orchestrator's verification)
+Status: All Phase 07 plans executed; verification pending
+Last activity: 2026-11-15 — 07-12 complete (host leg of ANLZ-07 carried as a gap item)
 
 Progress: [██████░░░░] 60%
 
@@ -144,6 +144,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P09 | one session | 3 tasks | 16 files |
 | Phase 07 P10 | n/a | 2 tasks | 18 files |
 | Phase 07 P11 | 1 session | 3 tasks | 12 files |
+| Phase 07 P12 | n/a | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -341,6 +342,7 @@ Recent decisions affecting current work:
 - [Phase 07]: A ramp-step candidate is min(plan duty, applied duty), so the 11-bit 0.09 step (0.08989) can start the replayed fan
 - [Phase 07]: The real Arctic thresholds stay unobservable: the probe clamp (start == stop == 0.08, from F-04) decides, not the scan rule; recorded as a follow-up
 - [Phase 07]: A finding's reason and its identifiability entry come from the same round; moves and gaps are judged at round 0
+- [Phase 07]: 07-12: host leg of ANLZ-07 carried as a gap item (host-twin count path) with the Phase 6 bands unchanged; known misses reported, any other miss or a worsening fails the opt-in test; ANLZ-07 stays open
 
 ### Pending Todos
 
@@ -392,8 +394,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T17:04:04.996Z
-Stopped at: Completed 07-11-PLAN.md
+Last session: 2026-11-15T21:11:57.168Z
+Stopped at: Completed 07-12-PLAN.md
 Resume file: None
 
 ## Needs Human
