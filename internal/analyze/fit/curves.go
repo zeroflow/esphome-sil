@@ -162,13 +162,27 @@ func minOrInf(c model.Curve) float64 {
 // validDown reports whether the candidate keeps enough down points for a loadable curve.
 func (w working) validDown() bool { return len(downAbove(w.down, w.stop)) >= 2 }
 
-// rampDuties is the distinct duties of the spans of role, ascending.
+// rampDuties is the threshold each distinct ramp step of role stands for, ascending. A candidate threshold "at
+// step d" means that the fan's state at the step is decided by the duty the board applied there: the replay
+// compares the applied duty (Span.CmdDuty, k/2047 on an 11-bit board) with the threshold, so a threshold of
+// the plan duty 0.09 against an applied 0.08989 would be on the wrong side and the step would not start the
+// fan (Phase 7, 07-FINDINGS "Stop-duty data"). The candidate is therefore min(plan duty, lowest applied duty
+// of the steps at that duty): the plan duty itself when the board applied it exactly or above (a simulated
+// board, every recording of Phase 6), the applied duty when it was applied below.
 func rampDuties(spans []recording.Span, role string) []float64 {
-	var out []float64
+	lowest := map[float64]float64{}
 	for _, s := range spans {
-		if s.Role == role && !slices.Contains(out, s.Duty) {
-			out = append(out, s.Duty)
+		if s.Role != role {
+			continue
 		}
+		d := min(s.Duty, s.CmdDuty)
+		if cur, ok := lowest[s.Duty]; !ok || d < cur {
+			lowest[s.Duty] = d
+		}
+	}
+	out := make([]float64, 0, len(lowest))
+	for _, d := range lowest {
+		out = append(out, d)
 	}
 	slices.Sort(out)
 	return out

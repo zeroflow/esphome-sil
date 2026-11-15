@@ -17,6 +17,11 @@ type Ident struct {
 	DeltaLo, DeltaHi float64
 	Flat             bool
 	Reason           string
+
+	// move and moveTo: the whole-recording profile of a duty threshold prefers the neighbour moveTo by
+	// FlatDelta noise variances or more (G-IN-01); fit moves the threshold there and fits again.
+	move   bool
+	moveTo float64
 }
 
 // FlatDelta is the flatness threshold in noise variances (decision FLAT20): about twice the 99.9 % point of

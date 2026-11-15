@@ -181,6 +181,40 @@ The first real stop duty, as `fit` reports it (nothing hand-edited):
 - The Phase 6 premise "a fan that stops has its stop duty observable on the ramp" holds on this fan: the stop is a hard, visible event.
   What failed is the rule, not the data: the one-sided flatness test turns "the neighbour above is much better" into "cannot separate".
 
+### After 07-11 (2026-11-15): the same recording through the corrected rule
+
+`TestRealStopDuty` and `TestRealStartDuty` (`internal/analyze/fit/stopprofile_test.go`) read these from `testdata/real/arctic-p12-default-r1.ndjson` with
+`fans/arctic-p12-pwm-pst.toml` as the base (fit wall time 7.2 s before, 9.4 s after; two runs byte-identical). All gaps are the neighbour's whole-recording
+objective less the chosen duty's, in noise variances, both at their own profile minima; a negative gap would mean the whole recording prefers the neighbour.
+
+| | 07-08 / before 07-11 | after 07-11 |
+|---|---|---|
+| Candidate duties | plan steps (0.09, 0.07 ...) compared with the applied duty | the applied duty where the board applied below the plan: ramp-up 0.09 step is **0.08989** (184/2047), ramp-down 0.07 step is **0.06986**; 0.08 stays 0.08 (applied 0.08012 is above it) |
+| Fitted `stop.duty` (the fit's own, before any stand-in) | 0.07 | **0.08** (inside the recording's (0.0699, 0.0801]) |
+| Fitted `start.duty` | 0.07 (0.07 and 0.08 tie at 789.4, gap 0: both start the replay at the 0.08 step, because the 0.09 step is applied as 0.08989) | **0.08** (grid scan 788.9; the 0.08989 candidate 884.6) |
+| Whole-recording gap, stop | 1 run of the neighbour from one simplex: (4113.7 - 2826.1) / 1.178 = 1092, `stop.duty` 0.07 against 0.06 | **+573.7** (0.08 against the neighbour below, 0.06986); no neighbour above (the stop cannot pass the start) |
+| Whole-recording gap, start | none (grid scan only) | **+61.8** (0.08 against 0.08989); no neighbour below (the start cannot go under the stop) |
+| Provenance written | both `unobservable`, stand-ins 0.05 / 0.10 | both `unobservable`, stand-ins 0.05 / 0.10 (unchanged) |
+| Reason | "bounds stop.duty from one side only: moving it to 0.04 or 0.07 changes the fit objective by 2.2e+03 and 0 ..." beside `identifiability` `delta_lo` +1126.2 / `delta_hi` -572.4 | "... moving it to 0.05 or 0.08 changes the fit objective by 1.16e+03 and 0 ..." beside `delta_lo` +1157.2 / `delta_hi` 0: **one point, one set of figures** (stop). Start: "0.08 or 0.11 ... by 0 and 5.2e+03", `delta_lo` 0 / `delta_hi` +5202.4 |
+| Move taken | none (the neighbour was never a candidate) | none: no neighbour is better at the fit's own thresholds |
+
+What this says, in order of importance:
+
+1. **The expectations in "Inputs from 07-08 findings" (stop 0.05 -> 0.07 by -572.4, start 0.10 -> a lower neighbour by -610.5) do not hold as stated.** Those deltas are
+   one-at-a-time probes from the stand-in state (stop 0.05, start 0.10 after both were flagged unobservable). The fit's own thresholds were 0.07 / 0.07 (now 0.08 / 0.08)
+   and from there no neighbour is better. The move branch is therefore not taken on the real recording; it is exercised on synthetic data (Arctic seed 28 moves from 0.06 to
+   0.05 on a gap of -31.3, `TestFitMovesAThresholdTheWholeRecordingRejects` puts a stop and a start one step off).
+2. **The scan rule no longer decides the real thresholds; the probe clamp does.** Both whole-recording gaps are far above `FlatDelta` (573.7 and 61.8), so the scan rule
+   says "separated". The values are still written `unobservable` because `Identify` cannot probe a threshold past the other one: the fit's start and stop are both 0.08, the
+   stop cannot go up, the start cannot go down, and a side that was not tested is flat by the conservative rule. The scan rule's defect (F-02) is fixed; the real thresholds
+   stay stand-ins until the fit stops putting start on stop.
+3. **Why start sits on stop is F-04, not a rule.** The recording starts the fan on the 0.09 step (114 counts) and has none on the 0.08 step, so the direct reading is a start in
+   (0.0801, 0.0899]. The model replays a first-order spin-up with `tau_up` 5 s against a rate-limited fan, so a start one step earlier catches the rise up and fits better by 62 noise
+   variances. That is the compromise F-04 names; a move rule cannot undo it. Moving `start.duty` below the direct reading would be wrong data, which is why the gap is pinned and the
+   provenance is left unobservable.
+4. The applied-duty fix matters on its own: with plan-duty candidates no start candidate could land on the 0.09 step at all (0.09 > 0.08989, so the replay did not start the fan there),
+   and 0.07 / 0.08 tied. Now the 0.09 step is the candidate 0.08989 and the replay starts there.
+
 ## rec_schema decision (RESEARCH Open Question 6, assumption OQ6-REC-SCHEMA)
 
 **Proposal: no bump now; keep rec_schema 1.**
