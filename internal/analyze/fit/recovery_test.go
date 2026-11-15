@@ -162,10 +162,12 @@ func TestRecoveryBands(t *testing.T) {
 // TestRecoveryThresholds: on the shipped Arctic and on fan2, over every seed of seeds(), the default plan's
 // start duty is written measured and lies within one ramp step of the true value, and the stop duty is either
 // measured and within one ramp step, or unobservable with a reason; it is never written measured while the
-// recording cannot separate it from its neighbour (D-10, D-22, D-30, SC3). The stop duty may be unobservable
-// because the honest whole-recording profile test (FlatDelta, 20 noise variances) is stricter than the old
-// stage-6 evidence: Arctic seed 28 is the maintainer-accepted case (06-10 SUMMARY), where the chosen 0.06 (true
-// 0.05) ties with the re-fitted 0.05 neighbour on the whole recording. TestRecoveryBands asserts the stricter
+// recording cannot separate it from its neighbour (D-10, D-22, D-30, SC3), and that is asserted on the gap
+// itself: a whole-recording gap below FlatDelta noise variances never comes with a measured threshold (G-WR-02,
+// 07-11). The stop duty may be unobservable because the honest whole-recording profile test (FlatDelta, 20
+// noise variances) is stricter than the old stage-6 evidence. Arctic seed 28 was the maintainer-accepted case
+// of 06-10 on a gap of -4.2 (stage 6 chose 0.06 for the true 0.05); with both candidates at their own minima
+// the whole recording prefers 0.05 by 31 noise variances, the fit moves there and writes it measured (07-11). TestRecoveryBands asserts the stricter
 // "measured" bar, but at SIL_ANALYZE_SEEDS=20 the maintainer-accepted curve-point misses of fan2 (W2) fail it on
 // other seeds; this test gates the thresholds alone so those misses cannot mask a threshold that is falsely
 // measured or out of band, on all 40 fits. It shares cachedFit with TestRecoveryBands, so the default run pays
@@ -179,7 +181,20 @@ func TestRecoveryThresholds(t *testing.T) {
 				f := cachedFit(t, fanFile.path, measure.DefaultPlan(), seed)
 				p := f.res.Params
 				who := fmt.Sprintf("%s seed %d", fanFile.name, seed)
-				t.Logf("%s: whole-recording stop gap %.1f noise variances", who, f.res.stopGap)
+				t.Logf("%s: whole-recording gap %.1f (stop) and %.1f (start) noise variances", who, f.res.stopGap, f.res.startGap)
+				// The honesty half of the rule (G-WR-02): a threshold whose whole-recording gap is below
+				// FlatDelta is never written measured. The other direction is not asserted: a threshold can be
+				// unobservable for another reason (the probe), and a gap of -FlatDelta or less moves it first.
+				for _, g := range []struct {
+					path string
+					gap  float64
+				}{{"stop.duty", f.res.stopGap}, {"start.duty", f.res.startGap}} {
+					if math.IsNaN(g.gap) {
+						t.Errorf("%s: no whole-recording gap for %s, the default plan has neighbours on both sides", who, g.path)
+					} else if g.gap < FlatDelta && provKind(p, g.path) == model.KindMeasured {
+						t.Errorf("%s: %s is measured with a whole-recording gap of %.1f noise variances (< %d)", who, g.path, g.gap, FlatDelta)
+					}
+				}
 				for _, c := range []struct {
 					path      string
 					got, want float64
