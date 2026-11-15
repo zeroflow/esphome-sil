@@ -88,6 +88,10 @@ func noLeak(t *testing.T, dev *meterfake.Device, texts ...string) {
 	}
 }
 
+// preflightSpan is more than the device time the preflight takes on the fake Arctic fan (a settle of about 6 s
+// and a window of 3 s at the defaults): faults placed after it fall inside the plan.
+const preflightSpan = 12 * time.Second
+
 // tuneRun sets the stale timeout of the meter and the abort budget of the run for one test; both are real
 // time in these tests, so short values keep a silent board from costing seconds.
 func tuneRun(t *testing.T, stale, abort time.Duration) {
@@ -434,12 +438,12 @@ func TestFanAnalyzeRunBoardFailures(t *testing.T) {
 		}
 	})
 	t.Run("device restarts", func(t *testing.T) {
-		dev := newFakeMeter(t, meterfake.Options{RebootAt: 5 * time.Second})
+		dev := newFakeMeter(t, meterfake.Options{RebootAt: preflightSpan + 5*time.Second})
 		check(t, dev.Addr(), 2, "board_unreachable")
 	})
 	t.Run("interrupted", func(t *testing.T) {
 		tuneRun(t, 0, 300*time.Millisecond)
-		dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: 5 * time.Second})
+		dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: preflightSpan + 5*time.Second})
 		out := filepath.Join(t.TempDir(), "int.ndjson")
 		var so, se bytes.Buffer
 		done := make(chan int, 1)
@@ -736,7 +740,8 @@ func TestFanAnalyzeRunGaps(t *testing.T) {
 		}
 	})
 	t.Run("counts on another port", func(t *testing.T) {
-		r, out, dev := runGap(t, meterfake.Options{OtherPortPulsesPerS: [4]float64{0, 0, 25, 0}})
+		// port 3 starts counting after the preflight, which would refuse the run before the plan
+		r, out, dev := runGap(t, meterfake.Options{OtherPortPulsesPerS: [4]float64{0, 0, 25, 0}, OtherPortFrom: preflightSpan + time.Second})
 		refused(t, r, out, dev, "other_port")
 		if msg := r.object(t)["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "port 3") {
 			t.Errorf("message %q does not name port 3", msg)
@@ -811,7 +816,7 @@ func TestFanAnalyzeRunDeadLink(t *testing.T) {
 	t.Setenv("SIL_BENCH_KEY", "")
 	tuneRun(t, 400*time.Millisecond, 250*time.Millisecond)
 	dir := t.TempDir()
-	dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: 5 * time.Second})
+	dev := newFakeMeter(t, meterfake.Options{Silent: true, SilentAfter: preflightSpan + 5*time.Second})
 	out := filepath.Join(dir, "dead.ndjson")
 	r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--key-file", key, "--out", out)
 	if r.exit != 2 || r.errCode(t) != "board_unreachable" {
@@ -840,4 +845,153 @@ func TestFanAnalyzeRunDeadLink(t *testing.T) {
 		}
 	}
 	noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out+".invalid")))
+}
+
+// TestFanAnalyzeRunPreflight: run refuses to start unless the chosen port shows a plausible fan and the other
+// ports are quiet (D-19, SC5). A refusal is measurement_invalid with the readings, writes neither --out nor
+// .invalid, and leaves the board at 100 % after an X.
+func TestFanAnalyzeRunPreflight(t *testing.T) {
+	key := writeBenchKey(t, t.TempDir())
+	t.Setenv("SIL_BENCH_KEY", "")
+	tuneRun(t, 0, 0)
+	const fan2 = "../../testdata/fans-v2/analyze-fan2.toml" // 2900 rpm: the Arctic fake is far outside its band
+
+	t.Run("the base fan on port 1 passes and the result reports the reading", func(t *testing.T) {
+		dir := t.TempDir()
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--base", arcticFan, "--key-file", key, "--out", filepath.Join(dir, "p.ndjson"))
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		pf := r.object(t)["preflight"].(map[string]any)
+		band := pf["band"].([]any)
+		rpm := pf["rpm"].(float64)
+		if pf["port"] != float64(1) || band[0].(float64) != 0.7*1800 || band[1].(float64) != 1.3*1800 || rpm < 1500 || rpm > 2100 || pf["settled"] != true {
+			t.Errorf("preflight = %v", pf)
+		}
+		if o := pf["others"].(map[string]any); len(o) != 3 || o["2"] != float64(0) || o["3"] != float64(0) || o["4"] != float64(0) {
+			t.Errorf("others = %v", o)
+		}
+		leftAtFullSpeed(t, dev)
+	})
+
+	refused := func(t *testing.T, args []string, dev *meterfake.Device, out string) result {
+		t.Helper()
+		dir := t.TempDir()
+		a := append([]string{"fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--key-file", key, "--out", out}, args...)
+		r := run(t, a...)
+		if r.exit != 1 || r.errCode(t) != "measurement_invalid" {
+			t.Fatalf("exit %d code %q: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		if fileExists(out) || fileExists(out+".invalid") {
+			t.Error("a refused preflight wrote a file")
+		}
+		for _, c := range dev.Commands() {
+			if strings.HasPrefix(c, "Q,0,") {
+				t.Errorf("the plan was queued after a refused preflight: %v", dev.Commands())
+			}
+		}
+		leftAtFullSpeed(t, dev)
+		noLeak(t, dev, r.stdout, r.stderr)
+		return r
+	}
+
+	t.Run("an empty port", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{}) // the fan is on port 1
+		out := filepath.Join(t.TempDir(), "empty.ndjson")
+		r := refused(t, []string{"--port", "2"}, dev, out)
+		pf := r.detail(t)["preflight"].(map[string]any)
+		if pf["port"] != float64(2) || pf["rpm"] != float64(0) || pf["reason"] != "band" {
+			t.Errorf("preflight = %v", pf)
+		}
+		if o := pf["others"].(map[string]any); o["1"].(float64) == 0 {
+			t.Errorf("others = %v: the fan on port 1 counted", o)
+		}
+		if msg := r.object(t)["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "port 2 reads 0 rpm") || !strings.Contains(msg, "port 1 counted") {
+			t.Errorf("message %q", msg)
+		}
+	})
+	t.Run("a fan outside the base fan's band", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := refused(t, []string{"--base", fan2}, dev, filepath.Join(t.TempDir(), "band.ndjson"))
+		pf := r.detail(t)["preflight"].(map[string]any)
+		if rpm := pf["rpm"].(float64); rpm < 1500 || rpm > 2100 || pf["reason"] != "band" || pf["band"].([]any)[0].(float64) != 0.7*2900 {
+			t.Errorf("preflight = %v", pf)
+		}
+	})
+	t.Run("another port that counts", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{OtherPortPulsesPerS: [4]float64{0, 30, 0, 0}})
+		r := refused(t, nil, dev, filepath.Join(t.TempDir(), "other.ndjson"))
+		pf := r.detail(t)["preflight"].(map[string]any)
+		if pf["reason"] != "others" || pf["others"].(map[string]any)["2"].(float64) < 30 {
+			t.Errorf("preflight = %v", pf)
+		}
+		if msg := r.object(t)["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "port 2 counted") {
+			t.Errorf("message %q", msg)
+		}
+	})
+	t.Run("a speed that does not settle in the bound", func(t *testing.T) {
+		dev := newFakeMeter(t, meterfake.Options{})
+		r := refused(t, []string{"--preflight-settle-max", "3s"}, dev, filepath.Join(t.TempDir(), "settle.ndjson"))
+		pf := r.detail(t)["preflight"].(map[string]any)
+		if pf["reason"] != "settle" || len(pf["readings"].([]any)) != 3 || pf["settled"] != false {
+			t.Errorf("preflight = %v", pf)
+		}
+	})
+	t.Run("the band flags move the band", func(t *testing.T) {
+		dir := t.TempDir()
+		dev := newFakeMeter(t, meterfake.Options{})
+		args := []string{"--preflight-min-rpm", "2500", "--preflight-max-rpm", "3000"}
+		refused(t, args, dev, filepath.Join(dir, "flags.ndjson"))
+		dev = newFakeMeter(t, meterfake.Options{})
+		r := run(t, "fan-analyze", "run", "--device", dev.Addr(), "--plan", sixSegments(t, dir), "--preflight-min-rpm", "1000", "--key-file", key, "--out", filepath.Join(dir, "ok.ndjson"))
+		if r.exit != 0 {
+			t.Errorf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+	})
+
+	t.Run("inputs and flags are checked before the board is touched", func(t *testing.T) {
+		dir := t.TempDir()
+		bad := filepath.Join(dir, "bad.toml")
+		if err := os.WriteFile(bad, []byte(strings.Replace(string(readFile(t, arcticFan)), "\n[sources]", "\nbogus = 1\n\n[sources]", 1)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		base := filepath.Join(dir, "base.toml")
+		if err := os.WriteFile(base, readFile(t, arcticFan), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			name string
+			args []string
+			out  string
+			exit int
+			code string
+		}{
+			{"out is the base", []string{"--base", base}, base, 1, "input_write_refused"},
+			{"base unreadable", []string{"--base", filepath.Join(dir, "absent.toml")}, "", 1, "invalid_argument"},
+			{"base rejected by the loader", []string{"--base", bad}, "", 1, "fan_toml_invalid"},
+			{"tolerance 0", []string{"--preflight-tolerance", "0"}, "", 1, "invalid_argument"},
+			{"tolerance 1", []string{"--preflight-tolerance", "1"}, "", 1, "invalid_argument"},
+			{"min above max", []string{"--preflight-min-rpm", "900", "--preflight-max-rpm", "800"}, "", 1, "invalid_argument"},
+			{"window 500 ms", []string{"--preflight-window", "500ms"}, "", 1, "invalid_argument"},
+			{"settle 1 s", []string{"--preflight-settle", "1s"}, "", 1, "invalid_argument"},
+			{"settle above its bound", []string{"--preflight-settle", "10s", "--preflight-settle-max", "5s"}, "", 1, "invalid_argument"},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				addr, accepted := countingListener(t)
+				out := c.out
+				if out == "" {
+					out = filepath.Join(dir, "x.ndjson")
+				}
+				before := readFile(t, base)
+				r := run(t, append([]string{"fan-analyze", "run", "--device", addr, "--key-file", key, "--out", out}, c.args...)...)
+				if r.exit != c.exit || r.errCode(t) != c.code {
+					t.Fatalf("exit %d code %q, want %d %q: %s", r.exit, r.errCode(t), c.exit, c.code, r.stdout)
+				}
+				if accepted.Load() != 0 || !bytes.Equal(readFile(t, base), before) {
+					t.Errorf("the board saw %d connections, or the base changed", accepted.Load())
+				}
+			})
+		}
+	})
 }

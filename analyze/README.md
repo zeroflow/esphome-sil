@@ -140,3 +140,38 @@ from its `secrets.yaml`. Bench-gated tests skip when `SIL_BENCH_DEVICE` is unset
   keepalive, up to about 3.5 minutes later.
 - The firmware writes nothing to flash by configuration (no `fan:` platform, no restored values, no
   fast connect, no provisioning). The key comes from `secrets.yaml` only.
+
+## What `sil fan-analyze run` checks before and after a plan (07-09)
+
+(The full "Measuring a fan" walk-through follows with the docs plan; this section states the rules the command
+enforces.)
+
+- **Preflight (D-19).** After it connects and before the first plan segment, `run` holds every port at 100 % and
+  reads the chosen port. The reading must lie within `--preflight-tolerance` (default 0.30) of the `--base` fan's
+  max rpm, or between `--preflight-min-rpm` and `--preflight-max-rpm` (300..5000) without `--base`, and every
+  other port must count 0 pulses. Otherwise `run` refuses with `measurement_invalid`, prints the readings (port,
+  rpm, band, the other ports' counts) in the error detail, and writes nothing.
+- **Settle rule.** A stopped fan does not reach full speed at once: the ARCTIC P12 Pro PST LN needs about 16 s from
+  a stop (1 s readings of 760, 930, 1110 ... 2000 rpm), so a fixed 2 s settle would judge it far below its band.
+  The preflight therefore polls: from `--preflight-settle` (default 2 s, the least time at 100 %) it reads the
+  port in 1 s windows until two consecutive windows agree (within 24.8 rpm or 2 %), at most
+  `--preflight-settle-max` (default 30 s), then judges the next `--preflight-window` (default 3 s). A fan that is
+  already at speed is read after about 2 s; one that does not settle inside the bound is refused with its
+  readings. A port with no fan reads 0 and 0, which agree, so it is refused after the minimum settle and does
+  not wait for the bound.
+- **After the preflight** the board is idle at 100 %, so the plan's first rest is entered from full speed.
+- **Gap rule (D-15).** The finished recording is read back and refused as `measurement_invalid` when more than
+  `--gap-max-fraction` (default 2 %) of the expected samples are missing, one hole is longer than
+  `--gap-max-hole` (default 1 s), a hole lies within 2 s after a plan duty change of at least
+  `--gap-transient-step` (default 0.05), a port other than the chosen one counted, or the board restarted.
+  Holes below the limits stay holes in the recording; they are never filled.
+- **`<out>.invalid`.** A run that does not produce a valid, complete recording never writes `--out`. What was
+  recorded goes to `<out>.invalid` (a recording of the same format, for inspection) and the error names it as
+  `invalid_out`. A refused preflight writes nothing: there is no recording yet.
+- **Abort.** On every exit after the board is configured (finished, refused, failed, SIGINT, SIGTERM, SIGHUP) the
+  command sends X (100 % on all ports), waits up to 2 s for the board's `fs abort` event, then disconnects. If the
+  board does not acknowledge, the command says so on stderr and the board's disconnect fail-safe applies once no
+  other client is attached (see the bench rules above).
+- **Dead link.** A board that stops talking without closing the connection (a cut cable, a power loss) ends the run
+  as `board_unreachable` (reason `stale`, exit 2) after 5 s without a sample or event line; the partial recording
+  is kept as `<out>.invalid`.

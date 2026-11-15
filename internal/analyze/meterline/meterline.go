@@ -28,6 +28,9 @@ const (
 	// MaxSeg is the highest plan segment index; MaxLevel caps every duty level k and max_duty.
 	MaxSeg   = 1999
 	MaxLevel = 65535
+	// PreflightSeg is the plan segment number the host queues its preflight hold (100 %) under. It is the
+	// highest one, so a plan of fewer than 2000 segments never uses it; the hold ends before the plan is queued.
+	PreflightSeg = MaxSeg
 	// Ports is the number of fan ports on the measuring board.
 	Ports = 4
 )

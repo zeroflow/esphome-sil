@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/clock"
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
 // RunCmd is `sil fan-analyze run`: the measuring side of the chain. It dials a board that runs the measuring
@@ -34,6 +36,14 @@ type RunCmd struct {
 	KeyFile  string `name:"key-file" help:"File with the API key of the board, one base64 line. Preferred; else the environment variable SIL_BENCH_KEY."`
 	Key      string `name:"key" help:"API key of the board, base64. It is visible in the process list: prefer --key-file or SIL_BENCH_KEY."`
 	Out      string `required:"" name:"out" help:"Recording file to write, only for a complete recording that passes the gap rule. A failed or lossy run keeps what it recorded in OUT.invalid. Refused (input_write_refused) when OUT is the --plan file or the key file."`
+
+	Base               string        `name:"base" help:"Fan file the preflight compares the chosen port to: the port must read within --preflight-tolerance of its max rpm at 100 %. It is an input, so --out may not be this file. Without it the band is --preflight-min-rpm to --preflight-max-rpm."`
+	PreflightTolerance float64       `name:"preflight-tolerance" default:"0.30" help:"Preflight with --base: the allowed distance from the base fan's max rpm, as a fraction (0.30 is +/- 30 %)."`
+	PreflightMinRPM    float64       `name:"preflight-min-rpm" default:"300" help:"Preflight without --base: the lowest plausible rpm at 100 %."`
+	PreflightMaxRPM    float64       `name:"preflight-max-rpm" default:"5000" help:"Preflight without --base: the highest plausible rpm at 100 %."`
+	PreflightWindow    time.Duration `name:"preflight-window" default:"3s" help:"Preflight: the reading that is judged, taken once the speed has settled."`
+	PreflightSettle    time.Duration `name:"preflight-settle" default:"2s" help:"Preflight: the least time at 100 % before the speed may count as settled. It is polled after that until two consecutive 1 s readings agree, so a fan at speed is not kept waiting and a stopped one (about 16 s to full speed for the ARCTIC P12 Pro PST LN) is."`
+	PreflightSettleMax time.Duration `name:"preflight-settle-max" default:"30s" help:"Preflight: how long to wait for the speed to settle; after that the run is refused (measurement_invalid) with the readings."`
 
 	GapMaxFraction   float64       `name:"gap-max-fraction" default:"0.02" help:"Gap rule: the largest share of the expected samples that may be missing (0.02 is 2 %). Over it the run is measurement_invalid."`
 	GapMaxHole       time.Duration `name:"gap-max-hole" default:"1s" help:"Gap rule: the longest single hole (missing samples x sample period)."`
@@ -80,7 +90,7 @@ func (c *RunCmd) Run(env *runEnv) error {
 	if err != nil {
 		return err
 	}
-	inputs := []outInput{{"key", c.KeyFile}}
+	inputs := []outInput{{"key", c.KeyFile}, {"base", c.Base}}
 	if measure.IsPlanFile(c.Plan) {
 		inputs = append(inputs, outInput{"plan", c.Plan})
 	}
@@ -105,6 +115,10 @@ func (c *RunCmd) Run(env *runEnv) error {
 			c.SampleMS, c.Batch), detail)
 	}
 	if err := c.checkGapFlags(); err != nil {
+		return err
+	}
+	pre, err := c.preflightOptions()
+	if err != nil {
 		return err
 	}
 	if err := measure.CheckLookahead(plan, c.SampleMS, c.Batch); err != nil {
@@ -133,10 +147,17 @@ func (c *RunCmd) Run(env *runEnv) error {
 	// context of its own; when the board does not acknowledge, its disconnect fail-safe is the second layer.
 	defer func() {
 		if err := board.Abort("run ended"); err != nil {
-			fmt.Fprintln(env.stderr, "run: the board did not acknowledge 100 %; its disconnect fail-safe applies ("+scrubDevice(err.Error(), c.Device)+")")
+			fmt.Fprintln(env.stderr, "run: the board did not acknowledge 100 %; its disconnect fail-safe applies once no other client is attached ("+scrubDevice(err.Error(), c.Device)+")")
 		}
 		board.Close()
 	}()
+	pf, err := measure.Preflight(env.context, board, pre)
+	if err != nil {
+		return c.failure(env, err, meter, board, "")
+	}
+	if !pf.Pass {
+		return preflightRefused(pf, c.Port)
+	}
 	var buf bytes.Buffer
 	sum, err := measure.Run(env.context, board, plan, toolVersion(), &buf)
 	if err != nil {
@@ -172,11 +193,67 @@ func (c *RunCmd) Run(env *runEnv) error {
 		"out": c.Out, "recording_sha256": hex.EncodeToString(sha[:]), "plan": plan.Name,
 		"segments": sum.Segments, "samples": sum.Samples, "holes": holes, "duration_s": secs,
 		"sample_ms": c.SampleMS, "batch": c.Batch, "port": c.Port, "board": binfo.Board, "esphome": binfo.ESPHome, "fw": info.FW,
-		"gaps": gapInfo, "cross_check": crossCheck, "cross_check_reason": crossReason,
+		"preflight": preflightInfo(pf), "gaps": gapInfo, "cross_check": crossCheck, "cross_check_reason": crossReason,
 	}
 	fmt.Fprintf(env.stderr, "run: wrote %s (%s plan, %d segments, %d samples, %d holes, port %d)\n",
 		c.Out, plan.Name, sum.Segments, sum.Samples, holes, c.Port)
 	return nil
+}
+
+// preflightOptions checks the preflight flags and loads the --base fan for its max rpm. An unreadable --base is
+// invalid_argument, one the strict loader refuses is fan_toml_invalid; --base is an input of the out guard.
+func (c *RunCmd) preflightOptions() (measure.PreflightOptions, error) {
+	o := measure.PreflightOptions{Port: c.Port, Tolerance: c.PreflightTolerance, MinRPM: c.PreflightMinRPM, MaxRPM: c.PreflightMaxRPM,
+		Settle: c.PreflightSettle, SettleMax: c.PreflightSettleMax, Window: c.PreflightWindow}
+	switch {
+	case !(c.PreflightTolerance > 0 && c.PreflightTolerance < 1):
+		return o, apperr.Failed("invalid_argument", "--preflight-tolerance must be above 0 and below 1 (0.30 is +/- 30 %)", map[string]any{"preflight_tolerance": c.PreflightTolerance})
+	case !(c.PreflightMinRPM > 0) || !(c.PreflightMaxRPM > c.PreflightMinRPM):
+		return o, apperr.Failed("invalid_argument", "--preflight-min-rpm must be above 0 and below --preflight-max-rpm",
+			map[string]any{"preflight_min_rpm": c.PreflightMinRPM, "preflight_max_rpm": c.PreflightMaxRPM})
+	case c.PreflightWindow < time.Second || c.PreflightWindow > time.Minute:
+		return o, apperr.Failed("invalid_argument", "--preflight-window must be from 1s to 1m", map[string]any{"preflight_window": c.PreflightWindow.String()})
+	case c.PreflightSettle < 2*time.Second || c.PreflightSettleMax < c.PreflightSettle || c.PreflightSettleMax > 5*time.Minute:
+		return o, apperr.Failed("invalid_argument", "--preflight-settle must be at least 2s, and --preflight-settle-max from there to 5m",
+			map[string]any{"preflight_settle": c.PreflightSettle.String(), "preflight_settle_max": c.PreflightSettleMax.String()})
+	}
+	if c.Base != "" {
+		bp, _, err := fanlib.LoadFile(c.Base)
+		if err != nil {
+			return o, fanFileError(c.Base, err)
+		}
+		if !(bp.MaxRPM > 0) {
+			return o, apperr.Failed("invalid_argument", "the --base fan has no max rpm to compare the port with", map[string]any{"file": c.Base})
+		}
+		o.BaseMaxRPM = bp.MaxRPM
+	}
+	return o, nil
+}
+
+// preflightInfo is the JSON form of a preflight result: the port, the rpm read, the band, and what each other
+// port counted (keyed by port number).
+func preflightInfo(pf measure.PreflightResult) map[string]any {
+	others := map[string]int64{}
+	for i, n := range pf.Others {
+		if i != pf.Port-1 {
+			others[strconv.Itoa(i+1)] = n
+		}
+	}
+	return map[string]any{"port": pf.Port, "rpm": pf.RPM, "band": []float64{pf.Band[0], pf.Band[1]}, "others": others,
+		"settled": pf.Settled, "settle_s": pf.SettleS}
+}
+
+// preflightRefused is the measurement_invalid of a port that does not look right at 100 %. Nothing is written:
+// there is no recording yet.
+func preflightRefused(pf measure.PreflightResult, port int) error {
+	info := preflightInfo(pf)
+	info["reason"] = pf.Why
+	readings := pf.Readings
+	if len(readings) > 60 {
+		readings = readings[len(readings)-60:]
+	}
+	info["readings"] = readings
+	return apperr.Failed("measurement_invalid", "preflight refused port "+strconv.Itoa(port)+": "+pf.Msg+"; nothing was written", map[string]any{"preflight": info})
 }
 
 // checkGapFlags refuses limits of the gap rule that cannot mean anything.

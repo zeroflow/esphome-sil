@@ -52,7 +52,8 @@ type Options struct {
 	// The faults. Each is off in the zero value.
 
 	// DropPublishes are the 1-based numbers of the S line publishes the device loses: the line is never sent,
-	// its records are a hole in the seq (D-15).
+	// its records are a hole in the seq (D-15). The publishes of the host's preflight hold (records of segment
+	// meterline.PreflightSeg) are neither counted nor dropped, so a test can name the publishes of its plan.
 	DropPublishes []int
 	// EndEarlyAt, when above 0, makes the device end its queue at the end of that plan segment index (the end
 	// event, 100 %) whatever has been queued, without waiting for another Q.
@@ -66,8 +67,10 @@ type Options struct {
 	SilentAfter time.Duration
 	// OmitEntity is the name of an entity the device does not offer.
 	OmitEntity string
-	// OtherPortPulsesPerS are the pulse rates of the ports other than Port, counted from device time zero.
+	// OtherPortPulsesPerS are the pulse rates of the ports other than Port, counted from device time
+	// OtherPortFrom (zero: from device time zero).
 	OtherPortPulsesPerS [4]float64
+	OtherPortFrom       time.Duration
 	// NoAbortAck makes the device obey an X command (everything to 100 %, the queue cleared) without publishing
 	// the fs abort event: the unacknowledged abort.
 	NoAbortAck bool
@@ -493,7 +496,7 @@ func (d *Device) record() meterline.Record {
 	}
 	for i, rate := range d.o.OtherPortPulsesPerS {
 		if i != d.o.Port-1 {
-			r.N[i] = int64(rate * d.now.Seconds())
+			r.N[i] = int64(rate * max(0, (d.now-d.o.OtherPortFrom).Seconds()))
 		}
 	}
 	r.N[d.o.Port-1] = d.plant.Pulses()
@@ -517,10 +520,13 @@ func (d *Device) flush(sc *apitest.ServerConn) {
 			n--
 		}
 		line := meterline.FormatSamples(d.batchBuf[:n])
+		hold := d.batchBuf[0].Seg == meterline.PreflightSeg
 		d.batchBuf = d.batchBuf[n:]
-		d.publishes++
-		if slices.Contains(d.o.DropPublishes, d.publishes) {
-			continue
+		if !hold {
+			d.publishes++
+			if slices.Contains(d.o.DropPublishes, d.publishes) {
+				continue
+			}
 		}
 		d.send(sc, apiproto.TextSensorStateResponse, apiproto.EncodeTextSensorState(keySamples, line, false))
 	}
