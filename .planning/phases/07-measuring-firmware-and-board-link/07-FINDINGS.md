@@ -1,9 +1,9 @@
 # Phase 7 findings (SC2, D-11)
 
 What the first real fan recordings show, through the whole Phase 6 chain (`run`, `fit`, `verify`, `report`), written
-down before the hardening plans (07-09..07-12) build on it. Dispositions are **proposals** until the maintainer
-confirms them at the 07-08 Task 3 checkpoint (see "Maintainer decision" at the end). This file names no device
-address, key, SSID or MAC.
+down before the hardening plans (07-09..07-12) build on it. The dispositions below were written as proposals and
+were **accepted by the maintainer on 2026-11-15** at the 07-08 Task 3 checkpoint (see "Maintainer decision" and
+"Inputs from 07-08 findings" at the end). This file names no device address, key, SSID or MAC.
 
 ## Setup
 
@@ -149,7 +149,7 @@ verdicts fail on the same four metrics, which is the central result of the first
 | ID | What | Evidence | Disposition | Owner |
 |----|------|----------|-------------|-------|
 | F-01 | The first rest is entered from the 100 % fail-safe: 13 pulses in it, so `compare.startDuty` flags the fan "running before the ramp_up" and scores the recording's start as the first ramp step (0.02) against the replay's real start | `start_duty` 0.08 (limit 0.02) in-sample, 0.07 hold-out; 13 counts in the first 0.23 s of both first rests; replay 0; 07-09's preflight makes this the normal entry | **fix-now** | gap plan (`/gsd-plan-phase 7 --gaps`): judge "running" on the tail of the rest (or ignore its first seconds) and/or start the replay from the recording's first state. Not in 07-09..07-12 as written |
-| F-02 | Start and stop duty are written `unobservable` (stand-ins 0.10 / 0.05 from the plain-P12 base) although the whole-recording objective clearly prefers other values: the G-IN-01 case. Both thresholds also lie between 11-bit levels (start in (0.0801, 0.0899], stop in (0.0699, 0.0801] of applied duty) | `stop.duty` neighbour 0.07 better by 572 noise variances; `start.duty` lower neighbour better by 611; `stop_duty_rms` 113, `start_duty_rms` 140 | **fix-now** | 07-11 (G-WR-01/02, G-IN-01, `TestRealStopDuty`). 07-11 as written moves the stop duty; the same move rule must cover `start.duty` (it uses the same `scanFlat`), or that half becomes a gap item |
+| F-02 | Start and stop duty are written `unobservable` (stand-ins 0.10 / 0.05 from the plain-P12 base) although the whole-recording objective clearly prefers other values: the G-IN-01 case. Both thresholds also lie between 11-bit levels (start in (0.0801, 0.0899], stop in (0.0699, 0.0801] of applied duty) | `stop.duty` neighbour 0.07 better by 572 noise variances; `start.duty` lower neighbour better by 611; `stop_duty_rms` 113, `start_duty_rms` 140 | **fix-now** | 07-11 (G-WR-01/02, G-IN-01, `TestRealStopDuty`). 07-11 as written moves the stop duty; the same move rule must cover `start.duty` (it uses the same `scanFlat`); **resolved 2026-11-15: 07-11 covers both** |
 | F-03 | The shipped profile `fans/arctic-p12-pwm-pst.toml` is the plain P12: its `--base` copies a wrong `[datasheet]` block (95.7 m3/h, 1.2 W, ref 1800 rpm) into a fit of the P12 Pro PST LN, and every assumed value (tau 1.0/2.5, coast 6.0, start delay 0.4, noise 20) is far from this fan. The datasheet "stops below 5 %" is not where this fan stops (7-8 %), nor where it starts (8-9 %) | fitted file, "Fan" table | **Phase 8** | a fan file for the ACFAN00343A/350A with its own datasheet block; until then the real fit is not promoted (D-09). `fit` itself is not at fault |
 | F-04 | Model form: acceleration is rate-limited, not first order (tau_up 4.9 s is a compromise: about 300 rpm/s just after a start, 30..120 mid-range); the start from rest has a kick (705 rpm at 0.09 against 495 settled) and a first-pulse latency of 0.38..0.48 s against a fitted `start.delay_s` of 0.047; the low end of `curve.up` is flat at 592 for 0.09..0.2 although the fan reads 525..585 there | `steady_up_0.15` 69.99; segments 8, 42, 95 are 61 % of the remaining rms after F-01/F-02; `rms_windowed` 61.7 even with hand-set thresholds | **decimal phase** (model iteration before Phase 8) | proposed `7.1`; alternative: Phase 8 with a relaxed `rms_windowed` floor, which would hide it |
 | F-05 | The "coast" is a delayed hard cut of the tach: full rate for 0.23 s after the duty drops, then 0 (a stop from 440 rpm cuts at 0.03 s). `coast_tau_s` 0.233 s is the delay in exponential clothing | first rests: 3,4,3,3 counts per 50 ms, then 0 from +0.28 s; 13-14 counts per stop | **accept** | fold into F-04's model iteration; 13 counts are 0.05 % of a recording |
@@ -236,5 +236,69 @@ the start and the stop are found on the stairs at the same applied levels in bot
 
 ## Maintainer decision
 
-Pending: the 07-08 Task 3 checkpoint. The maintainer confirms or amends each disposition above, the rec_schema decision, the plan-timing decision and the
-D-13 follow-up; the answer is recorded here with its date before 07-09..07-12 start.
+**Date:** 2026-11-15 (07-08 Task 3 checkpoint, `decision`, option `accept`). The maintainer was shown the dispositions table F-01..F-10, the
+rec_schema, plan-timing and 1 % stairs proposals and the fixture commit (f518f67), and the recommendation that 07-11 cover `start.duty` as well as
+`stop.duty` (F-02). Reply, verbatim:
+
+> Accept
+
+No amendment. Every disposition stands as proposed, with the 07-11 scope recommendation accepted with it. Resolved dispositions:
+
+| ID | Disposition (resolved) | Route |
+|----|------------------------|-------|
+| F-01 | **fix-now** | new gap plan via `/gsd-plan-phase 7 --gaps` (not in 07-09..07-12 as written) |
+| F-02 | **fix-now** | **07-11**, scope widened: the move rule covers `start.duty` as well as `stop.duty`, so the fix stays in one place (`scanFlat`) |
+| F-07 | **fix-now** | **07-09**: poll until the preflight reading is settled, or a settle of at least 20 s |
+| F-04 | **decimal phase** | model iteration, proposed number `7.1` (inserted with `/gsd-phase`, between Phase 7 and Phase 8) |
+| F-05 | **accept** | folded into F-04's model iteration |
+| F-10 | **accept** | informational |
+| F-03 | **Phase 8** | fan file for the ACFAN00343A/350A with its own datasheet block |
+| F-06 | **Phase 8** | tolerance and min-step rule (a `skipped` line for a dropped step may ride on any gap plan) |
+| F-08 | **Phase 8** | plan design: step dwell of at least 25 s for a fan this slow |
+| F-09 | **Phase 8** | tolerance pre-registration |
+
+Other proposals, all accepted:
+
+- **rec_schema (RESEARCH Open Question 6, OQ6-REC-SCHEMA): stays 1.** No field is added now. Firmware id, batch and fan label as optional header fields are
+  deferred to Phase 8 (reader change first, then a bump to `rec_schema 2` that keeps reading version 1, D-11).
+- **Plan timings: unchanged in Phase 7.** The two built-in plans stay as they are (D-10); F-08 (longer big-step dwell) is Phase 8's design question.
+- **D-13 ramp follow-up: the 1 % stairs stay.** No device ramp primitive, no decimal phase or `/gsd-quick` for one. The D-13 text needs no change.
+- **Fixtures: committed uncompressed**, as they are (1.31 MB and 1.24 MB, far under the 5 MB bar; FIXTURE-SIZE stays resolved).
+
+Follow-ups that exist because of this decision (none is created by 07-08 itself):
+
+1. **F-01 gap plan** (`/gsd-plan-phase 7 --gaps`): `compare.startDuty` must not call a fan "running before the ramp_up" on the strength of the first seconds of a rest that was
+   entered from the 100 % fail-safe; and/or the replay starts from the recording's first state. Closes the `start_duty` 0.08 / 0.07 failures.
+2. **Decimal phase 7.1** (`/gsd-phase` insert, "model iteration"): F-04 (rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`) and F-05
+   (the delayed hard cut of the tach).
+3. Both are recorded in `.planning/STATE.md` (Pending Todos) and in `deferred-items.md` of this phase.
+
+## Inputs from 07-08 findings
+
+Read by the executors of 07-09 and 07-11 (their PLAN.md files are not edited; this note is the amendment). Where it differs from the plan text, this note wins.
+
+**07-09 (run hardening), F-07 fix-now.** The plan's preflight settles 2 s at 100 % and then reads a 3 s window. On this fan that reads about 930 rpm after a stop
+(1 s windows 760, 930, 1110 ... 2000 at 16 s) and would be refused against the +/-30 % band of the 1800-2000 rpm base (1260 and up).
+
+- `preflight` waits for the reading to settle before it takes its window: poll the chosen port's 1 s rpm until two consecutive windows agree (the delta between them within
+  the noise of this recording, about 2 x 12.4 rpm, or 2 %), bounded at 30 s, **or** default `--preflight-settle` to at least 20 s. Either satisfies the maintainer's
+  disposition; the poll is preferred because it does not charge 20 s to a fan that is already at speed. A run that does not settle inside the bound refuses with
+  `measurement_invalid` and the readings.
+- State the settle rule and the 16 s spin-up of a stopped fan in the README, and add a test with a fake board whose rpm climbs over 16 s (first window must not be judged).
+- The preflight always leaves the fan at 100 % before segment 0, so every real run enters the first rest the way F-01 describes. That is fixed by the gap plan, not
+  here; 07-09 must not compensate for it in `run`.
+- Unchanged and still open for 07-09: dead-link handling of a bare `apiclient.Conn` (07-07 finding, `deferred-items.md`), the cross-check report in `run`'s JSON.
+
+**07-11 (fit rule), F-02 fix-now, scope widened.** The move rule must cover **both** duty thresholds, because `start.duty` and `stop.duty` use the same `scanFlat`.
+
+- Apply the corrected whole-recording profile (both candidates at their own minima) and the move branch to `start.duty` as well as `stop.duty`; the provenance text for a moved
+  value is "the whole recording prefers X" as in the plan. Pin it with `TestScanFlat` for both thresholds, not only the stop.
+- `TestRealStopDuty` (the plan's name) also reads the start-duty candidates from `testdata/real/arctic-p12-default-r1.ndjson`; add `TestRealStartDuty` or cover both in one
+  table. Expectations from the first fit (`## Stop-duty data for 07-11`): `stop.duty` 0.05 -> neighbour 0.07 better (delta -572.4), `start.duty` 0.10 -> lower neighbour better
+  (delta -610.5). Also resolve the two figures printed for one neighbour (the reason text 2.2e+03 against `identifiability` 1126.2).
+- The applied (11-bit) duties matter: the recordings put stop in (0.0699, 0.0801] and start in (0.0801, 0.0899]. A candidate that moves to a plan step (0.07, 0.09) is compared against
+  the applied 0.06986 / 0.08989 and must land on the right side; do not compare `duty >= 0.09` against an applied 0.08989.
+- Record the post-07-11 gaps and provenance for both thresholds in the "Stop-duty data" section of this file ("after 07-11").
+- Do not touch `FlatDelta`, the bands, the tolerance or the seeds (plan prohibition stands); a synthetic test that fails because a threshold correctly moved is updated to the rule.
+
+**Not for 07-09..07-12:** F-03, F-06, F-08, F-09 (Phase 8), F-04/F-05 (decimal phase 7.1), F-01 (gap plan).
