@@ -977,19 +977,243 @@ func (g *goldenFile) withValue(key, value string) *goldenFile {
 	return c
 }
 
+// pinInfo reads a pin node: GPIO18, 18, or a mapping with number:, mode: and inverted:.
+func pinInfo(n *yaml.Node) (num int, inverted bool, mode string, ok bool) {
+	num, _, ok = pinNumber(n)
+	if n != nil && n.Kind == yaml.MappingNode {
+		inverted = isTrue(mget(n, "inverted"))
+		if m := mget(n, "mode"); m != nil && m.Kind == yaml.ScalarNode {
+			mode = strings.ToUpper(m.Value)
+		}
+	}
+	return num, inverted, mode, ok
+}
+
+// ledcPin is a ledc output as the pin table sees it.
+type ledcPin struct {
+	pin      int
+	freq     string
+	inverted bool
+}
+
+// ledcByID returns the ledc outputs of a configuration by id.
+func ledcByID(root *yaml.Node) (map[string]ledcPin, error) {
+	out := map[string]ledcPin{}
+	for _, it := range items(mget(root, "output")) {
+		if p := mget(it, "platform"); p == nil || p.Value != "ledc" {
+			continue
+		}
+		id := scalarOf(mget(it, "id"))
+		num, inv, _, ok := pinInfo(mget(it, "pin"))
+		if !ok {
+			return nil, fmt.Errorf("ledc output %s: unreadable pin", id)
+		}
+		freq := strings.TrimSuffix(strings.ReplaceAll(strings.ToLower(scalarOf(mget(it, "frequency"))), " ", ""), "hz")
+		out[id] = ledcPin{pin: num, freq: freq, inverted: inv}
+	}
+	return out, nil
+}
+
+// distinct returns the value when all agree, "none" when there is none and mixed(...) otherwise.
+func distinct(vals []string) string {
+	seen := map[string]bool{}
+	var list []string
+	for _, v := range vals {
+		if !seen[v] {
+			seen[v] = true
+			list = append(list, v)
+		}
+	}
+	switch len(list) {
+	case 0:
+		return "none"
+	case 1:
+		return list[0]
+	}
+	sort.Strings(list)
+	return "mixed(" + strings.Join(list, ",") + ")"
+}
+
+// stockFilter reads a pulse_counter's filters list the way the product writes the factor: exactly one
+// `- multiply: <x>` entry.
+func stockFilter(pc *yaml.Node) string {
+	filters := items(mget(pc, "filters"))
+	if len(filters) != 1 || filters[0].Kind != yaml.MappingNode || len(filters[0].Content) != 2 || filters[0].Content[0].Value != "multiply" {
+		return "no-multiply-filter"
+	}
+	f, err := strconv.ParseFloat(filters[0].Content[1].Value, 64)
+	if err != nil {
+		return "no-multiply-filter"
+	}
+	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+func rootOf(text string) (*yaml.Node, error) {
+	var n yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &n); err != nil {
+		return nil, err
+	}
+	if n.Kind != yaml.DocumentNode || len(n.Content) != 1 || n.Content[0].Kind != yaml.MappingNode {
+		return nil, errors.New("not a YAML mapping")
+	}
+	return n.Content[0], nil
+}
+
+// firmwareTable extracts the pin table and the stock layout of meter-c6.yaml: pwm pins through the
+// fan_meter ports' outputs, tach pins from the ports, and the stock channels from the pulse_counters.
+func firmwareTable(c6Text string) (map[string]string, error) {
+	root, err := rootOf(c6Text)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", c6File, err)
+	}
+	outs, err := ledcByID(root)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", c6File, err)
+	}
+	ports := items(mpath(root, "fan_meter", "ports"))
+	if len(ports) != 4 {
+		return nil, fmt.Errorf("%s: fan_meter.ports has %d entries, want 4", c6File, len(ports))
+	}
+	tbl := map[string]string{}
+	var freqs, invs, modes, mults, intervals, stock []string
+	tach := map[int]int{} // pin -> port
+	for i, p := range ports {
+		id := scalarOf(mget(p, "output"))
+		o, ok := outs[id]
+		if !ok {
+			return nil, fmt.Errorf("%s: fan_meter.ports[%d].output %s is no ledc output", c6File, i, id)
+		}
+		num, _, mode, ok := pinInfo(mget(p, "tach_pin"))
+		if !ok {
+			return nil, fmt.Errorf("%s: fan_meter.ports[%d].tach_pin unreadable", c6File, i)
+		}
+		tbl[fmt.Sprintf("pwm%d", i+1)] = strconv.Itoa(o.pin)
+		tbl[fmt.Sprintf("tach%d", i+1)] = strconv.Itoa(num)
+		tach[num] = i + 1
+		freqs = append(freqs, o.freq)
+		invs = append(invs, strconv.FormatBool(o.inverted))
+		modes = append(modes, mode)
+	}
+	for _, it := range items(mget(root, "sensor")) {
+		if p := mget(it, "platform"); p == nil || p.Value != "pulse_counter" {
+			continue
+		}
+		num, _, mode, ok := pinInfo(mget(it, "pin"))
+		if !ok {
+			return nil, fmt.Errorf("%s: pulse_counter pin unreadable", c6File)
+		}
+		modes = append(modes, mode)
+		mults = append(mults, stockFilter(it))
+		intervals = append(intervals, strings.ToLower(scalarOf(mget(it, "update_interval"))))
+		if port, ok := tach[num]; ok {
+			stock = append(stock, strconv.Itoa(port))
+		} else {
+			stock = append(stock, fmt.Sprintf("unmatched(pin%d)", num))
+		}
+	}
+	sort.Strings(stock)
+	tbl["pwm_freq"] = distinct(freqs)
+	tbl["pwm_inverted"] = distinct(invs)
+	tbl["tach_mode"] = distinct(modes)
+	tbl["filters.multiply"] = distinct(mults)
+	tbl["update_interval"] = distinct(intervals)
+	tbl["stock_ports"] = strings.Join(stock, ",")
+	if tbl["stock_ports"] == "" {
+		tbl["stock_ports"] = "none"
+	}
+	return tbl, nil
+}
+
+var hwSpeedIDRe = regexp.MustCompile(`^fan([1-4])_speed$`)
+
+// hardwareTable extracts the same table from the product hardware package: ledc outputs pwm_fan1..4 and
+// pulse_counters fan1_speed..fan4_speed. It has no stock_ports.
+func hardwareTable(hwText string) (map[string]string, error) {
+	root, err := rootOf(hwText)
+	if err != nil {
+		return nil, fmt.Errorf("hardware package: %w", err)
+	}
+	outs, err := ledcByID(root)
+	if err != nil {
+		return nil, fmt.Errorf("hardware package: %w", err)
+	}
+	tbl := map[string]string{}
+	var freqs, invs, modes, mults, intervals []string
+	for n := 1; n <= 4; n++ {
+		o, ok := outs[fmt.Sprintf("pwm_fan%d", n)]
+		if !ok {
+			return nil, fmt.Errorf("hardware package: ledc output pwm_fan%d missing", n)
+		}
+		tbl[fmt.Sprintf("pwm%d", n)] = strconv.Itoa(o.pin)
+		freqs = append(freqs, o.freq)
+		invs = append(invs, strconv.FormatBool(o.inverted))
+	}
+	seen := 0
+	for _, it := range items(mget(root, "sensor")) {
+		if p := mget(it, "platform"); p == nil || p.Value != "pulse_counter" {
+			continue
+		}
+		m := hwSpeedIDRe.FindStringSubmatch(scalarOf(mget(it, "id")))
+		if m == nil {
+			continue
+		}
+		num, _, mode, ok := pinInfo(mget(it, "pin"))
+		if !ok {
+			return nil, fmt.Errorf("hardware package: pulse_counter %s pin unreadable", m[0])
+		}
+		seen++
+		tbl["tach"+m[1]] = strconv.Itoa(num)
+		modes = append(modes, mode)
+		mults = append(mults, stockFilter(it))
+		intervals = append(intervals, strings.ToLower(scalarOf(mget(it, "update_interval"))))
+	}
+	if seen != 4 {
+		return nil, fmt.Errorf("hardware package: %d pulse_counters named fanN_speed, want 4", seen)
+	}
+	tbl["pwm_freq"] = distinct(freqs)
+	tbl["pwm_inverted"] = distinct(invs)
+	tbl["tach_mode"] = distinct(modes)
+	tbl["filters.multiply"] = distinct(mults)
+	tbl["update_interval"] = distinct(intervals)
+	return tbl, nil
+}
+
+// tableDiffs names every key of keys whose value differs from the golden's.
+func tableDiffs(g *goldenFile, what string, got map[string]string, keys []string) []string {
+	var out []string
+	for _, k := range keys {
+		if got[k] != g.vals[k] {
+			out = append(out, fmt.Sprintf("%s: %s has %q, %s has %q", k, what, got[k], filepath.Base(g.path), g.vals[k]))
+		}
+	}
+	return out
+}
+
 // firmwareDiffs compares meter-c6.yaml with the golden, stock_ports included.
 func firmwareDiffs(g *goldenFile, c6Text string) ([]string, error) {
-	return nil, nil
+	tbl, err := firmwareTable(c6Text)
+	if err != nil {
+		return nil, err
+	}
+	return tableDiffs(g, c6File, tbl, goldenKeys), nil
 }
 
 // hardwareDiffs compares the golden with the product hardware package text (stock_ports excluded).
 func hardwareDiffs(g *goldenFile, ref, hwText string) ([]string, error) {
-	return nil, nil
+	tbl, err := hardwareTable(hwText)
+	if err != nil {
+		return nil, err
+	}
+	return tableDiffs(g, g.comments["file"]+" at ref "+ref, tbl, goldenKeys[:len(goldenKeys)-1]), nil
 }
 
 // shaDiffs compares the golden's recorded sha256 with the one of the hardware package at the ref.
 func shaDiffs(g *goldenFile, ref, sha string) []string {
-	return nil
+	if g.comments["sha256"] == sha {
+		return nil
+	}
+	return []string{fmt.Sprintf("hardware package %s at ref %s changed: sha256 %s, %s records %s; look at the pin table again and update the golden and meter-c6.yaml together",
+		g.comments["file"], ref, sha, filepath.Base(g.path), g.comments["sha256"])}
 }
 
 // pinMutation is a one-edit change of meter-c6.yaml that must show up as drift naming want.
