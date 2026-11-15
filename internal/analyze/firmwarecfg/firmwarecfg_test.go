@@ -11,15 +11,21 @@ package firmwarecfg_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
+	"go.yaml.in/yaml/v3"
+
+	"github.com/zeroflow/esphome-sil/internal/analyze/meterline"
 	"github.com/zeroflow/esphome-sil/internal/fwbuild"
 )
 
@@ -366,10 +372,497 @@ var mutations = []mutation{
 	{name: "fan_meter_port_without_ledc_channel", file: c6File, old: "      ledc_channel: 3\n", new: "", want: "ledc_channel"},
 }
 
+// fileDoc is one parsed firmware file.
+type fileDoc struct {
+	name string
+	root *yaml.Node // the top-level mapping
+}
+
+// parseFirmware parses the texts into yaml.Node trees. The custom tags (!secret, !include, !lambda,
+// !env_var) stay as tagged scalars.
+func parseFirmware(texts map[string]string) ([]fileDoc, error) {
+	var docs []fileDoc
+	for _, name := range []string{commonFile, c6File} {
+		var n yaml.Node
+		if err := yaml.Unmarshal([]byte(texts[name]), &n); err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		if n.Kind != yaml.DocumentNode || len(n.Content) != 1 || n.Content[0].Kind != yaml.MappingNode {
+			return nil, fmt.Errorf("%s: not a YAML mapping", name)
+		}
+		docs = append(docs, fileDoc{name: name, root: n.Content[0]})
+	}
+	return docs, nil
+}
+
+// mget returns the value of key in a mapping node, or nil.
+func mget(n *yaml.Node, key string) *yaml.Node {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return n.Content[i+1]
+		}
+	}
+	return nil
+}
+
+// mpath follows a chain of mapping keys.
+func mpath(n *yaml.Node, keys ...string) *yaml.Node {
+	for _, k := range keys {
+		n = mget(n, k)
+	}
+	return n
+}
+
+// mcount counts the entries of a mapping with the given key (duplicates are legal for a Node tree).
+func mcount(n *yaml.Node, key string) int {
+	c := 0
+	if n != nil && n.Kind == yaml.MappingNode {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == key {
+				c++
+			}
+		}
+	}
+	return c
+}
+
+// items returns the elements of a sequence node.
+func items(n *yaml.Node) []*yaml.Node {
+	if n == nil || n.Kind != yaml.SequenceNode {
+		return nil
+	}
+	return n.Content
+}
+
+// walkKeys calls fn for every mapping entry at any depth.
+func walkKeys(n *yaml.Node, fn func(k, v *yaml.Node)) {
+	if n == nil {
+		return
+	}
+	switch n.Kind {
+	case yaml.DocumentNode, yaml.SequenceNode:
+		for _, c := range n.Content {
+			walkKeys(c, fn)
+		}
+	case yaml.MappingNode:
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			fn(n.Content[i], n.Content[i+1])
+			walkKeys(n.Content[i+1], fn)
+		}
+	}
+}
+
+func isTrue(n *yaml.Node) bool {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return false
+	}
+	switch strings.ToLower(n.Value) {
+	case "true", "yes", "on":
+		return true
+	}
+	return false
+}
+
+func isFalse(n *yaml.Node) bool {
+	if n == nil || n.Kind != yaml.ScalarNode {
+		return false
+	}
+	switch strings.ToLower(n.Value) {
+	case "false", "no", "off":
+		return true
+	}
+	return false
+}
+
+func scalarOf(n *yaml.Node) string {
+	if n == nil {
+		return "missing"
+	}
+	if n.Kind != yaml.ScalarNode {
+		return "a non-scalar value"
+	}
+	return n.Value
+}
+
+// pinNumber reads a pin given as GPIO18, 18, or a mapping with number: and allow_other_uses:.
+func pinNumber(n *yaml.Node) (num int, allowOther bool, ok bool) {
+	if n == nil {
+		return 0, false, false
+	}
+	if n.Kind == yaml.MappingNode {
+		allowOther = isTrue(mget(n, "allow_other_uses"))
+		n = mget(n, "number")
+		if n == nil {
+			return 0, allowOther, false
+		}
+	}
+	if n.Kind != yaml.ScalarNode {
+		return 0, allowOther, false
+	}
+	v, err := strconv.Atoi(strings.TrimPrefix(strings.ToUpper(n.Value), "GPIO"))
+	if err != nil {
+		return 0, allowOther, false
+	}
+	return v, allowOther, true
+}
+
+// report collects violations.
+type report struct{ out []string }
+
+// at records a violation at a node (its line is appended).
+func (r *report) at(f fileDoc, n *yaml.Node, format string, args ...any) {
+	msg := f.name + ": " + fmt.Sprintf(format, args...)
+	if n != nil {
+		msg += fmt.Sprintf(" (line %d)", n.Line)
+	}
+	r.out = append(r.out, msg)
+}
+
+// global records a violation that belongs to no single file.
+func (r *report) global(format string, args ...any) {
+	r.out = append(r.out, fmt.Sprintf(format, args...))
+}
+
+// requireAt demands that path exists in at least one file and that every file that has it satisfies
+// ok. It covers both the package file and the platform file, whichever of them sets the key.
+func requireAt(r *report, docs []fileDoc, path []string, want string, ok func(*yaml.Node) bool) {
+	dotted := strings.Join(path, ".")
+	found := false
+	for _, d := range docs {
+		n := mpath(d.root, path...)
+		if n == nil {
+			continue
+		}
+		found = true
+		if !ok(n) {
+			r.at(d, n, "%s = %s, want %s", dotted, scalarOf(n), want)
+		}
+	}
+	if !found {
+		r.global("%s missing in %s and %s, want %s", dotted, commonFile, c6File, want)
+	}
+}
+
+func scalarIs(want string) func(*yaml.Node) bool {
+	return func(n *yaml.Node) bool {
+		return n.Kind == yaml.ScalarNode && strings.ReplaceAll(strings.ToLower(n.Value), " ", "") == want
+	}
+}
+
+// forbiddenAnywhere are keys that must not appear anywhere in either file: they would write flash,
+// open a provisioning path, or pull in a component the instrument must not carry.
+var forbiddenAnywhere = []string{
+	"fan", "restore_mode", "on_boot",
+	"globals", "captive_portal", "improv_serial", "esp32_improv", "json", "web_server", "mqtt", "http_request",
+}
+
+// forbiddenInCommon are keys the package file shared with the host twin must not hold.
+var forbiddenInCommon = []string{"wifi", "ota", "esp32", "fan_meter"}
+
+var failsafeCallRe = regexp.MustCompile(`id\(\s*\w+\s*\)\.failsafe\(\s*"disconnect"\s*\)`)
+
 // checkFirmware parses the two YAMLs and returns every rule violation, each naming file, key path and
-// expected value.
+// expected value. Rules: MEAS-02 (no flash writes by configuration, fail-safe wiring), MEAS-03
+// (measurement defaults), D-16 and D-18.
 func checkFirmware(texts map[string]string) ([]string, error) {
-	return nil, nil
+	docs, err := parseFirmware(texts)
+	if err != nil {
+		return nil, err
+	}
+	r := &report{}
+	checkForbiddenKeys(r, docs)
+	checkWifiAndApi(r, docs)
+	checkDisconnect(r, docs)
+	checkEntityNames(r, docs)
+	checkPulseCounters(r, docs)
+	checkPins(r, docs)
+	checkLedc(r, docs)
+	checkFanMeter(r, docs)
+	return r.out, nil
+}
+
+// checkForbiddenKeys: no flash-writing or provisioning component, no restore_value true, and the
+// package file stays free of what only a platform file may hold.
+func checkForbiddenKeys(r *report, docs []fileDoc) {
+	for _, d := range docs {
+		walkKeys(d.root, func(k, v *yaml.Node) {
+			for _, bad := range forbiddenAnywhere {
+				if k.Value == bad {
+					r.at(d, k, "forbidden key %q (the firmware persists no state and has no boot automation or provisioning path)", bad)
+				}
+			}
+			if k.Value == "restore_value" && isTrue(v) {
+				r.at(d, k, "restore_value is true, want false or absent (a true value writes flash)")
+			}
+		})
+	}
+	for _, d := range docs {
+		if d.name != commonFile {
+			continue
+		}
+		walkKeys(d.root, func(k, v *yaml.Node) {
+			for _, bad := range forbiddenInCommon {
+				if k.Value == bad {
+					r.at(d, k, "forbidden key %q (the shared package holds no platform part; a list here would be concatenated into the platform file's)", bad)
+				}
+			}
+			if k.Value == "platform" && (v.Value == "ledc" || v.Value == "pulse_counter") {
+				r.at(d, v, "forbidden platform %q (belongs to the platform file)", v.Value)
+			}
+		})
+	}
+}
+
+// checkWifiAndApi: the Wi-Fi and API defaults that keep the measurement jitter-free and the board up.
+func checkWifiAndApi(r *report, docs []fileDoc) {
+	for _, d := range docs {
+		if n := mpath(d.root, "wifi", "fast_connect"); isTrue(n) {
+			r.at(d, n, "wifi.fast_connect = true, want false or absent")
+		}
+	}
+	requireAt(r, docs, []string{"wifi", "power_save_mode"}, "none", scalarIs("none"))
+	requireAt(r, docs, []string{"api", "batch_delay"}, "0ms", scalarIs("0ms"))
+	requireAt(r, docs, []string{"api", "reboot_timeout"}, "0s", scalarIs("0s"))
+	requireAt(r, docs, []string{"api", "encryption", "key"}, "a !secret key", func(n *yaml.Node) bool {
+		return n.Kind == yaml.ScalarNode && n.Tag == "!secret" && n.Value != ""
+	})
+}
+
+// checkDisconnect: the disconnect fail-safe fires only when no client holds a state subscription, and
+// calls the meter's fail-safe.
+func checkDisconnect(r *report, docs []fileDoc) {
+	found := false
+	for _, d := range docs {
+		n := mpath(d.root, "api", "on_client_disconnected")
+		if n == nil {
+			continue
+		}
+		found = true
+		cond, call := false, false
+		for _, step := range items(n) {
+			ifn := mget(step, "if")
+			if ifn == nil {
+				continue
+			}
+			if isTrue(mpath(ifn, "condition", "not", "api.connected", "state_subscription_only")) {
+				cond = true
+				for _, s := range items(mget(ifn, "then")) {
+					if l := mget(s, "lambda"); l != nil && failsafeCallRe.MatchString(l.Value) {
+						call = true
+					}
+				}
+			}
+		}
+		if !cond {
+			r.at(d, n, "api.on_client_disconnected: want an if with condition not / api.connected / state_subscription_only: true")
+		}
+		if cond && !call {
+			r.at(d, n, "api.on_client_disconnected: want a lambda calling id(<meter>).failsafe(\"disconnect\") in that if's then")
+		}
+	}
+	if !found {
+		r.global("api.on_client_disconnected missing in %s and %s, want the disconnect fail-safe", commonFile, c6File)
+	}
+}
+
+// namesOf returns the name: scalars of the entries of a top-level list across the files.
+func namesOf(docs []fileDoc, key string) map[string]bool {
+	out := map[string]bool{}
+	for _, d := range docs {
+		for _, it := range items(mget(d.root, key)) {
+			if n := mget(it, "name"); n != nil && n.Kind == yaml.ScalarNode {
+				out[n.Value] = true
+			}
+		}
+	}
+	return out
+}
+
+// checkEntityNames: the entity names are the contract with the host side (meterline constants).
+func checkEntityNames(r *report, docs []fileDoc) {
+	want := []struct{ list, name, constant string }{
+		{"text", meterline.EntityCommand, "EntityCommand"},
+		{"text_sensor", meterline.EntitySamples, "EntitySamples"},
+		{"text_sensor", meterline.EntityEvents, "EntityEvents"},
+		{"text_sensor", meterline.EntityInfo, "EntityInfo"},
+	}
+	for _, w := range want {
+		if !namesOf(docs, w.list)[w.name] {
+			r.global("entity name %q (meterline.%s) not found under %s in %s or %s", w.name, w.constant, w.list, commonFile, c6File)
+		}
+	}
+	ports := fanMeterPins(docs)
+	for _, pc := range pulseCounters(docs) {
+		num, _, ok := pinNumber(mget(pc.node, "pin"))
+		port := 0
+		for i, p := range ports {
+			if ok && p == num {
+				port = i + 1
+			}
+		}
+		name := mget(pc.node, "name")
+		if port == 0 {
+			r.at(pc.doc, pc.node, "pulse_counter pin is no tach pin of a fan_meter port, want the pin of port 1..%d", len(ports))
+			continue
+		}
+		if name == nil || name.Value != meterline.EntityStock(port) {
+			r.at(pc.doc, pc.node, "pulse_counter on the tach pin of port %d: name = %s, want %q (meterline.EntityStock)", port, scalarOf(name), meterline.EntityStock(port))
+		}
+	}
+}
+
+type pulseCounter struct {
+	doc  fileDoc
+	node *yaml.Node
+}
+
+func pulseCounters(docs []fileDoc) []pulseCounter {
+	var out []pulseCounter
+	for _, d := range docs {
+		for _, it := range items(mget(d.root, "sensor")) {
+			if p := mget(it, "platform"); p != nil && p.Value == "pulse_counter" {
+				out = append(out, pulseCounter{d, it})
+			}
+		}
+	}
+	return out
+}
+
+// fanMeterPins returns the tach pin number of each fan_meter port, in port order.
+func fanMeterPins(docs []fileDoc) []int {
+	var out []int
+	for _, d := range docs {
+		for _, p := range items(mpath(d.root, "fan_meter", "ports")) {
+			num, _, ok := pinNumber(mget(p, "tach_pin"))
+			if !ok {
+				num = -1
+			}
+			out = append(out, num)
+		}
+	}
+	return out
+}
+
+// checkPulseCounters: the stock cross-check counts by interrupt (no PCNT unit), applies the factor as
+// the product does (a multiply filter) and reports once per second.
+func checkPulseCounters(r *report, docs []fileDoc) {
+	pcs := pulseCounters(docs)
+	if len(pcs) == 0 {
+		r.global("no pulse_counter sensor in %s or %s, want at least one stock cross-check channel", commonFile, c6File)
+	}
+	for _, pc := range pcs {
+		if v := mget(pc.node, "use_pcnt"); !isFalse(v) {
+			r.at(pc.doc, pc.node, "pulse_counter use_pcnt = %s, want false (all four PCNT units belong to fan_meter)", scalarOf(v))
+		}
+		if v := mget(pc.node, "update_interval"); v == nil || !scalarIs("1s")(v) {
+			r.at(pc.doc, pc.node, "pulse_counter update_interval = %s, want 1s", scalarOf(v))
+		}
+		filters := items(mget(pc.node, "filters"))
+		okFilters := len(filters) == 1 && filters[0].Kind == yaml.MappingNode && len(filters[0].Content) == 2 &&
+			filters[0].Content[0].Value == "multiply"
+		if okFilters {
+			f, err := strconv.ParseFloat(filters[0].Content[1].Value, 64)
+			okFilters = err == nil && f == 0.5
+		}
+		if !okFilters {
+			got := fmt.Sprintf("%d entries", len(filters))
+			if len(filters) == 1 && filters[0].Kind == yaml.MappingNode && len(filters[0].Content) >= 2 {
+				got = fmt.Sprintf("`- %s: %s`", filters[0].Content[0].Value, scalarOf(filters[0].Content[1]))
+			}
+			r.at(pc.doc, pc.node, "pulse_counter filters: want exactly one entry `- multiply: 0.5` (the product's placement of the factor), got %s", got)
+		}
+	}
+}
+
+// checkPins: a pin used twice carries allow_other_uses at every use, a pin used once carries none.
+func checkPins(r *report, docs []fileDoc) {
+	type use struct {
+		doc   fileDoc
+		node  *yaml.Node
+		allow bool
+	}
+	uses := map[int][]use{}
+	for _, d := range docs {
+		walkKeys(d.root, func(k, v *yaml.Node) {
+			if k.Value != "pin" && k.Value != "tach_pin" {
+				return
+			}
+			num, allow, ok := pinNumber(v)
+			if !ok {
+				r.at(d, k, "%s: unreadable pin", k.Value)
+				return
+			}
+			uses[num] = append(uses[num], use{d, k, allow})
+		})
+	}
+	nums := make([]int, 0, len(uses))
+	for num := range uses {
+		nums = append(nums, num)
+	}
+	sort.Ints(nums)
+	for _, num := range nums {
+		us := uses[num]
+		for _, u := range us {
+			switch {
+			case len(us) > 1 && !u.allow:
+				r.at(u.doc, u.node, "pin %d is used %d times, want allow_other_uses: true at every use", num, len(us))
+			case len(us) == 1 && u.allow:
+				r.at(u.doc, u.node, "pin %d is used once, want no allow_other_uses", num)
+			}
+		}
+	}
+}
+
+// checkLedc: four fan PWM outputs with an explicit channel at 25 kHz (the product's setting).
+func checkLedc(r *report, docs []fileDoc) {
+	count := 0
+	for _, d := range docs {
+		for _, it := range items(mget(d.root, "output")) {
+			if p := mget(it, "platform"); p == nil || p.Value != "ledc" {
+				continue
+			}
+			count++
+			id := scalarOf(mget(it, "id"))
+			if ch := mget(it, "channel"); ch == nil {
+				r.at(d, it, "ledc output %s: channel missing, want an explicit channel", id)
+			}
+			if f := mget(it, "frequency"); f == nil || !scalarIs("25000hz")(f) {
+				r.at(d, it, "ledc output %s: frequency = %s, want \"25000 Hz\"", id, scalarOf(f))
+			}
+		}
+	}
+	if count != 4 {
+		r.global("ledc outputs: want 4 (one per fan port), got %d", count)
+	}
+}
+
+// checkFanMeter: the platform file holds exactly one fan_meter block with exactly four complete ports.
+func checkFanMeter(r *report, docs []fileDoc) {
+	var c6 fileDoc
+	for _, d := range docs {
+		if d.name == c6File {
+			c6 = d
+		}
+	}
+	if n := mcount(c6.root, "fan_meter"); n != 1 {
+		r.at(c6, nil, "%d fan_meter blocks, want exactly 1", n)
+		return
+	}
+	block := mget(c6.root, "fan_meter")
+	ports := items(mget(block, "ports"))
+	if len(ports) != 4 {
+		r.at(c6, mget(block, "ports"), "fan_meter.ports: want exactly 4 entries, got %d", len(ports))
+	}
+	for i, p := range ports {
+		for _, key := range []string{"output", "tach_pin", "ledc_channel"} {
+			if mget(p, key) == nil {
+				r.at(c6, p, "fan_meter.ports[%d]: %s missing", i, key)
+			}
+		}
+	}
 }
 
 func TestFirmwareConfig(t *testing.T) {
