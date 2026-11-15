@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-09-PLAN.md
-last_updated: "2026-11-15T15:36:32.639Z"
+stopped_at: Completed 07-10-PLAN.md
+last_updated: "2026-11-15T16:14:34.918Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: 6701ccb6652d15f37e29a63a882a827d979b990a
+state_head: ab40b931d70dd14b42427d58276fc38829e5a952
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 43
+  completed_plans: 44
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 10 of 13 done (07-09 complete; next 07-10 and 07-11 in wave 6, then 07-12)
+Plan: 11 of 13 done (07-10 complete; next 07-11 in wave 6, then 07-12)
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -142,6 +142,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P07 | multi-session (bench waits) | 3 tasks | 4 files |
 | Phase 07 P08 | multi-session (bench recordings) | 3 tasks | 6 files |
 | Phase 07 P09 | one session | 3 tasks | 16 files |
+| Phase 07 P10 | n/a | 2 tasks | 18 files |
 
 ## Accumulated Context
 
@@ -332,6 +333,9 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-09: preflight hold is queued under reserved segment 1999 and ended with X; a refused preflight writes nothing, other post-dial failures keep the partial recording as <out>.invalid
 - [Phase 07]: 07-09: NewNativeBoard drops the board's replay of the last session behind an I barrier before the first command
 - [Phase 07]: 07-09: abort criterion judged on the applied level within 3 s of fs=abort (S4 precedent); with a second client attached the board does not run its disconnect fail-safe, so the explicit X matters
+- [Phase 07]: 07-10: the host twin counts pulses by integrating the pushed portN.rpm in sim_bus mode: count (sum rpm*ppr*dt / 6e7, floor, reset on bus connect and disconnect); no new bus channel, protocol unchanged
+- [Phase 07]: 07-10: a mode: count sensor may share portN.rpm with the stock speed sensor (check_unique_channels exempts it; the manifest carries the chan twice, the simulator keeps the first)
+- [Phase 07]: 07-10: the host backend samples and switches from FanMeter::loop() via MeterBackend::poll() with loop_interval 5ms; the C6 timing claims (S6) are not made for the host; firmware id host-<esphome>
 
 ### Pending Todos
 
@@ -381,8 +385,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T15:36:32.566Z
-Stopped at: Completed 07-09-PLAN.md
+Last session: 2026-11-15T16:14:34.843Z
+Stopped at: Completed 07-10-PLAN.md
 Resume file: None
 
 ## Needs Human
