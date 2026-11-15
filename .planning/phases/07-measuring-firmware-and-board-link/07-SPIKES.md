@@ -31,7 +31,7 @@ S0 is judged against it as written, and the consequence for what S0 proves is st
 | S1 | pass | none | PCNT vs stock ISR within 0.012 % idle and 0.006 % under load; no crosstalk; load windows within 1.17 pulses |
 | S2 | pass | none | 5 of 7 pairs meet all four criteria; chosen 50 ms x 10; run defaults changed to match |
 | S3 | pass | none | cold build 365 s, offline rebuild 5 s |
-| S4 | 07-07 | | fail-safe |
+| S4 | fail (S4b) | R-S4-FAILSAFE, waiting for the maintainer | kill -9: firmware fail-safe in 87 ms and applied level at max after 13 ms, but the fan needs 10.0 s to reach 90 % (limit 3 s); S4a, c, d, stray and audit not yet run |
 | S5 | pass | none | 11-bit ledc, 25000 Hz, go k equals Quantise(d, 2047) at all six duties |
 | S6 | pass | none | switch spacing 999980..1000323 us, host-to-effect p99 18.5 ms |
 
@@ -67,6 +67,8 @@ same pulses. Whether 2 pulses per revolution is the **fan's** true ppr cannot be
 inside 1530..2070 only by that band, and the P12 Pro's rated maximum speed was not read from its label or datasheet here. If the Pro's maximum were
 about twice or half of 2018 rpm, ppr would be 1 or 4; the maintainer confirms the rated speed of ACFAN00350A (the label or the Arctic datasheet) before
 07-08 reads this value as the fan's true speed. The route R-S0-PPR is not triggered by the data.
+
+**Datasheet confirmation (maintainer, after 07-06).** The fan is the ARCTIC P12 Pro PST LN; ACFAN00350A is the 5-pack and ACFAN00343A the single fan's datasheet page. Datasheet: 450-2000 rpm, 2 pulses per revolution (the maintainer says that is standard), a 0 dB mode in which the fan stops below 5 % duty, start voltage 3.3 V, 0.11 A at 12 V. The measured 2018 rpm at 100 % matches the rated 2000 rpm, so 2 PPR is confirmed as the fan's own value and the route R-S0-PPR does not apply: the open item above is closed. Below 5 % duty a reading of 0 rpm is the fan's designed stop, not a tach fault. The S4 tests hold 20 % and are not affected.
 
 **Decision.** The 07-04 pins decision stands (`pins:rev40a-b-sample`). No firmware change.
 
@@ -154,7 +156,26 @@ Rebuild with the real secrets on 2026-11-15 (offline, same cache): exit 0, `firm
 
 ## S4: fail-safe
 
-07-07.
+**Question.** With no host attached, does the measuring firmware bring every fan to 100 % when its client goes away (killed, aborted, silently dead) and on boot, does it write no flash, and can a stray connection neither hold it nor trip it (MEAS-02, D-18, SC3)?
+
+**Procedure.** `internal/analyze/measure/bench_failsafe_test.go`. The client that is killed or stopped is a child process (the test binary re-run as `TestBenchHelperClient`, env `SIL_BENCH_HELPER=hold:1:0.2:600000`): it aborts whatever ran, holds port 1 at 0.2 and prints the device time and port 1 count of every sample batch. The parent waits until the child's own trailing 2 s read below 50 % of the S0 reading (2018.3 rpm), then acts, and connects only after the child's connection is gone, so its own connection cannot keep the board "connected". It sends `I` after connecting, because the board republishes its info text only on boot, `I` and `C`, not on a fail-safe (the text read at connect time can be hours old). "Back at 100 %" is measured on device time: the first record at or after the fail-safe whose trailing 0.5 s of port 1 counts read at least 90 % of the S0 reading (a 1 s window is recorded as well). The applied level `k` the board reports in its records is recorded next to it: it shows what the firmware wrote to the ledc output, independent of what the fan does with it.
+
+**Criteria (inclusive).** (a) boot: fs=boot, first full second of records at least 90 % of S0, count since boot consistent with full speed from 5 s on; (b) kill -9: fs=disconnect, at least 90 % within 3 s of device time after the fail-safe; (c) X: fs=abort, at least 90 % within 2 s; (d) silent link (SIGSTOP): fs=disconnect within 155 s of the child's last record; stray: no duty change, no fail-safe; audit: no `Writing N items ... W written` line with W above 0.
+
+| Sub-row | Measured | Limit | Verdict |
+|---------|----------|-------|---------|
+| S4b fail-safe event | `fs=disconnect` at device time 87 ms after the child's last received record (three runs: 118, 60 and 87 ms) | fs=disconnect | pass |
+| S4b applied level (firmware side) | records report `k` = 2047 = max from **13 ms** after the fail-safe (the last record before it: 409 = 0.2) | recorded | |
+| S4b port 1 back at 90 % (fan side) | 1860 rpm (>= 1816) reached **10013 ms** after the fail-safe; 840-900 rpm at +1 s, 1140 at +4 s, 1440 at +6 s, 1680 at +8 s, 1920 at +12 s, 2040 at +16 s (500 ms windows); the same with a 1 s window | <= 3000 ms | **fail** (route R-S4-FAILSAFE) |
+| S4c abort (X) | not run: the plan stopped at the S4b miss | fs=abort, <= 2000 ms | pending |
+| S4d silent link (SIGSTOP) | not run | <= 155 s | pending |
+| S4 stray connection | not run | no duty change, no fail-safe | pending |
+| S4 flash audit | not run | written = 0 | pending |
+| S4a boot | not run (needs the power cycle, Task 2) | see criteria | pending |
+
+**Reading of the S4b miss.** The firmware did its part within milliseconds: the board noticed the killed client, wrote 100 % to all four ports (`k` = max in the very next record, 13 ms after the event) and reported `fs=disconnect`. What the 3 s limit cannot be met by is the fan: the P12 Pro PST accelerates by about 90..150 rpm per second from the 0.2 duty speed (~900 rpm), so 90 % of its 100 % speed (1816 rpm) is reached after about 10 s whatever the board does. The same acceleration shows in S1 and S0, which discard the first 10..15 s after a step to 100 %. The limit was written for a fan that spins up in a second or two. Nothing in the firmware, the limits or the tests was changed to make S4b pass.
+
+**Route R-S4-FAILSAFE (07-07 planning notes): waiting for the maintainer.** The route's action (`/gsd-debug` on the fail-safe wiring, rebuild, OTA) does not fit the evidence: the wiring works. The decision is the maintainer's: (1) accept the fan's own spin-up and judge S4b/S4c on the board's applied level (`k` = max within 3 s / 2 s of the fail-safe) with the fan's 10 s to 90 % recorded as a property of ACFAN00350A, or (2) keep the fan-speed criterion and its limits as written (S4b and S4c then stay fail for this fan), or (3) another criterion. The tests judge the fan's speed as written; they are unchanged. D-18 context: the board cools nothing, and a fan that spins up in 10 s after a host loss is a property of the fan.
 
 ## S5: ledc depth, frequency, applied duty
 
