@@ -336,3 +336,19 @@ Read by the executors of 07-09 and 07-11 (their PLAN.md files are not edited; th
 - Do not touch `FlatDelta`, the bands, the tolerance or the seeds (plan prohibition stands); a synthetic test that fails because a threshold correctly moved is updated to the rule.
 
 **Not for 07-09..07-12:** F-03, F-06, F-08, F-09 (Phase 8), F-04/F-05 (decimal phase 7.1), F-01 (gap plan).
+
+## Host leg of ANLZ-07 (07-12, 2026-11-15)
+
+The opt-in host leg (`make e2e-meter-recovery`: synthetic Arctic, seed 21, `meter-host.yaml` under `sil up` with ports 2 to 4 unplugged, the real `sil fan-analyze run` with preflight and gap rule on, default plan, then `fit.Run` with the shipped Arctic as base and `fit.CheckRecovery` with the unchanged Phase 6 bands) ran once, 1231 s. The recording was clean (0 holes); spacing p99 |dt - 50 ms| = 4.4 ms. The gate FAILED on three values; all 22 curve points and every other parameter are within band.
+
+| Parameter | Truth | Fitted | Band |
+|---|---|---|---|
+| `dynamics.coast_tau_s` | 6 | 2.53 | +/-0.9 |
+| `start.delay_s` | 0.4 | 0.104 | +/-0.2 |
+| `tach.noise_rpm` | 20 | 0 | +/-6 |
+
+**Hypothesis (not confirmed).** `SimCountSensor` (`components/sim_bus/sim_sensor.cpp`) integrates the engine's whole-pulse 50 ms frames piecewise-constant, and the 5 ms host loop samples that count; the sampling aliases against the 50 ms grid. Such a count path would smear the coast tail and the first-pulse latency (coast tau, start delay) and would flatten the pulse jitter the noise estimate is read from (noise 0). The fake-board legs do not go through this path and pass the same bands (TestRecoveryBands, TestRecoveryBandsQuantised).
+
+**Maintainer decision (verbatim): "Gap item + diagnostic (Recommended)".** Its description: record the 3 misses as known. TestMeterRecovery stays as an opt-in diagnostic and the bands stay unchanged. Open a gap item for the host twin's count path (sim_sensor.cpp, frame/sample alignment), to be diagnosed with SIL_E2E_KEEP_DIR. Phase 7 can close.
+
+**How the test carries it.** No band was widened, nothing was tuned (RESEARCH A9, plan prohibition). `TestMeterRecovery` still runs the full `fit.CheckRecovery` and logs every row. The three named misses are logged as `known (gap item)` and do not fail the test; it fails on any other miss, and on a known parameter that gets worse than the recorded error plus its band (`knownRecoveryMisses` and `classifyRecovery` in `e2e/meter_recovery_test.go`, pinned without a board by `TestMeterRecoveryKnownMisses`). A known value back inside its band logs `CLEARED`, the signal to empty the list. The gap item is in `deferred-items.md` ("host-twin count path"). The host leg being opt-in, none of this is in `make check` or the default `make e2e`.

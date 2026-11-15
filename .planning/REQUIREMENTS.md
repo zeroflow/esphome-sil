@@ -42,11 +42,11 @@
 ### Measuring Firmware and Board Link (MEAS)
 
 - [x] **MEAS-01**: Before the firmware is built out, short spikes on a real Rev 4.0 (ESP32-C6) board answer: tach count fidelity under Wi-Fi load, achievable sample rate, cold-cache ESP32-C6 (esp-idf) build, fail-safe behaviour; results recorded and acted on (amended 2026-11-14, Phase 7 D-05: the bench board is Rev 4.0, not Rev 3.3 / ESP32-S2)
-- [ ] **MEAS-02**: A measuring firmware for the Rev 4.0 (ESP32-C6) board (`analyze/firmware/`) sets all fans to 100 % on boot and when the client disconnects, without the host and without flash writes
+- [x] **MEAS-02**: A measuring firmware for the Rev 4.0 (ESP32-C6) board (`analyze/firmware/`) sets all fans to 100 % on boot and when the client disconnects, without the host and without flash writes
 - [x] **MEAS-03**: The measuring firmware runs step, start and stop sequences on the device and delivers fast, device-timestamped tach counts with sequence numbers; one stock `pulse_counter` channel stays as cross-check
-- [ ] **MEAS-04**: `make analyze-firmware` builds it through the pinned ESPHome image; the one-time toolchain fetch is a documented locality exception, later builds work offline
-- [ ] **MEAS-05**: A Go native API client (Noise only, answers keepalive pings, entities by name) talks to the board and is contract-tested against the host firmware `sil up` runs
-- [ ] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; an aborted run leaves the fans at 100 %
+- [x] **MEAS-04**: `make analyze-firmware` builds it through the pinned ESPHome image; the one-time toolchain fetch is a documented locality exception, later builds work offline
+- [x] **MEAS-05**: A Go native API client (Noise only, answers keepalive pings, entities by name) talks to the board and is contract-tested against the host firmware `sil up` runs
+- [x] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; an aborted run leaves the fans at 100 %
 
 ### Calibration Campaign (CAL)
 
@@ -105,13 +105,13 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ANLZ-04 | Phase 6 | Complete |
 | ANLZ-05 | Phase 6 | Complete |
 | ANLZ-06 | Phase 6 | Complete |
-| ANLZ-07 | Phase 7 | Pending |
+| ANLZ-07 | Phase 7 | Partial: fake-board legs pass, host leg carries 3 known misses (gap item, open) |
 | MEAS-01 | Phase 7 | Complete |
-| MEAS-02 | Phase 7 | Pending |
+| MEAS-02 | Phase 7 | Complete (boot clause: code path and guards only, see note) |
 | MEAS-03 | Phase 7 | Complete |
-| MEAS-04 | Phase 7 | Pending |
-| MEAS-05 | Phase 7 | Pending |
-| MEAS-06 | Phase 7 | Pending |
+| MEAS-04 | Phase 7 | Complete |
+| MEAS-05 | Phase 7 | Complete |
+| MEAS-06 | Phase 7 | Complete |
 | CAL-01 | Phase 8 | Pending |
 | CAL-02 | Phase 8 | Pending |
 
@@ -122,6 +122,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 ANLZ-07 sits in Phase 7, not Phase 6: its host-firmware leg needs the Go native API client (MEAS-05). The fake-board recovery already runs in Phase 6 as the acceptance test of ANLZ-04.
 
+MEAS-02 note (2026-11-15): "on boot" has code-path and guard evidence only (`FanMeter::setup` as the boot trigger, the 07-13 firmware YAML guards, a flash audit of the first boot with 0 writes). The hardware measurement S4a (`TestBenchFailsafeBoot`, a power cycle at the bench) and the second-boot flash audit were deferred permanently by the maintainer (07-07, 2026-11-15); the "when the client disconnects" clause is met on the host twin and by the explicit X of `run`. The milestone audit lists the boot clause as not measured on hardware.
+
+ANLZ-07 note (2026-11-15): left open on purpose. The fake-board legs (TestRecoveryBands, TestRecoveryBandsQuantised, in `make check`) recover the known parameters within the Phase 6 bands. The host-firmware leg (`make e2e-meter-recovery`) does not: it misses `coast_tau_s` (6 -> 2.53), `start.delay_s` (0.4 -> 0.104) and `tach.noise_rpm` (20 -> 0). The maintainer chose to carry them as a gap item on the host twin's count path (07-FINDINGS.md "Host leg of ANLZ-07", Phase 7 deferred-items.md) with the bands unchanged; the requirement is checked when that leg passes the unchanged bands.
+
 ---
 *Requirements defined: 2026-11-10*
-*Last updated: 2026-11-14 after the Phase 7 board change (D-05: MEAS-01 and MEAS-02 name Rev 4.0 / ESP32-C6; MEAS-03 and MEAS-04 carry no board wording)*
+*Last updated: 2026-11-15 after plan 07-12 (MEAS-02, MEAS-04, MEAS-05, MEAS-06 complete; ANLZ-07 stays open: host leg carries three known misses as a gap item)*
