@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-10-PLAN.md
-last_updated: "2026-11-15T16:14:34.918Z"
+stopped_at: Completed 07-11-PLAN.md
+last_updated: "2026-11-15T17:04:05.069Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: ab40b931d70dd14b42427d58276fc38829e5a952
+state_head: 66dea1a0f6aaa5e97dbeacade708bc98b44c101e
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 44
+  completed_plans: 45
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 11 of 13 done (07-10 complete; next 07-11 in wave 6, then 07-12)
+Plan: 12 of 13 done (07-11 complete; next 07-12 in wave 7, the last of the phase)
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -143,6 +143,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P08 | multi-session (bench recordings) | 3 tasks | 6 files |
 | Phase 07 P09 | one session | 3 tasks | 16 files |
 | Phase 07 P10 | n/a | 2 tasks | 18 files |
+| Phase 07 P11 | 1 session | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -336,6 +337,10 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-10: the host twin counts pulses by integrating the pushed portN.rpm in sim_bus mode: count (sum rpm*ppr*dt / 6e7, floor, reset on bus connect and disconnect); no new bus channel, protocol unchanged
 - [Phase 07]: 07-10: a mode: count sensor may share portN.rpm with the stock speed sensor (check_unique_channels exempts it; the manifest carries the chan twice, the simulator keeps the first)
 - [Phase 07]: 07-10: the host backend samples and switches from FanMeter::loop() via MeterBackend::poll() with loop_interval 5ms; the C6 timing claims (S6) are not made for the host; firmware id host-<esphome>
+- [Phase 07]: The start duty is profiled like the stop duty (maintainer-accepted F-02 widening): one thresholdProfile, one scanFlat move rule for both
+- [Phase 07]: A ramp-step candidate is min(plan duty, applied duty), so the 11-bit 0.09 step (0.08989) can start the replayed fan
+- [Phase 07]: The real Arctic thresholds stay unobservable: the probe clamp (start == stop == 0.08, from F-04) decides, not the scan rule; recorded as a follow-up
+- [Phase 07]: A finding's reason and its identifiability entry come from the same round; moves and gaps are judged at round 0
 
 ### Pending Todos
 
@@ -385,8 +390,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T16:14:34.843Z
-Stopped at: Completed 07-10-PLAN.md
+Last session: 2026-11-15T17:04:04.996Z
+Stopped at: Completed 07-11-PLAN.md
 Resume file: None
 
 ## Needs Human
