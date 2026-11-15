@@ -51,7 +51,7 @@ func (c *SimulateCmd) Run(env *runEnv) error {
 		return apperr.Failed("invalid_argument", "--seed must be an integer from 0 to 9007199254740991", map[string]any{"seed": *c.Seed})
 	}
 	inputs := []outInput{{"fan", c.Fan}}
-	if c.Plan != "" && c.Plan != "default" && c.Plan != "holdout" { // a built-in name is not a file
+	if measure.IsPlanFile(c.Plan) { // ResolvePlan reads only a file path; a built-in or unknown name is not a file
 		inputs = append(inputs, outInput{"plan", c.Plan})
 	}
 	if err := checkOutNotInput(c.Out, inputs...); err != nil {

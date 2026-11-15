@@ -68,6 +68,13 @@ func Render(in Input) ([]byte, error) {
 	return b, err
 }
 
+// noTachError is the report's own check for a fan without a [tach] table. It is compare.ErrNoTach to
+// errors.Is, so a caller maps it like the same fault found by the verdict (G-IN-03).
+type noTachError struct{}
+
+func (noTachError) Error() string        { return "report needs a fan with a [tach] table" }
+func (noTachError) Is(target error) bool { return target == compare.ErrNoTach }
+
 // RenderWithVerdict renders the report and returns the verdict it shows (nil without a hold-out recording).
 // It needs a fan with a [tach] table and a fit recording.
 func RenderWithVerdict(in Input) ([]byte, *compare.Verdict, error) {
@@ -75,7 +82,7 @@ func RenderWithVerdict(in Input) ([]byte, *compare.Verdict, error) {
 	case in.Fit == nil:
 		return nil, nil, errors.New("report needs a fit recording")
 	case in.Fan.Tach.PPR <= 0:
-		return nil, nil, errors.New("report needs a fan with a [tach] table")
+		return nil, nil, noTachError{}
 	}
 	if in.Tolerance == (compare.Tolerance{}) {
 		in.Tolerance = compare.DefaultTolerance

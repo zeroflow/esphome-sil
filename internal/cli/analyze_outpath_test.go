@@ -149,4 +149,49 @@ func TestFanAnalyzeOutIsInput(t *testing.T) {
 		}
 		notRefused(t, run(t, simArgs("--plan", "holdout", "--out", "holdout")...))
 	})
+
+	// G-IN-04: ResolvePlan reads a --plan only when it ends in .toml or holds a path separator
+	// (measure.IsPlanFile). `foo` is an unknown plan name that is never read, so it is plan_invalid with or
+	// without --out foo, never input_write_refused; `./foo.toml` is read and stays refused.
+	t.Run("an unknown plan name is plan_invalid also when --out has its name", func(t *testing.T) {
+		fan := arcticFanAbs(t) // before the working directory changes
+		wd := t.TempDir()
+		t.Chdir(wd)
+		if err := os.WriteFile(filepath.Join(wd, "foo"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args := func(extra ...string) []string {
+			return append([]string{"fan-analyze", "simulate", fan, "--seed", "1", "--plan", "foo"}, extra...)
+		}
+		without := run(t, args("--out", "elsewhere.ndjson")...)
+		with := run(t, args("--out", "foo")...)
+		for name, r := range map[string]result{"without --out foo": without, "with --out foo": with} {
+			if r.exit != 1 || r.errCode(t) != "plan_invalid" {
+				t.Errorf("%s: exit %d code %q, want 1 plan_invalid: %s", name, r.exit, r.errCode(t), r.stdout)
+			}
+		}
+		if got, _ := os.ReadFile(filepath.Join(wd, "foo")); string(got) != "x" {
+			t.Errorf("foo changed: %q", got)
+		}
+	})
+	t.Run("a plan path is an input of --out", func(t *testing.T) {
+		fan := arcticFanAbs(t)
+		wd := t.TempDir()
+		t.Chdir(wd)
+		if err := os.WriteFile(filepath.Join(wd, "foo.toml"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		r := run(t, "fan-analyze", "simulate", fan, "--seed", "1", "--plan", "./foo.toml", "--out", "./foo.toml")
+		assertRefusedOutIsInput(t, r, "./foo.toml", "./foo.toml", "plan", []byte("x"))
+	})
+}
+
+// arcticFanAbs is the shipped Arctic profile by absolute path, for tests that change the working directory.
+func arcticFanAbs(t *testing.T) string {
+	t.Helper()
+	p, err := filepath.Abs(arcticFan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }

@@ -125,11 +125,14 @@ func TestLoadTolerance(t *testing.T) {
 	bad("missing provisional", strings.Replace(text, "provisional = false\n", "", 1), "missing required key provisional")
 	bad("missing table", text[:strings.Index(text, "[rms]")], "rms.floor_rpm")
 	// start_latency has no repeatability, so its limit is floor_s alone: any k but 0 is refused (WR-03)
+	// Every row asserts the start_latency-specific refusal, not only the key's name: the generic range message
+	// ("start_latency.k = 101 is outside 0 to 100") names the key too, so a row that asked for the name alone
+	// passed without the case in LoadTolerance (G-IN-02).
 	for _, k := range []string{"0.001", "3", "100", "101", "-1"} {
-		bad("start_latency.k = "+k, strings.Replace(text, "[start_latency]\nfloor_s = 0.5\nk = 0\n", "[start_latency]\nfloor_s = 0.5\nk = "+k+"\n", 1), "start_latency.k")
-	}
-	for _, k := range []string{"0.001", "100"} {
-		bad("start_latency.k = "+k+" says floor_s", strings.Replace(text, "[start_latency]\nfloor_s = 0.5\nk = 0\n", "[start_latency]\nfloor_s = 0.5\nk = "+k+"\n", 1), "floor_s")
+		te := bad("start_latency.k = "+k, strings.Replace(text, "[start_latency]\nfloor_s = 0.5\nk = 0\n", "[start_latency]\nfloor_s = 0.5\nk = "+k+"\n", 1), "start_latency.k = "+k+" is not allowed")
+		if te != nil && !strings.Contains(te.Error(), "floor_s") {
+			t.Errorf("start_latency.k = %s: %q does not point at floor_s", k, te.Error())
+		}
 	}
 	bad("missing start_latency.k", dropKey(t, text, "start_latency", "k"), "missing required key start_latency.k")
 	bad("schema 2", strings.Replace(text, "schema = 1", "schema = 2", 1), "schema 2")

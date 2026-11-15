@@ -1,12 +1,16 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
+	"github.com/zeroflow/esphome-sil/internal/analyze/report"
 )
 
 // TestFanAnalyzeReport drives simulate and report through the CLI: the verb writes one file, prints its
@@ -180,6 +184,48 @@ func TestFanAnalyzeReport(t *testing.T) {
 		r := run(t, "fan-analyze", "report", bad, "--fit", fit, "--out", filepath.Join(dir, "badfan.html"))
 		if r.exit != 1 || r.errCode(t) != "fan_toml_invalid" {
 			t.Fatalf("exit %d code %q: %s", r.exit, r.errCode(t), r.stdout)
+		}
+	})
+
+	// G-IN-03: a fan without a [tach] table is the caller's input at fault (invalid_argument, detail fan, exit 1);
+	// any other render failure is the tool's (internal, exit 2), like verify.
+	t.Run("a fan without a tach table is invalid_argument naming the fan", func(t *testing.T) {
+		src := string(readFile(t, arcticFan))
+		src = regexp.MustCompile(`(?s)\[tach\].*?noise_rpm = 20\.0[^\n]*\n`).ReplaceAllString(src, "")
+		src = regexp.MustCompile(`(?m)^"tach\.[a-z_]+" = .*\n`).ReplaceAllString(src, "")
+		notach := filepath.Join(dir, "notach.toml")
+		if err := os.WriteFile(notach, []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, "notach.html")
+		r := run(t, "fan-analyze", "report", notach, "--fit", fit, "--holdout", hold, "--out", out)
+		if r.exit != 1 || r.errCode(t) != "invalid_argument" {
+			t.Fatalf("exit %d code %q, want 1 invalid_argument: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		if d := r.detail(t); d["fan"] != notach {
+			t.Errorf("detail = %v, want fan %s", d, notach)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("a report was written for a fan without a tach table")
+		}
+	})
+
+	t.Run("a render failure that is not the caller's is internal", func(t *testing.T) {
+		old := renderReport
+		renderReport = func(report.Input) ([]byte, *compare.Verdict, error) {
+			return nil, nil, errors.New("report: template: injected")
+		}
+		defer func() { renderReport = old }()
+		out := filepath.Join(dir, "internal.html")
+		r := run(t, "fan-analyze", "report", arcticFan, "--fit", fit, "--out", out)
+		if r.exit != 2 || r.errCode(t) != "internal" {
+			t.Fatalf("exit %d code %q, want 2 internal: %s %s", r.exit, r.errCode(t), r.stdout, r.stderr)
+		}
+		if !strings.Contains(r.stdout, "injected") {
+			t.Errorf("the message does not carry the cause: %s", r.stdout)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Error("a report was written for a failed render")
 		}
 	})
 }
