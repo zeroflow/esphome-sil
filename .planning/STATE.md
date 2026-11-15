@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-08-PLAN.md (findings dispositions accepted by the maintainer)
-last_updated: "2026-11-15T14:38:21.634Z"
+stopped_at: Completed 07-09-PLAN.md
+last_updated: "2026-11-15T15:36:32.639Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: c0257c828e5ecd45050c94e81f4d64f80cf36009
+state_head: 6701ccb6652d15f37e29a63a882a827d979b990a
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 42
+  completed_plans: 43
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 9 of 13 done (07-08 complete; next 07-09, 07-10 and 07-11 in wave 6)
+Plan: 10 of 13 done (07-09 complete; next 07-10 and 07-11 in wave 6, then 07-12)
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -141,6 +141,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P06 | 1h50m | 3 tasks | 5 files |
 | Phase 07 P07 | multi-session (bench waits) | 3 tasks | 4 files |
 | Phase 07 P08 | multi-session (bench recordings) | 3 tasks | 6 files |
+| Phase 07 P09 | one session | 3 tasks | 16 files |
 
 ## Accumulated Context
 
@@ -327,6 +328,10 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-08: maintainer accepted every disposition of 07-FINDINGS.md (2026-11-15): fix-now F-01 (gap plan), F-02 (07-11, covers start.duty and stop.duty), F-07 (07-09 settle); decimal phase 7.1 for F-04 (F-05 folded in); Phase 8 for F-03, F-06, F-08, F-09; F-10 accepted
 - [Phase 07]: 07-08: rec_schema stays 1, plan timings unchanged in Phase 7, the 1 % stairs stay (no device ramp primitive, D-13), real fixtures stay committed uncompressed; firmware id, batch and fan label as optional header fields deferred to Phase 8
 - [Phase 07]: 07-08: the real fan is the ARCTIC P12 Pro PST LN (ACFAN00350A), not the plain P12 of fans/arctic-p12-pwm-pst.toml; the real fit is not promoted (F-02, F-03)
+- [Phase 07]: 07-09: F-07 solved by polling the preflight reading until two consecutive 1 s windows agree (bounded 30 s), not a fixed 20 s settle
+- [Phase 07]: 07-09: preflight hold is queued under reserved segment 1999 and ended with X; a refused preflight writes nothing, other post-dial failures keep the partial recording as <out>.invalid
+- [Phase 07]: 07-09: NewNativeBoard drops the board's replay of the last session behind an I barrier before the first command
+- [Phase 07]: 07-09: abort criterion judged on the applied level within 3 s of fs=abort (S4 precedent); with a second client attached the board does not run its disconnect fail-safe, so the explicit X matters
 
 ### Pending Todos
 
@@ -376,8 +381,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T14:38:20.223Z
-Stopped at: Completed 07-08-PLAN.md (findings dispositions accepted by the maintainer)
+Last session: 2026-11-15T15:36:32.566Z
+Stopped at: Completed 07-09-PLAN.md
 Resume file: None
 
 ## Needs Human
