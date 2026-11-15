@@ -11,6 +11,7 @@ analyze/firmware/
   components/fan_meter/   the instrument (ESPHome external component) and its portable core
   meter-common.yaml       platform-neutral part: API settings, disconnect fail-safe, entities
   meter-c6.yaml           the board build: pins, ledc, stock cross-check, the fan_meter block
+  meter-host.yaml         the host twin for `sil up --config` (07-10): sim_bus instead of pins
   secrets.example.yaml    the four secret keys with placeholder values
   build.sh                the build, through the pinned ESPHome image
   build/                  output firmware (ignored by git)
@@ -175,3 +176,25 @@ enforces.)
 - **Dead link.** A board that stops talking without closing the connection (a cut cable, a power loss) ends the run
   as `board_unreachable` (reason `stale`, exit 2) after 5 s without a sample or event line; the partial recording
   is kept as `<out>.invalid`.
+
+## The host twin (07-10)
+
+`meter-host.yaml` runs the same measuring firmware on the ESPHome `host:` platform behind the sim-bus, so the
+Go measuring path has a board without hardware (the MEAS-05 contract test, the ANLZ-07 host leg):
+
+```sh
+sil up meter --config analyze/firmware/meter-host.yaml
+sil fault set 2 unplugged -i meter     # ports 2..4 empty, like the single-fan bench
+sil fault set 3 unplugged -i meter
+sil fault set 4 unplugged -i meter
+sil status meter                       # api.port and api.key for `sil fan-analyze run --device 127.0.0.1:PORT`
+```
+
+Same entities, same core (`meter_core.h`), same line grammar and the same 11-bit duty quantisation as the board.
+Only the backend differs (`backend_sim.cpp`): the duty goes out on the `portN.duty` channels, the cumulative pulses
+are the integral of the `portN.rpm` channels (sim_bus `mode: count`, `ppr` 2), and device time is `CLOCK_MONOTONIC`.
+The host has no timer task, so the sampler and the segment switch run from the main loop (`loop_interval: 5ms`);
+the sample grid jitters by up to a few milliseconds and the C6 timing numbers of the spikes do not apply to it.
+The info text says `fw=host-<esphome version>`. The recording header of a run against it should carry a board id
+that cannot be taken for hardware (the tests use `sil-host-meter-rev0.0`). The API port is open on all interfaces
+like every `sil` instance: keep it behind a firewall.

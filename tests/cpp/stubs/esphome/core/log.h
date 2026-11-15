@@ -13,3 +13,6 @@ void log(char level, const char *tag, const char *fmt, ...) __attribute__((forma
 #define ESP_LOGD(tag, ...) ::esphome::stub::log('D', tag, __VA_ARGS__)
 #define ESP_LOGV(tag, ...) ::esphome::stub::log('V', tag, __VA_ARGS__)
 #define ESP_LOGCONFIG(tag, ...) ::esphome::stub::log('C', tag, __VA_ARGS__)
+// The entity log helpers of sim_sensor.cpp; the stub logs nothing for them.
+#define LOG_SENSOR(prefix, type, obj) ((void) 0)
+#define LOG_UPDATE_INTERVAL(obj) ((void) 0)

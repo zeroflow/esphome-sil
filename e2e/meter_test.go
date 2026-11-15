@@ -5,16 +5,26 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
+	"github.com/zeroflow/esphome-sil/internal/analyze/meterline"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
+	"github.com/zeroflow/esphome-sil/internal/apiclient"
+	"github.com/zeroflow/esphome-sil/internal/apiclient/apiproto"
+	"github.com/zeroflow/esphome-sil/internal/clock"
 )
 
 // The host twin of the measuring firmware (plan 07-10): analyze/firmware/meter-host.yaml run by `sil up`.
@@ -54,6 +64,10 @@ role = "rest"
 duty = 0.0
 dwell_s = 10.0
 `
+
+// meterDay is the UTC day of a run, YYYY-MM-DD, the date of the recording header (read from the injected
+// clock like the run command does).
+func meterDay() string { return sysClock.Deadline(0).UTC().Format(time.DateOnly) }
 
 // meterInst is a running host twin and what its tests need to talk to it.
 type meterInst struct {
@@ -114,14 +128,14 @@ func TestMeterHostRun(t *testing.T) {
 		t.Fatalf("load plan: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 4*time.Minute)
 	defer cancel()
 	meter, err := measure.DialMeter(ctx, in.addr(), in.raw, sysClock, measure.MeterOptions{})
 	if err != nil {
 		t.Fatalf("DialMeter: %v", err)
 	}
 	board, err := measure.NewNativeBoard(ctx, meter, measure.NativeOptions{
-		Port: 1, Board: meterHostBoardID, Date: time.Now().UTC().Format(time.DateOnly), SampleMS: 50, Batch: 10,
+		Port: 1, Board: meterHostBoardID, Date: meterDay(), SampleMS: 50, Batch: 10,
 	})
 	if err != nil {
 		_ = meter.Close()
@@ -189,4 +203,306 @@ func TestMeterHostRun(t *testing.T) {
 		t.Fatalf("verify exit %d: %v\n%s", code, out, stderr)
 	}
 	t.Logf("verify exit %d", code)
+}
+
+// meterStockPorts are the ports that carry a 'Stock Fan N Speed' sensor in the board build: the stock_ports
+// line of the pin golden of plan 07-13 (xcheck:one-port1 reads 1). The host twin offers the same entities.
+func meterStockPorts(t *testing.T) []int {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "analyze", "firmware", "pins-rev4.0b.golden"))
+	if err != nil {
+		t.Fatalf("read the pin golden: %v", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		v, ok := strings.CutPrefix(line, "stock_ports=")
+		if !ok {
+			continue
+		}
+		var ports []int
+		for _, c := range strings.TrimSpace(v) {
+			if c < '1' || c > '4' {
+				t.Fatalf("stock_ports=%q holds a character that is not a port", v)
+			}
+			ports = append(ports, int(c-'0'))
+		}
+		if len(ports) == 0 {
+			t.Fatalf("stock_ports is empty")
+		}
+		return ports
+	}
+	t.Fatalf("the pin golden has no stock_ports line")
+	return nil
+}
+
+// meterDuty is ports[i].duty of a status object.
+func meterDuty(st map[string]any, i int) float64 {
+	f, _ := jget(st, "ports", i, "duty").(float64)
+	return f
+}
+
+// TestMeterContract pins the Go client's contract with the measuring firmware on the host build (MEAS-05):
+// the entities by name (and no others), the ESPHome version, the keepalive and a command after a long idle,
+// and the info text.
+func TestMeterContract(t *testing.T) {
+	in := meterUp(t, "e2e-meter-contract")
+	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 8*time.Minute)
+	defer cancel()
+
+	conn, err := apiclient.Dial(ctx, in.addr(), in.raw, sysClock, apiclient.Options{ClientInfo: "e2e-contract", StateBuffer: 16384})
+	if err != nil {
+		t.Fatalf("apiclient.Dial: %v", err)
+	}
+	defer conn.Close()
+
+	// The entity surface: the four meter entities and the stock sensors of the board's cross-check layout,
+	// nothing else (the count sensors are internal).
+	type ent struct{ kind, name string }
+	want := []ent{
+		{apiproto.KindText, meterline.EntityCommand},
+		{apiproto.KindTextSensor, meterline.EntitySamples},
+		{apiproto.KindTextSensor, meterline.EntityEvents},
+		{apiproto.KindTextSensor, meterline.EntityInfo},
+	}
+	for _, p := range meterStockPorts(t) {
+		want = append(want, ent{apiproto.KindSensor, meterline.EntityStock(p)})
+	}
+	ents, err := conn.Entities(ctx)
+	if err != nil {
+		t.Fatalf("Entities: %v", err)
+	}
+	var got []ent
+	for _, e := range ents {
+		got = append(got, ent{e.Kind, e.Name})
+	}
+	less := func(a, b ent) int { return strings.Compare(a.kind+"/"+a.name, b.kind+"/"+b.name) }
+	slices.SortFunc(got, less)
+	slices.SortFunc(want, less)
+	if !slices.Equal(got, want) {
+		t.Errorf("entities %v, want exactly %v", got, want)
+	}
+	found, err := conn.Need(ctx, []apiclient.Want{
+		{Kind: apiproto.KindText, Name: meterline.EntityCommand},
+		{Kind: apiproto.KindTextSensor, Name: meterline.EntityInfo},
+	})
+	if err != nil {
+		t.Fatalf("Need: %v", err)
+	}
+	cmdKey, infoKey := found[meterline.EntityCommand].Key, found[meterline.EntityInfo].Key
+
+	dev, err := conn.DeviceInfo(ctx)
+	if err != nil {
+		t.Fatalf("DeviceInfo: %v", err)
+	}
+	if dev.ESPHomeVersion != "2026.10.1" {
+		t.Errorf("esphome_version %q, want 2026.10.1", dev.ESPHomeVersion)
+	}
+
+	// Idle for longer than the board's 60 s keepalive and its 150 s limit for an unanswered ping
+	// (api_connection.cpp: KEEPALIVE_TIMEOUT_MS x 2.5): a client that does not answer the ping at 60 s is
+	// dropped before the end of this wait, so 160 s is what makes "the ping was answered" observable.
+	// The client sends nothing meanwhile and is not subscribed, so no state traffic keeps the link busy.
+	idle := 160 * time.Second
+	timer := sysClock.NewTimer(idle)
+	select {
+	case <-conn.Done():
+		timer.Stop()
+		t.Fatalf("the connection ended during the %s idle: %v", idle, conn.Err())
+	case <-timer.C():
+	}
+	if err := conn.Err(); err != nil {
+		t.Fatalf("Err after the idle: %v", err)
+	}
+
+	// The connection still commands: subscribe, ask for the info text, parse it, then change the sample
+	// period (only accepted while idle) and see the answer carry it.
+	states, err := conn.SubscribeStates(ctx)
+	if err != nil {
+		t.Fatalf("SubscribeStates after the idle: %v", err)
+	}
+	nextInfo := func(what string, accept func(meterline.Info) bool) meterline.Info {
+		t.Helper()
+		tctx, tcancel := clock.WithTimeout(ctx, sysClock, 10*time.Second)
+		defer tcancel()
+		for {
+			select {
+			case st := <-states:
+				if st.Key != infoKey || st.Missing {
+					continue
+				}
+				info, err := meterline.ParseInfo(st.Text)
+				if err != nil {
+					t.Fatalf("%s: the info text %q does not parse: %v", what, st.Text, err)
+				}
+				if accept(info) {
+					return info
+				}
+			case <-conn.Done():
+				t.Fatalf("%s: the connection ended: %v", what, conn.Err())
+			case <-tctx.Done():
+				t.Fatalf("%s: no matching info text within 10 s", what)
+			}
+		}
+	}
+	if err := conn.TextCommand(ctx, cmdKey, meterline.FormatI()); err != nil {
+		t.Fatalf("I after the idle: %v", err)
+	}
+	info := nextInfo("I", func(meterline.Info) bool { return true })
+	if info.Proto != 1 || info.Ports != 4 || info.MaxDuty != 2047 {
+		t.Errorf("info proto %d ports %d max_duty %d, want 1, 4, 2047", info.Proto, info.Ports, info.MaxDuty)
+	}
+	if !strings.HasPrefix(info.FW, "host-2026.10.1") {
+		t.Errorf("info fw %q, want the host twin's host-2026.10.1", info.FW)
+	}
+	c, err := meterline.FormatC(50, 10)
+	if err != nil {
+		t.Fatalf("FormatC: %v", err)
+	}
+	if err := conn.TextCommand(ctx, cmdKey, c); err != nil {
+		t.Fatalf("C after the idle: %v", err)
+	}
+	info = nextInfo("C", func(i meterline.Info) bool { return i.SampleMS == 50 })
+	if info.Batch != 10 {
+		t.Errorf("info after C,50,10 has batch %d, want 10", info.Batch)
+	}
+}
+
+// TestMeterHostFailsafe: a `sil fan-analyze run` killed with SIGKILL in the middle of a plan leaves all four
+// ports at 100 % within 3 s, by the firmware's own disconnect fail-safe (the killed client cannot send X).
+func TestMeterHostFailsafe(t *testing.T) {
+	in := meterUp(t, "e2e-meter-failsafe")
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "meter.key")
+	if err := os.WriteFile(keyFile, []byte(in.key+"\n"), 0o600); err != nil {
+		t.Fatalf("write key file: %v", err)
+	}
+	cmd := exec.Command(silBin, "fan-analyze", "run",
+		"--device", in.addr(), "--port", "1", "--plan", "holdout", "--board-id", meterHostBoardID,
+		"--key-file", keyFile, "--out", filepath.Join(dir, "failsafe.ndjson"))
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start run: %v", err)
+	}
+	exited := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+
+	// The preflight holds 100 % and then the plan starts with a rest at 0: the duty of port 1 dropping is
+	// the start of the plan. The other three ports stay at 100 % the whole time.
+	in.env.WaitStatus(t, in.name, 3*time.Minute, func(st map[string]any) bool {
+		select {
+		case <-exited:
+			t.Fatalf("run ended before the plan started:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
+		default:
+		}
+		return meterDuty(st, 0) < 0.5
+	})
+	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 30*time.Second)
+	defer cancel()
+	if err := sysClock.Sleep(ctx, 10*time.Second); err != nil {
+		t.Fatalf("sleep: %v", err)
+	}
+	st := in.env.Status(t, in.name)
+	if d := meterDuty(st, 0); d > 0.5 {
+		t.Fatalf("10 s into the plan port 1 is at %.3f, want the rest segment's 0", d)
+	}
+	select {
+	case <-exited:
+		t.Fatalf("run ended before it was killed:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
+	default:
+	}
+	if err := cmd.Process.Signal(syscall.SIGKILL); err != nil {
+		t.Fatalf("kill run: %v", err)
+	}
+	killed := sysClock.Now()
+	in.env.WaitStatus(t, in.name, 3*time.Second, func(st map[string]any) bool {
+		for i := 0; i < 4; i++ {
+			if math.Abs(meterDuty(st, i)-1) > 1e-3 {
+				return false
+			}
+		}
+		return true
+	})
+	t.Logf("all four ports at 100 %% %s after the kill", sysClock.Now()-killed)
+}
+
+// TestMeterStrayConnection (T-07-30): an unauthenticated stray connection that sends garbage and closes does
+// not change a duty and does not trip the fail-safe while the measuring client is connected.
+func TestMeterStrayConnection(t *testing.T) {
+	in := meterUp(t, "e2e-meter-stray")
+	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 3*time.Minute)
+	defer cancel()
+	meter, err := measure.DialMeter(ctx, in.addr(), in.raw, sysClock, measure.MeterOptions{})
+	if err != nil {
+		t.Fatalf("DialMeter: %v", err)
+	}
+	board, err := measure.NewNativeBoard(ctx, meter, measure.NativeOptions{
+		Port: 1, Board: meterHostBoardID, Date: meterDay(), SampleMS: 50, Batch: 10,
+	})
+	if err != nil {
+		_ = meter.Close()
+		t.Fatalf("NewNativeBoard: %v", err)
+	}
+	defer board.Close()
+
+	// The board holds port 1 at 0.3 for 20 s (one segment, no lookahead). A fail-safe event in that time makes
+	// Segment fail, so a nil error is also "the client saw no fs event".
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := board.Segment(ctx, measure.SegmentSpec{Index: 0, Duty: 0.3, Dwell: 20 * time.Second}, nil)
+		done <- err
+	}()
+	holding := func(st map[string]any) bool {
+		return math.Abs(meterDuty(st, 0)-0.3) < 2e-3 && math.Abs(meterDuty(st, 1)-1) < 1e-3 &&
+			math.Abs(meterDuty(st, 2)-1) < 1e-3 && math.Abs(meterDuty(st, 3)-1) < 1e-3
+	}
+	in.env.WaitStatus(t, in.name, 10*time.Second, holding)
+
+	garbage := make([]byte, 16)
+	if _, err := rand.Read(garbage); err != nil {
+		t.Fatalf("random bytes: %v", err)
+	}
+	for _, payload := range [][]byte{garbage, nil} {
+		dctx, dcancel := clock.WithTimeout(ctx, sysClock, 3*time.Second)
+		c, err := (&net.Dialer{}).DialContext(dctx, "tcp", in.addr())
+		dcancel()
+		if err != nil {
+			t.Fatalf("stray dial: %v", err)
+		}
+		if payload != nil {
+			if _, err := c.Write(payload); err != nil {
+				t.Fatalf("stray write: %v", err)
+			}
+		}
+		_ = c.Close()
+	}
+
+	// For 5 s afterwards the duty stays where the measuring client put it.
+	until := sysClock.Now() + 5*time.Second
+	for sysClock.Now() < until {
+		if st := in.env.Status(t, in.name); !holding(st) {
+			t.Fatalf("after the stray connections the duties are %v %v %v %v, want 0.3 1 1 1",
+				meterDuty(st, 0), meterDuty(st, 1), meterDuty(st, 2), meterDuty(st, 3))
+		}
+		if err := sysClock.Sleep(ctx, 250*time.Millisecond); err != nil {
+			t.Fatalf("sleep: %v", err)
+		}
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("the segment ended while the strays were being watched: %v", err)
+	default:
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the held segment failed (a fail-safe event?): %v", err)
+	}
+	if err := board.Abort("test end"); err != nil {
+		t.Errorf("abort: %v", err)
+	}
 }

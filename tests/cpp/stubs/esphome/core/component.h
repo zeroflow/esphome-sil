@@ -1,6 +1,6 @@
 #pragma once
 // Test stub of the ESPHome 2026.10.1 esphome/core/component.h: only what
-// components/sim_bus/sim_bus.cpp uses, signatures mirroring the pinned image. Never used by a
+// components/sim_bus/sim_bus.cpp and sim_sensor.cpp use, signatures mirroring the pinned image. Never used by a
 // firmware build (ESPHome brings its own header). Like the real one it makes the fixed-width
 // integer types available to its includers (sim_bus.h relies on that for uint32_t).
 #include <cstdint>
@@ -18,6 +18,11 @@ class Component {
   virtual void loop() {}
   virtual void dump_config() {}
   virtual float get_setup_priority() const { return 0.0f; }
+};
+
+class PollingComponent : public Component {
+ public:
+  virtual void update() {}
 };
 
 }  // namespace esphome

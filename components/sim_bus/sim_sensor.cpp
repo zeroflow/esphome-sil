@@ -32,8 +32,12 @@ int64_t SimCountSensor::now_us_() const {
 
 void SimCountSensor::advance_() {
   const int64_t now = this->now_us_();
-  if (this->have_ && now > this->last_us_) this->acc_ += this->rate_ * static_cast<double>(now - this->last_us_);
-  this->last_us_ = now;
+  if (!this->have_) {
+    this->last_us_ = now;  // no rate yet: nothing to integrate, the accounting starts here
+  } else if (now > this->last_us_) {
+    this->acc_ += this->rate_ * static_cast<double>(now - this->last_us_);
+    this->last_us_ = now;
+  }
 }
 
 void SimCountSensor::on_value(float rpm) {
