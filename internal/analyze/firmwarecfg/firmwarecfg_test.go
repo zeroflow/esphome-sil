@@ -10,6 +10,8 @@ package firmwarecfg_test
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -893,4 +895,234 @@ func TestFirmwareConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// goldenKeys are the lines of the pin golden, in file order. stock_ports describes the firmware only
+// (the hardware package has one stock channel per port by construction).
+var goldenKeys = []string{
+	"pwm1", "pwm2", "pwm3", "pwm4", "tach1", "tach2", "tach3", "tach4",
+	"pwm_freq", "pwm_inverted", "tach_mode", "filters.multiply", "update_interval", "stock_ports",
+}
+
+// goldenFile is the parsed pin golden: the `# key: value` comments and the `name=value` lines.
+type goldenFile struct {
+	path     string
+	comments map[string]string
+	vals     map[string]string
+}
+
+var goldenCommentRe = regexp.MustCompile(`^#\s*([a-z0-9 ()]+?):\s*(.*)$`)
+
+// parseGolden reads the golden text; every key of goldenKeys must be present exactly once.
+func parseGolden(path, text string) (*goldenFile, error) {
+	g := &goldenFile{path: path, comments: map[string]string{}, vals: map[string]string{}}
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "":
+		case strings.HasPrefix(line, "#"):
+			if m := goldenCommentRe.FindStringSubmatch(line); m != nil {
+				g.comments[m[1]] = m[2]
+			}
+		default:
+			k, v, ok := strings.Cut(line, "=")
+			if !ok {
+				return nil, fmt.Errorf("%s:%d: want name=value, got %q", path, i+1, line)
+			}
+			if _, dup := g.vals[k]; dup {
+				return nil, fmt.Errorf("%s:%d: %s given twice", path, i+1, k)
+			}
+			g.vals[k] = v
+		}
+	}
+	for _, k := range goldenKeys {
+		if _, ok := g.vals[k]; !ok {
+			return nil, fmt.Errorf("%s: line %s=... missing", path, k)
+		}
+	}
+	for _, k := range []string{"source repo", "ref", "file", "sha256"} {
+		if g.comments[k] == "" {
+			return nil, fmt.Errorf("%s: comment `# %s: ...` missing", path, k)
+		}
+	}
+	return g, nil
+}
+
+// loadGolden finds the one pin golden of the repository (pins-rev4.0b.golden for the B-sample,
+// pins-rev4.0c.golden for the C-sample).
+func loadGolden(t *testing.T) *goldenFile {
+	t.Helper()
+	matches, err := filepath.Glob(filepath.Join(firmwareDir(t), "pins-rev4.0[bc].golden"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("want exactly one analyze/firmware/pins-rev4.0[bc].golden, got %v (err %v)", matches, err)
+	}
+	raw, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := parseGolden(matches[0], string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+// withValue returns a copy of the golden with one line changed.
+func (g *goldenFile) withValue(key, value string) *goldenFile {
+	c := &goldenFile{path: g.path, comments: g.comments, vals: map[string]string{}}
+	for k, v := range g.vals {
+		c.vals[k] = v
+	}
+	c.vals[key] = value
+	return c
+}
+
+// firmwareDiffs compares meter-c6.yaml with the golden, stock_ports included.
+func firmwareDiffs(g *goldenFile, c6Text string) ([]string, error) {
+	return nil, nil
+}
+
+// hardwareDiffs compares the golden with the product hardware package text (stock_ports excluded).
+func hardwareDiffs(g *goldenFile, ref, hwText string) ([]string, error) {
+	return nil, nil
+}
+
+// shaDiffs compares the golden's recorded sha256 with the one of the hardware package at the ref.
+func shaDiffs(g *goldenFile, ref, sha string) []string {
+	return nil
+}
+
+// pinMutation is a one-edit change of meter-c6.yaml that must show up as drift naming want.
+type pinMutation struct {
+	name     string
+	old, new string
+	want     string
+}
+
+var pinMutations = []pinMutation{
+	{name: "ledc_pin", old: "pin: GPIO00", new: "pin: GPIO05", want: "pwm2"},
+	{name: "ledc_frequency", old: "    channel: 2\n    frequency: \"25000 Hz\"", new: "    channel: 2\n    frequency: \"20000 Hz\"", want: "pwm_freq"},
+	{name: "ledc_inverted", old: "    pin: GPIO07\n", new: "    pin:\n      number: GPIO07\n      inverted: true\n", want: "pwm_inverted"},
+	{name: "tach_pin", old: "        number: GPIO14\n        mode: INPUT_PULLUP\n", new: "        number: GPIO15\n        mode: INPUT_PULLUP\n", want: "tach2"},
+	{name: "tach_mode", old: "        number: GPIO20\n        mode: INPUT_PULLUP\n", new: "        number: GPIO20\n        mode: INPUT\n", want: "tach_mode"},
+	{name: "stock_multiply", old: "- multiply: 0.5", new: "- multiply: 0.25", want: "filters.multiply"},
+	{name: "stock_update_interval", old: "    update_interval: 1s", new: "    update_interval: 2s", want: "update_interval"},
+	{name: "stock_channel_added", old: "    update_interval: 1s\n\n# The instrument", new: "    update_interval: 1s\n  - platform: pulse_counter\n    use_pcnt: false\n    pin:\n      number: GPIO14\n      mode: INPUT_PULLUP\n      allow_other_uses: true\n    id: stock_fan2_speed\n    name: Stock Fan 2 Speed\n    filters:\n      - multiply: 0.5\n    update_interval: 1s\n\n# The instrument", want: "stock_ports"},
+	{name: "stock_channel_removed", old: "platform: pulse_counter", new: "platform: template", want: "stock_ports"},
+}
+
+func TestPinDrift(t *testing.T) {
+	texts := loadFirmware(t)
+	golden := loadGolden(t)
+
+	t.Run("firmware_matches_golden", func(t *testing.T) {
+		got, err := firmwareDiffs(golden, texts[c6File])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range got {
+			t.Errorf("%s", d)
+		}
+	})
+
+	for _, m := range pinMutations {
+		t.Run("mutated_yaml_"+m.name, func(t *testing.T) {
+			mut := mutation{name: m.name, file: c6File, old: m.old, new: m.new}.apply(t, texts)
+			got, err := firmwareDiffs(golden, mut[c6File])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) == 0 {
+				t.Fatal("the mutated YAML shows no drift against the golden")
+			}
+			if joined := strings.Join(got, "\n"); !strings.Contains(joined, m.want) {
+				t.Errorf("no drift message names %q, got:\n%s", m.want, joined)
+			}
+		})
+	}
+
+	t.Run("mutated_golden_pin", func(t *testing.T) {
+		got, err := firmwareDiffs(golden.withValue("pwm3", "9"), texts[c6File])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if joined := strings.Join(got, "\n"); !strings.Contains(joined, "pwm3") {
+			t.Errorf("a changed golden pin must be reported naming pwm3, got:\n%s", joined)
+		}
+	})
+
+	t.Run("mutated_golden_stock_ports", func(t *testing.T) {
+		got, err := firmwareDiffs(golden.withValue("stock_ports", "1,2,3,4"), texts[c6File])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if joined := strings.Join(got, "\n"); !strings.Contains(joined, "stock_ports") {
+			t.Errorf("a changed stock_ports must be reported, got:\n%s", joined)
+		}
+	})
+
+	t.Run("changed_hardware_package_sha", func(t *testing.T) {
+		got := shaDiffs(golden, "dev", strings.Repeat("0", 64))
+		if joined := strings.Join(got, "\n"); !strings.Contains(joined, "dev") || !strings.Contains(joined, "sha256") {
+			t.Errorf("a changed hardware package must be reported naming the ref and sha256, got:\n%s", joined)
+		}
+	})
+
+	// Against the product repository: skipped only when git, the sibling repository or both refs are
+	// missing. Runs last so that a skip does not hide the local checks above.
+	hw := findHardware(t, golden)
+	if got := shaDiffs(golden, hw.ref, hw.sha); len(got) > 0 {
+		t.Errorf("%s", strings.Join(got, "\n"))
+	}
+	diffs, err := hardwareDiffs(golden, hw.ref, hw.text)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range diffs {
+		t.Errorf("%s", d)
+	}
+	mutated := strings.Replace(hw.text, "number: GPIO14", "number: GPIO15", 1)
+	if mutated == hw.text {
+		t.Fatal("the hardware package no longer holds `number: GPIO14`; update this mutation with the golden")
+	}
+	diffs, err = hardwareDiffs(golden, hw.ref, mutated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if joined := strings.Join(diffs, "\n"); !strings.Contains(joined, "tach2") {
+		t.Errorf("a changed hardware package pin must be reported naming tach2, got:\n%s", joined)
+	}
+}
+
+// hardwarePackage is the product hardware file at the first existing ref.
+type hardwarePackage struct {
+	ref, sha, text string
+}
+
+// findHardware reads the golden's hardware file from the sibling product repository with git show.
+func findHardware(t *testing.T, g *goldenFile) hardwarePackage {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := filepath.Join(repoRoot(t), "..", "wifi-fancontroller")
+	if st, err := os.Stat(repo); err != nil || !st.IsDir() {
+		t.Skipf("sibling repository %s is missing", repo)
+	}
+	ref := ""
+	for _, cand := range []string{"dev", "claude/feature-rev-4-0-network-modes"} {
+		if exec.Command("git", "-C", repo, "rev-parse", "--verify", "--quiet", cand+"^{commit}").Run() == nil {
+			ref = cand
+			break
+		}
+	}
+	if ref == "" {
+		t.Skip("neither dev nor claude/feature-rev-4-0-network-modes exists in " + repo)
+	}
+	out, err := exec.Command("git", "-C", repo, "show", ref+":"+g.comments["file"]).Output()
+	if err != nil {
+		t.Fatalf("git show %s:%s in %s: %v", ref, g.comments["file"], repo, err)
+	}
+	sum := sha256.Sum256(out)
+	return hardwarePackage{ref: ref, sha: hex.EncodeToString(sum[:]), text: string(out)}
 }

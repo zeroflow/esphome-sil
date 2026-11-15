@@ -1,0 +1,22 @@
+# Pin table and stock cross-check layout of the measuring firmware meter-c6.yaml (plan 07-04, guarded by
+# TestPinDrift of plan 07-13). Change this file in the same commit as the YAML, and only after the pin
+# table of the product hardware package has been looked at again (RESEARCH Pitfall 2).
+# source repo: ../wifi-fancontroller
+# ref: dev (first existing ref of dev, claude/feature-rev-4-0-network-modes)
+# file: hardware-rev-4.0a.yaml
+# sha256: 04b453c1a21f3f1f3d1f5f1493cc1e535bdc5870926e296168c5d70d142c2aea
+# decisions (07-04 Task 1): pins:rev40a-b-sample, xcheck:one-port1
+pwm1=1
+pwm2=0
+pwm3=7
+pwm4=6
+tach1=18
+tach2=14
+tach3=20
+tach4=19
+pwm_freq=25000
+pwm_inverted=false
+tach_mode=INPUT_PULLUP
+filters.multiply=0.5
+update_interval=1s
+stock_ports=1
