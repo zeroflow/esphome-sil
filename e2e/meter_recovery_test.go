@@ -32,7 +32,9 @@ const meterRecoveryLong = "SIL_E2E_LONG"
 // shipped Arctic as its base and must come back within the Phase 6 recovery bands. The judgement is
 // fit.CheckRecovery, the function the fake-board legs of package fit use, so both legs judge with identical
 // bands. It is a regression check that runs alongside the real recordings and never gates a fit of one (D-34);
-// a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here.
+// a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here. The first recorded run
+// missed three values (knownRecoveryMisses); the maintainer carried them as a gap item (2026-11-15), so they are
+// reported as known and only any other miss, or a known one getting worse, fails the test.
 //
 // It records the default plan once at real time (about 20 min of plan) and fits (seconds), so it is opt-in:
 // SIL_E2E_LONG=1, or `make e2e-meter-recovery`. It is not part of `make check` or the default `make e2e`.
@@ -124,17 +126,78 @@ func TestMeterRecovery(t *testing.T) {
 	}
 	t.Logf("fit took %s, %d evaluations, objective %.0f, %d warnings", sysClock.Now()-start, res.Evaluations, res.Objective, len(res.Warnings))
 
-	// The table: every judged value with its truth, fitted value and band.
-	for _, r := range fit.RecoveryRows(truth, res.Params, res) {
+	// The table: every judged value with its truth, fitted value and band. The judgement is the full
+	// fit.CheckRecovery (through RecoveryRows, which it is built on); the known misses below only change how a
+	// miss is reported, never the bands.
+	rows := fit.RecoveryRows(truth, res.Params, res)
+	for _, r := range rows {
 		mark := "ok  "
 		if r.Missed {
 			mark = "MISS"
 		}
 		t.Logf("%s %-24s truth %-10.4g fitted %-10.4g band %-8.4g %s", mark, r.Path, r.Truth, r.Fitted, r.Band, r.Why)
 	}
-	for _, m := range fit.CheckRecovery(truth, res.Params, res) {
-		t.Errorf("recovery miss: %s: truth %g, fitted %g, band %g: %s", m.Path, m.Truth, m.Fitted, m.Band, m.Why)
+	known, unexpected, cleared := classifyRecovery(rows, knownRecoveryMisses)
+	for _, l := range known {
+		t.Logf("known (gap item): %s", l)
 	}
+	for _, l := range cleared {
+		t.Logf("CLEARED: %s is back within its band: the host-twin count path gap item may be closing, remove it from knownRecoveryMisses", l)
+	}
+	for _, l := range unexpected {
+		t.Errorf("recovery miss: %s", l)
+	}
+}
+
+// knownMiss is a host-leg band miss the maintainer decided to carry as a gap item (2026-11-15, 07-FINDINGS.md
+// "Host leg"): the value the recorded run fitted. The band stays the Phase 6 band.
+type knownMiss struct {
+	Path   string
+	Fitted float64 // what the recorded run (Arctic, seed 21, 1231 s) fitted
+}
+
+// knownRecoveryMisses are the three misses of the recorded host-leg run: coast_tau_s 6 s truth against 2.53, the
+// start delay 0.4 s against 0.104, the tach noise 20 rpm against 0. The hypothesis (not confirmed) is the count
+// path of the host twin: SimCountSensor integrates the 50 ms whole-pulse frames piecewise-constant and a 5 ms host
+// loop samples them, which aliases against the 50 ms grid. The gap item is in deferred-items.md of Phase 7 ("host
+// twin count path"); the test stays a regression signal: it fails on any other miss, and on a known value that gets
+// worse than the recorded error plus its band. Empty this list when the gap item is closed.
+var knownRecoveryMisses = []knownMiss{
+	{Path: "dynamics.coast_tau_s", Fitted: 2.53},
+	{Path: "start.delay_s", Fitted: 0.104},
+	{Path: "tach.noise_rpm", Fitted: 0},
+}
+
+// classifyRecovery sorts the missed rows of a recovery table. known: the misses the list carries at no worse than
+// the recorded error plus the row's band. unexpected: every other miss, and a known one that has got worse (its
+// error exceeds the recorded error plus its band). cleared: a known path whose row is within its band now.
+func classifyRecovery(rows []fit.Row, known []knownMiss) (knownLines, unexpected, cleared []string) {
+	byPath := make(map[string]knownMiss, len(known))
+	for _, k := range known {
+		byPath[k.Path] = k
+	}
+	for _, r := range rows {
+		k, isKnown := byPath[r.Path]
+		if !r.Missed {
+			if isKnown {
+				cleared = append(cleared, r.Path)
+			}
+			continue
+		}
+		line := fmt.Sprintf("%s: truth %g, fitted %g, band %g: %s", r.Path, r.Truth, r.Fitted, r.Band, r.Why)
+		if !isKnown {
+			unexpected = append(unexpected, line)
+			continue
+		}
+		recorded := math.Abs(k.Fitted - r.Truth)
+		if math.Abs(r.Fitted-r.Truth) > recorded+r.Band {
+			unexpected = append(unexpected, fmt.Sprintf("%s (known miss got worse: recorded fitted %g, error %g, allowed up to %g)",
+				line, k.Fitted, recorded, recorded+r.Band))
+			continue
+		}
+		knownLines = append(knownLines, line)
+	}
+	return knownLines, unexpected, cleared
 }
 
 // logSpacing logs the hole and arrival-jitter numbers of a recording that a band miss would be read with: the

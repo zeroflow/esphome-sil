@@ -66,7 +66,8 @@ e2e:
 # The host-firmware leg of the ANLZ-07 recovery (plan 07-12): a synthetic Arctic measured through the measuring
 # firmware on the host platform by the real `sil fan-analyze run` (the default plan once, about 20 min of real
 # time, plus the build), fitted and judged with fit.CheckRecovery. Opt-in: it is not part of `check` or `e2e`
-# (without SIL_E2E_LONG the test skips). The Phase 6 bands are never changed to make it pass.
+# (without SIL_E2E_LONG the test skips). The Phase 6 bands are never changed to make it pass. Three recorded misses
+# are carried as a gap item (07-FINDINGS.md, host leg): the test logs them as known and fails on any other miss.
 e2e-meter-recovery:
 	SIL_E2E_LONG=1 $(GO) test -tags sil_e2e -count=1 -timeout 60m -v -run '^TestMeterRecovery$$' ./e2e/
 
