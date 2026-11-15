@@ -1,0 +1,204 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
+)
+
+// The real recordings of 07-08 (D-11): the first Arctic P12 Pro PST LN on the Rev 4.0 board, taken with the
+// bare `sil fan-analyze run` and the built-in default and holdout plans, committed byte for byte. They are
+// the regression inputs of fit, verify and report on a real fan, and nothing may ever edit them.
+const (
+	realDir     = "../../testdata/real"
+	realDefault = realDir + "/arctic-p12-default-r1.ndjson"
+	realHoldout = realDir + "/arctic-p12-holdout-r1.ndjson"
+	realReadme  = realDir + "/README.md"
+)
+
+var (
+	// reIPv4 and reMAC are the address shapes a recording must never carry; reKey is a 44 character base64
+	// Noise key (43 characters and one padding sign); reWords are the secrets' names.
+	reIPv4  = regexp.MustCompile(`\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b`)
+	reMAC   = regexp.MustCompile(`(?i)\b[0-9a-f]{2}([:-][0-9a-f]{2}){5}\b`)
+	reKey   = regexp.MustCompile(`[A-Za-z0-9+/]{43}=`)
+	reWords = regexp.MustCompile(`(?i)ssid|psk|password`)
+	// reSHALine finds "<64 hex>  <file name>" in the README.
+	reSHALine = regexp.MustCompile("(?m)^`?([0-9a-f]{64})`?\\s+`?([A-Za-z0-9._-]+\\.ndjson)`?\\s*$")
+	// reGridDecimals is a metric name whose duty carries a float tail (G-WR-03): at most 3 decimals are right.
+	reGridDecimals = regexp.MustCompile(`\.[0-9]{4,}`)
+)
+
+// realFixtures returns the committed recordings and fails when one is missing.
+func realFixtures(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob(realDir + "/*.ndjson")
+	if err != nil || len(files) != 2 {
+		t.Fatalf("testdata/real holds %d recordings (%v), want the default and the holdout recording", len(files), err)
+	}
+	return files
+}
+
+// TestRealFixturesScrubbed pins T-07-23 and T-07-24: the committed recordings carry no device address, key,
+// MAC, SSID or PSK, their header is only the fixed fields, and each file is the byte-identical copy that the
+// README gives the sha256 of. The bench values are looked up only when the bench environment is set.
+func TestRealFixturesScrubbed(t *testing.T) {
+	readme := string(readFile(t, realReadme))
+	shas := map[string]string{}
+	for _, m := range reSHALine.FindAllStringSubmatch(readme, -1) {
+		shas[m[2]] = m[1]
+	}
+
+	secrets := map[string]string{}
+	if dev := os.Getenv("SIL_BENCH_DEVICE"); dev != "" {
+		secrets["SIL_BENCH_DEVICE"] = dev
+		if i := strings.LastIndex(dev, ":"); i > 0 {
+			secrets["the host part of SIL_BENCH_DEVICE"] = dev[:i]
+		}
+	}
+	if key := os.Getenv("SIL_BENCH_KEY"); key != "" {
+		secrets["SIL_BENCH_KEY"] = key
+	}
+
+	for _, f := range realFixtures(t) {
+		name := filepath.Base(f)
+		t.Run(name, func(t *testing.T) {
+			data := readFile(t, f)
+			s := string(data)
+			for what, re := range map[string]*regexp.Regexp{"an IPv4 address": reIPv4, "a MAC address": reMAC,
+				"a base64 API key": reKey, "ssid, psk or password": reWords} {
+				if loc := re.FindStringIndex(s); loc != nil {
+					t.Errorf("%s holds %s at byte %d", name, what, loc[0])
+				}
+			}
+			for what, v := range secrets {
+				if strings.Contains(s, v) || strings.Contains(readme, v) {
+					t.Errorf("%s or the README holds %s", name, what)
+				}
+			}
+
+			// the header: only the fixed fields (07-05), a board id of the documented shape, no seed.
+			first, _, _ := bytes.Cut(data, []byte("\n"))
+			var hdr map[string]any
+			if err := json.Unmarshal(first, &hdr); err != nil {
+				t.Fatalf("the first line is not a JSON object: %v", err)
+			}
+			allowed := map[string]bool{"k": true, "rec_schema": true, "tool": true, "board": true, "port": true,
+				"sample_ms": true, "date": true, "esphome": true, "plan": true}
+			for k := range hdr {
+				if !allowed[k] {
+					t.Errorf("header field %q is not one of the fixed fields", k)
+				}
+			}
+			if _, has := hdr["seed"]; has {
+				t.Error("a real recording has no seed field")
+			}
+			if b, _ := hdr["board"].(string); !boardIDRE.MatchString(b) {
+				t.Errorf("header board %q does not match the board id shape", b)
+			}
+
+			want, ok := shas[name]
+			if !ok {
+				t.Fatalf("testdata/real/README.md has no sha256 line for %s", name)
+			}
+			if got := sha(data); got != want {
+				t.Errorf("sha256 of %s is %s, README says %s: a fixture is never edited", name, got, want)
+			}
+		})
+	}
+
+	// the README names no address or key either.
+	for what, re := range map[string]*regexp.Regexp{"an IPv4 address": reIPv4, "a MAC address": reMAC, "a base64 API key": reKey} {
+		if loc := re.FindStringIndex(readme); loc != nil {
+			t.Errorf("README.md holds %s at byte %d", what, loc[0])
+		}
+	}
+}
+
+// TestRealRecordings runs the Phase 6 chain on the real recordings in every make check: fit on the default
+// recording with the shipped Arctic profile as the base, verify in-sample on it and as a hold-out on the
+// other, and report with --holdout. The provisional synthetic tolerance may fail a real fan (a finding,
+// Phase 6 D-34): the exit is 0 or 1 (tolerance_exceeded), never 2. The numbers are pinned loosely, to the
+// real fan's band, so the test guards the chain and not the model quality.
+func TestRealRecordings(t *testing.T) {
+	dir := t.TempDir()
+	fitted := filepath.Join(dir, "fit.toml")
+
+	r := run(t, "fan-analyze", "fit", realDefault, "--base", arcticFan, "--out", fitted)
+	if r.exit != 0 {
+		t.Fatalf("fit: exit %d: %s %s", r.exit, r.stdout, r.stderr)
+	}
+	p, _, err := fanlib.LoadFile(fitted)
+	if err != nil {
+		t.Fatalf("the fitted file does not load in the strict loader: %v", err)
+	}
+	// the Arctic P12 Pro PST LN reads 2018 rpm at 100 % on the bench and its datasheet says 2000 rpm.
+	if p.MaxRPM < 1530 || p.MaxRPM > 2070 {
+		t.Errorf("fitted max rpm = %.0f, want 1530..2070", p.MaxRPM)
+	}
+
+	for _, c := range []struct {
+		name, rec string
+		holdout   bool
+	}{{"in-sample on the default recording", realDefault, false}, {"hold-out on the holdout recording", realHoldout, true}} {
+		t.Run("verify "+c.name, func(t *testing.T) {
+			v := run(t, "fan-analyze", "verify", fitted, c.rec)
+			if v.exit != 0 && v.exit != 1 {
+				t.Fatalf("exit %d, want 0 or 1: %s %s", v.exit, v.stdout, v.stderr)
+			}
+			o := v.object(t)
+			// a failing verdict is the verdict object with code tolerance_exceeded
+			if v.exit == 1 && o["code"] != "tolerance_exceeded" {
+				t.Fatalf("exit 1 without tolerance_exceeded: %.300s", v.stdout)
+			}
+			if o["holdout"] != c.holdout {
+				t.Errorf("holdout = %v, want %v", o["holdout"], c.holdout)
+			}
+			names := metricsByName(t, o)
+			// the plan-named metric set (D-12, G-WR-03): no float-garbage names although the board reports
+			// 11-bit quantised duties, and the whole-recording metrics are there.
+			for n := range names {
+				if reGridDecimals.MatchString(n) {
+					t.Errorf("metric name %q carries a float tail", n)
+				}
+			}
+			for _, n := range []string{"start_latency", "steady_bias_up", "steady_bias_down", "start_duty", "stop_duty",
+				"start_duty_rms", "stop_duty_rms", "rms_windowed"} {
+				if names[n] == nil {
+					t.Errorf("metric %s is missing (%d metrics)", n, len(names))
+				}
+			}
+			if len(names) < 30 {
+				t.Errorf("%d metrics, want the plan grid of at least 30", len(names))
+			}
+		})
+	}
+
+	t.Run("report with the hold-out is self-contained", func(t *testing.T) {
+		out := filepath.Join(dir, "report.html")
+		r := run(t, "fan-analyze", "report", fitted, "--fit", realDefault, "--holdout", realHoldout, "--base", arcticFan, "--out", out)
+		if r.exit != 0 {
+			t.Fatalf("exit %d: %s %s", r.exit, r.stdout, r.stderr)
+		}
+		if o := r.object(t); o["holdout"] != true {
+			t.Errorf("holdout = %v, want true", o["holdout"])
+		}
+		s := string(readFile(t, out))
+		for _, want := range []string{`id="report-data"`, "arctic-p12-holdout-r1.ndjson", "arctic-p12-default-r1.ndjson"} {
+			if !strings.Contains(s, want) {
+				t.Errorf("the report lacks %q", want)
+			}
+		}
+		for _, leak := range []string{dir, "http://", "https://"} {
+			if strings.Contains(s, leak) {
+				t.Errorf("the report contains %q", leak)
+			}
+		}
+	})
+}

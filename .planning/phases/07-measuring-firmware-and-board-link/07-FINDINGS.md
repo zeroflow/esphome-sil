@@ -105,4 +105,136 @@ at rest and reports its true start (0.10 with the stand-in), so **`start_duty` s
 (in-sample) and 0.07 (hold-out) purely because of the 13 counts in the first rest**. The same recording carries the real start
 at 0.0899. (F-01.) The 07-09 preflight will always hold 100 % before segment 0, so every real run enters the first rest this way.
 
-<!-- gsd:write-continue -->
+## Repeatability
+
+The repeat block (three passes of two duties, D-32) is the only repeatability the verdict uses; the counts show how tight it is.
+
+| Quantity | Default | Holdout |
+|----------|---------|---------|
+| counts in the 15 s at the high duty, passes 1/2/3 | 782 / 782 / 782 (0.9) | 660 / 662 / 663 (0.75) |
+| counts in the 15 s at the low duty, passes 1/2/3 | 663 / 664 / 662 (0.5) | 570 / 569 / 570 (0.4) |
+| verdict `repeatability.steady` (rpm) | **2.45** | **2.43** |
+| verdict `repeatability.rms` (rpm) | **11.39** | **9.91** |
+| verdict `repeatability.t90` (s) | **0.196** | **0.238** |
+| pairs, source | 3, `repeat_block` | 3, `repeat_block` |
+
+Pass-to-pass counts differ by at most 2 of about 780 (0.26 %), and the two recordings, taken 20 minutes apart, agree to a few
+counts on every shared feature (13 counts in the first rest, the start at 0.0899, the stop at 0.0699, 113 against 114 counts at the
+first running ramp step). Real tach noise: `noise_rpm` 12.4 (fit), `rms` repeatability 10-11 rpm. The synthetic assumption of
+20 rpm was too pessimistic for this fan; the 30 rpm pulse quantisation is a floor of 8.7 rpm.
+
+## Verdicts
+
+Provisional synthetic tolerance (`DefaultTolerance`, Phase 6 D-34: regression only; a fail on a real fan is a finding, not a bug). Both
+verdicts fail on the same four metrics, which is the central result of the first session:
+
+| Verdict | Metrics | Failing | Value (limit) |
+|---------|---------|---------|----------------|
+| in-sample (default recording, fitted from it) | 35 | 5 | `steady_up_0.15` 69.99 rpm (60); `start_duty` 0.08 (0.02); `start_duty_rms` 139.7 rpm (40); `stop_duty_rms` 113.1 rpm (40); `rms_windowed` 85.73 rpm (32) |
+| hold-out (holdout recording, unseen duties) | 32 | 4 | `start_duty` 0.07 (0.02); `start_duty_rms` 153 rpm (40); `stop_duty_rms` 116.5 rpm (40); `rms_windowed` 90.07 rpm (32) |
+
+- **Everything about steady speed generalises.** On the hold-out all 19 steady metrics pass (worst `steady_up_0.12` 43.5 rpm
+  against 70; the others 0..24 against 60), all five scored `t90` metrics pass (0.1..1.0 s against 2.5..3.4 s), `start_latency` is 0.1 s
+  (0.5), both `steady_bias` are under 0.8 % (3 %). `stop_duty` is 0.02 on both, exactly at its limit, which passes.
+- The G-WR-03 fix holds on the real board's quantised duties: metric names are plan-named (`steady_up_0.15`, `t90_step2_0.3_0.7`)
+  and the whole set is present (35 and 32 metrics, `skipped` empty). It is smaller than the synthetic set (36 and 36); F-06.
+- A hand check, **not a fit and not a fixture**: setting `start.duty` 0.089 and `stop.duty` 0.07 by hand in a scratch copy of the
+  fitted file leaves 4 of 35 failing (`steady_up_0.15` 66, `start_duty` 0.07 from F-01, `start_duty_rms` 82.4, `rms_windowed`
+  61.7) and cuts the whole-run segment-mean rms from 75 to 44.5 rpm. What is left is the spin-up from rest at low duty (segments 8,
+  42 and 95 are 27 %, 22 % and 12 % of it), which is F-04. So two of the five failures are rule defects (F-01, F-02) and the rest
+  is a model-form question.
+
+## Misfits
+
+| ID | What | Evidence | Disposition | Owner |
+|----|------|----------|-------------|-------|
+| F-01 | The first rest is entered from the 100 % fail-safe: 13 pulses in it, so `compare.startDuty` flags the fan "running before the ramp_up" and scores the recording's start as the first ramp step (0.02) against the replay's real start | `start_duty` 0.08 (limit 0.02) in-sample, 0.07 hold-out; 13 counts in the first 0.23 s of both first rests; replay 0; 07-09's preflight makes this the normal entry | **fix-now** | gap plan (`/gsd-plan-phase 7 --gaps`): judge "running" on the tail of the rest (or ignore its first seconds) and/or start the replay from the recording's first state. Not in 07-09..07-12 as written |
+| F-02 | Start and stop duty are written `unobservable` (stand-ins 0.10 / 0.05 from the plain-P12 base) although the whole-recording objective clearly prefers other values: the G-IN-01 case. Both thresholds also lie between 11-bit levels (start in (0.0801, 0.0899], stop in (0.0699, 0.0801] of applied duty) | `stop.duty` neighbour 0.07 better by 572 noise variances; `start.duty` lower neighbour better by 611; `stop_duty_rms` 113, `start_duty_rms` 140 | **fix-now** | 07-11 (G-WR-01/02, G-IN-01, `TestRealStopDuty`). 07-11 as written moves the stop duty; the same move rule must cover `start.duty` (it uses the same `scanFlat`), or that half becomes a gap item |
+| F-03 | The shipped profile `fans/arctic-p12-pwm-pst.toml` is the plain P12: its `--base` copies a wrong `[datasheet]` block (95.7 m3/h, 1.2 W, ref 1800 rpm) into a fit of the P12 Pro PST LN, and every assumed value (tau 1.0/2.5, coast 6.0, start delay 0.4, noise 20) is far from this fan. The datasheet "stops below 5 %" is not where this fan stops (7-8 %), nor where it starts (8-9 %) | fitted file, "Fan" table | **Phase 8** | a fan file for the ACFAN00343A/350A with its own datasheet block; until then the real fit is not promoted (D-09). `fit` itself is not at fault |
+| F-04 | Model form: acceleration is rate-limited, not first order (tau_up 4.9 s is a compromise: about 300 rpm/s just after a start, 30..120 mid-range); the start from rest has a kick (705 rpm at 0.09 against 495 settled) and a first-pulse latency of 0.38..0.48 s against a fitted `start.delay_s` of 0.047; the low end of `curve.up` is flat at 592 for 0.09..0.2 although the fan reads 525..585 there | `steady_up_0.15` 69.99; segments 8, 42, 95 are 61 % of the remaining rms after F-01/F-02; `rms_windowed` 61.7 even with hand-set thresholds | **decimal phase** (model iteration before Phase 8) | proposed `7.1`; alternative: Phase 8 with a relaxed `rms_windowed` floor, which would hide it |
+| F-05 | The "coast" is a delayed hard cut of the tach: full rate for 0.23 s after the duty drops, then 0 (a stop from 440 rpm cuts at 0.03 s). `coast_tau_s` 0.233 s is the delay in exponential clothing | first rests: 3,4,3,3 counts per 50 ms, then 0 from +0.28 s; 13-14 counts per stop | **accept** | fold into F-04's model iteration; 13 counts are 0.05 % of a recording |
+| F-06 | The `t90` step set depends on the fan: a step the replay moves by less than `MinStepRPM` (500, set on the plain P12's span) is dropped without a `skipped` entry. The flatter P12 Pro curve loses steps 3 and 8 of the default plan (0.7 to 0.4, 0.6 to 0.3; step 6, 0.5 to 0.2, enters instead) and 4 of 9 hold-out steps | default 6 of 8 steps scored (synthetic Arctic 7), hold-out 5 of 9 (synthetic 9); 35 and 32 metrics against 36 and 36 | **Phase 8** (tolerance and min-step rule); a `skipped` line for dropped steps is a tiny code change that can ride on any gap plan | Phase 8 |
+| F-07 | 07-09's preflight settles 2 s at 100 % before reading. This fan needs about 10 s to reach 90 % and 16 s to reach 100 % from a stop, so a preflight right after a stopped fan reads about 930 rpm over its 3 s window (1 s windows 760, 930, 1110) and would be refused against the +/-30 % band of a 1800-2000 rpm base (1260 and up) | start segment: 1 s windows 210, 520, 760, 930, 1110, 1290, 1410 ... 2000 at 16 s | **fix-now** | 07-09: wait for the reading to settle (poll until two windows agree, bounded at 30 s) or default `--preflight-settle` to at least 20 s; state it in the README |
+| F-08 | Step dwell of 15 s is marginal for tau about 5 s: after the large steps the tail is still rising (0.2 to 0.6: +30 rpm/s at the end, 1245 against 1280 settled; 0.4 to 0.9: +15 rpm/s) | `t90` tail rates 3 % low on the biggest steps; sweep dwells (steps of 0.1) are settled (last 4 s within +/-8 rpm/s) | **Phase 8** | plan design: steps of at least 25 s for a fan of this speed. The plans were not changed (D-10) |
+| F-09 | `rms_windowed` limit 32 rpm and the duty rms limits (40 rpm) are not reachable on a real fan by a fit that gets the thresholds right (61.7 by hand) | see above | **Phase 8** | tolerance pre-registration |
+| F-10 | The held-out fit predicts steady speed and step rise on unseen duties within the provisional bands | 19/19 steady, 5/5 `t90` pass | **accept** | informational |
+
+Fix-now: F-01, F-02, F-07. Decimal phase: F-04. Phase 8: F-03, F-06, F-08, F-09. Accept: F-05, F-10.
+
+## Stop-duty data for 07-11 (D-12: G-WR-01/02, G-IN-01)
+
+The first real stop duty, as `fit` reports it (nothing hand-edited):
+
+- `stop.duty` = **0.05**, provenance **`unobservable`** (the stand-in is the base's datasheet 0.05), reason verbatim: "the recording bounds
+  stop.duty from one side only: moving it to 0.04 or 0.07 changes the fit objective by 2.2e+03 and 0 noise variances (< 20 on a side)".
+- `identifiability` for `stop.duty`: `delta_lo` **+1126.2** (0.04 is worse), `delta_hi` **-572.4** (0.07 is **better**: the clamp to 0 in the reason
+  text hides a gain of 572 noise variances). The reason text prints 2.2e+03 for the low side where the list prints 1126: two figures for the same
+  neighbour, which 07-11's corrected profile should resolve.
+- `start.duty` = 0.10, provenance `unobservable`, reason: "... moving it to 0.07 or 0.1 changes the fit objective by 0 and 1.18e+03 noise
+  variances (< 20 on a side)"; `delta_lo` **-610.5** (a lower start is better), `delta_hi` +2713.2.
+- What the recordings say directly, on applied (11-bit) duties, in both recordings: ramp down, 0.08012 runs at 440 rpm and 0.06986 has no
+  counts after 0.03 s; ramp up, 0.08012 has 0 counts in 6 s and 0.08989 runs (113-114 counts). So **stop in (0.0699, 0.0801], start in
+  (0.0801, 0.0899]**, a hysteresis of about 1 % duty. The plan's 0.07 / 0.09 steps land at 0.06986 and 0.08989 after quantisation: a
+  threshold compared as `duty >= 0.09` against the applied 0.08989 would be on the wrong side.
+- Both candidates' objective values are not exposed by the CLI (`Result.stopGap` is unexported, test-only). 07-11's `TestRealStopDuty` reads
+  them from `testdata/real/arctic-p12-default-r1.ndjson` and adds the corrected figures here.
+- The Phase 6 premise "a fan that stops has its stop duty observable on the ramp" holds on this fan: the stop is a hard, visible event.
+  What failed is the rule, not the data: the one-sided flatness test turns "the neighbour above is much better" into "cannot separate".
+
+## rec_schema decision (RESEARCH Open Question 6, assumption OQ6-REC-SCHEMA)
+
+**Proposal: no bump now; keep rec_schema 1.**
+
+| Candidate addition | Needed by the chain? | Evidence | Proposal |
+|--------------------|----------------------|----------|----------|
+| ledc bits / max duty in the header | No | all 199 `cmd` duties are exact k/2047; fit and verify work on the applied duty | not added |
+| per-sample segment index | No | segments are delimited by `cmd` lines on device time (dwell equal to plan to 0.6 ms), `seq` contiguous, 0 holes | not added |
+| device-stamped stock reading | No for fit/verify | the cross-check exists on port 1 only and is not in the recording; 07-09 reports it in `run`'s JSON | not added |
+| firmware id, batch, fan label in the header | Not for the chain; **yes for Phase 8 provenance** | today these live in `testdata/real/README.md` and in `run`'s JSON, not in the file | **defer to Phase 8**, as optional header fields with a reader change first |
+
+The reader rejects unknown members (`RejectUnknownMembers`), so any added field is a reader change before it is a writer change; Phase 8 would
+then bump to `rec_schema 2` with optional `fw`, `max_duty`, `batch`, `fan`, and keep reading version 1 so these fixtures stay valid (D-11).
+Nothing in the first session forces it earlier.
+
+## Plan-timing decision
+
+**Proposal: no timing change in Phase 7.** The unchanged plans produced valid, hole-free recordings and every dwell that the fit reads
+(sweeps, ramps, repeat block) is settled or repeatable. What the fan's slow spin-up does to the plans, stated rather than silently fixed:
+
+- Ramp steps (6 s): fine for threshold detection; the tach is dead below the stop and starts within 0.5 s above the start duty. The first
+  seven ramp-up steps and the last eight ramp-down steps (duty 0.02..0.08 and 0.07..0) are all at 0 rpm: harmless, but 90 s of the default
+  plan.
+- Sweep steps of 0.1 duty (15 s) are settled at the end (last 4 s within +/-8 rpm/s). Big steps are not: 0.2 to 0.6 and 0.4 to 0.9 are still
+  rising at 15 s (F-08). A step dwell of at least 25 s would be needed for tau about 5 s; the cost is about 1 min per plan. Phase 8 decides.
+- The 70 s stop dwell is far longer than needed for a tach that cuts at 0.23 s; the 25 s start dwell reaches full speed at 16 s.
+- 07-09's preflight settle of 2 s is too short (F-07).
+
+## Phase 6 open seed items revisited (D-34)
+
+- **W1 / seed 28 / G-WR-01 (stop-duty rule):** on the first real fan the rule's "flat" half is the problem, not its margin: the whole recording prefers the
+  neighbour by 572 noise variances and the rule says "cannot separate" (F-02). The synthetic margins (23.3, 44.7, ...) say nothing about this.
+- **W2 / seeds 26 and 34 (fan2 curve points at the lowest strict-band sweep point):** same place on the real fan: the only steady miss is the
+  lowest `curve.up` points (`steady_up_0.15` 69.99, and 43.5 at 0.12 in the hold-out). On a real fan it is the start kick (F-04), not a sigma tail.
+- **W3 (thin mutant margins, rms floor and k not loosened):** the real in-sample `rms_windowed` is 85.7 (32 limit) and 61.7 even with correct thresholds,
+  so the floor decides nothing on real data yet; Phase 8 pre-registers the tolerance (F-09).
+- **G-WR-03:** confirmed fixed on 11-bit quantised duties (names and set, 35 and 32 metrics).
+
+## D-13 ramp follow-up (1 % stairs against a device ramp primitive)
+
+**Proposal: keep the 1 % stairs; no device ramp primitive.** The real sweep shows no artefact of the stairs: each stair is a device-timed step with
+a measured dwell of 6.0000 s (+/-0.6 ms), the tach shows no edge at a stair (the change per step is about 15 rpm, inside the 12.4 rpm noise), and
+the start and the stop are found on the stairs at the same applied levels in both recordings. The only structure in the ramp is the fan's own
+(start kick, hysteresis), which a device ramp would have too.
+
+## Open items
+
+- Boot fail-safe on hardware: not measured (S4a deferred by the maintainer); the second-boot flash audit with it. MEAS-02's "on boot" clause is met by code path and guards only.
+- Dead-link handling of a bare `apiclient.Conn` (07-07 finding): 07-09.
+- Ports 2..4 are not populated: their pins are proven as "no count" only; the cross-check exists on port 1 only.
+- The fitted `reports/07/arctic-fit.toml` is not promoted: wrong `[datasheet]` block (F-03), two stand-in thresholds (F-02).
+- The report (`reports/07/report.html`, verdict FAIL) is the maintainer's review copy; it is git-ignored. Regenerate with the `report` command of the planning notes.
+
+## Maintainer decision
+
+Pending: the 07-08 Task 3 checkpoint. The maintainer confirms or amends each disposition above, the rec_schema decision, the plan-timing decision and the
+D-13 follow-up; the answer is recorded here with its date before 07-09..07-12 start.
