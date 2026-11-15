@@ -1035,6 +1035,20 @@ func (b *bench) lastArrival(floor time.Duration) time.Duration {
 // cumulative count since boot against full speed from 5 s on and the fan's rise are recorded, not judged
 // (the fan was without power and spins up from standstill: its own time, see S4b). The maintainer's
 // observation of the fan is recorded by hand.
+//
+// DEFERRED BY THE MAINTAINER (permanent, 2026-11-15): the boot fail-safe (S4a) and the second-boot flash
+// audit have no hardware evidence, because the maintainer chose not to power-cycle the board ("Not at the
+// board. Mark as permanent deferred"). Both attempts so far are void (07-SPIKES.md, S4a). The test stays so a
+// later phase or milestone audit can close it. To run it, the maintainer must be at the bench: load
+// bench.env as for the other bench tests, start
+//
+//	go test -count=1 -timeout 20m -v -run '^TestBenchFailsafeBoot$' ./internal/analyze/measure/
+//
+// wait until the log says HOLDING (the fan audibly slows), then unplug the board's power supply (USB and the
+// fan supply) for about 5 seconds and plug it back in within the 10 minute window; then re-run
+// TestBenchFlashAudit for the second boot. Without the bench env the test skips like the other bench tests.
+// Note that with the env loaded it holds for the full 10 minutes and fails if nobody cycles the power, so do
+// not include it in a broad -run TestBench selection.
 func TestBenchFailsafeBoot(t *testing.T) {
 	requireBench(t)
 	ref := s0Reference(t)
