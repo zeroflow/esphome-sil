@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-13-PLAN.md
-last_updated: "2026-11-15T00:11:01.760Z"
+stopped_at: Completed 07-06-PLAN.md
+last_updated: "2026-11-15T08:01:16.397Z"
 last_activity: 2026-11-14
 last_activity_desc: Phase 07 execution started
-state_head: 66e6b75a4d6efe8b42cddf70b6b9344c1f805993
+state_head: 20ff39f336e242924059ea24493d72f84c3bff6d
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 46
-  completed_plans: 39
+  completed_plans: 40
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 7 of 13
+Plan: 8 of 13
 Status: Ready to execute
 Last activity: 2026-11-14 — Phase 07 execution started
 
@@ -138,6 +138,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P05 | 75 min | 3 tasks | 12 files |
 | Phase 07 P04 | 20min | 3 tasks | 12 files |
 | Phase 07 P13 | 25 min | 3 tasks | 5 files |
+| Phase 07 P06 | 1h50m | 3 tasks | 5 files |
 
 ## Accumulated Context
 
@@ -316,6 +317,8 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-04: desk board pin table is hardware-rev-4.0a.yaml (B-sample), one stock cross-check on port 1 (choices pins:rev40a-b-sample, xcheck:one-port1); FanMeter::setup at HARDWARE - 1 is the only boot fail-safe
 - [Phase 07]: 07-13: --offline-check forces a real recompile by changing the staged device comment (esphome: comment); a YAML comment line only relinks (measured 1.9 s, unchanged config_hash)
 - [Phase 07]: 07-13: firmware guards live in the test-only package internal/analyze/firmwarecfg; a YAML change on a spike route edits pins-rev4.0b.golden in the same commit
+- [Phase 07]: 07-06: run defaults 50 ms x 10 from spike S2 (largest batch meeting all four criteria; arrival p99 465 ms, MinDwell 1.5 s)
+- [Phase 07]: 07-06: fan on port 1 is ACFAN00350A (P12 Pro PST); S0 judged against the plain-P12 band as written, rated speed to be confirmed before 07-08
 
 ### Pending Todos
 
@@ -360,8 +363,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T00:11:01.686Z
-Stopped at: Completed 07-13-PLAN.md
+Last session: 2026-11-15T08:01:16.326Z
+Stopped at: Completed 07-06-PLAN.md
 Resume file: None
 
 ## Needs Human
