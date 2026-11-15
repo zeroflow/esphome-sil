@@ -1005,6 +1005,29 @@ func TestBenchFlashAudit(t *testing.T) {
 
 // ---- S4(a): boot ----
 
+// bootLossGap is how long the board may send nothing before the boot test treats the session as lost. The
+// board delivers a batch of records every 500 ms (50 ms x 10, the run defaults from S2), so 3 s is six missed
+// batch periods: well above one late or retransmitted batch, and under the meter's own 5 s stale timeout, so
+// the test notices a dead link first and does not depend on the meter erroring out. A false positive on a
+// live board closes the session, the board then fires fs=disconnect instead of fs=boot, and the test fails
+// loudly on that, so it cannot pass wrongly.
+const bootLossGap = 3 * time.Second
+
+// lastArrival is the host clock time of the newest record or event line from the board, or floor when none
+// has arrived since floor.
+func (b *bench) lastArrival(floor time.Duration) time.Duration {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	last := floor
+	if n := len(b.recs); n > 0 && b.recs[n-1].Recv > last {
+		last = b.recs[n-1].Recv
+	}
+	if n := len(b.evs); n > 0 && b.evs[n-1].Recv > last {
+		last = b.evs[n-1].Recv
+	}
+	return last
+}
+
 // TestBenchFailsafeBoot: the measuring client holds port 1 at 0.2 and waits (up to 10 minutes) for the
 // maintainer to power-cycle the board. When the connection is gone it redials every 500 ms; the info text
 // must say fs=boot with a small, fresh device time, and the applied level k must be max in the first record
@@ -1022,29 +1045,50 @@ func TestBenchFailsafeBoot(t *testing.T) {
 	slowRPM, _ := trailingRPM(b.samps(), usOf(slowWin))
 	t.Logf("HOLDING port 1 at 0.2 (%.0f rpm, S0 reference %.1f); waiting up to 10 minutes for the power cycle", slowRPM, ref)
 
-	// Wait for the session to die.
-	deadline := b.clk.Now() + 10*time.Minute
-	for {
+	// Wait for the session to die. A board that loses power sends neither FIN nor RST, so the client cannot
+	// wait for the socket to say so: the session counts as lost when no record or event has arrived for
+	// bootLossGap of the bench clock (or when the pump reports an error first, which the meter's own 5 s stale
+	// timeout does too). The old session is then closed and the redial loop below takes over.
+	holdStart := b.clk.Now()
+	deadline := holdStart + 10*time.Minute
+	var maxSilence time.Duration
+	lossWhy := ""
+	for lossWhy == "" {
 		b.mu.Lock()
 		perr := b.perr
 		b.mu.Unlock()
-		if perr != nil {
-			t.Logf("the session ended: %s", b.redact(perr))
+		silence := b.clk.Now() - b.lastArrival(holdStart)
+		if silence > maxSilence {
+			maxSilence = silence
+		}
+		switch {
+		case perr != nil:
+			lossWhy = "session error: " + b.redact(perr)
+		case silence > bootLossGap:
+			lossWhy = fmt.Sprintf("no record or event for %.1f s (limit %s)", silence.Seconds(), bootLossGap)
+		}
+		if lossWhy != "" {
 			break
 		}
 		for _, e := range b.allEvs() {
 			if e.Kind == "end" {
-				t.Fatalf("the held segment ended before the board went away (no power cycle in time)")
+				t.Fatalf("the held segment ended with the session still delivering data (longest silence %.2f s, limit %s, %d records): the board did not go away in the window",
+					maxSilence.Seconds(), bootLossGap, b.recMark())
 			}
 		}
 		if b.clk.Now() > deadline {
-			t.Fatalf("the board did not go away within 10 minutes (no power cycle seen)")
+			t.Fatalf("the board did not go away within 10 minutes (no power cycle seen; longest silence %.2f s)", maxSilence.Seconds())
 		}
 		_ = b.clk.Sleep(b.ctx, 200*time.Millisecond)
 	}
+	lostAt := b.clk.Now()
+	lastSeenAt := b.lastArrival(holdStart)
+	t.Logf("the session is lost (%s); %.1f s after the host last heard from the board, %.0f s into the hold", lossWhy, (lostAt - lastSeenAt).Seconds(), (lostAt - holdStart).Seconds())
+	b.cancel()
+	_ = b.m.Close() // a dead link: waits at most the request timeout for the disconnect answer
+	b.wg.Wait()
 	oldRecs := b.allRecs()
 	lastBefore := oldRecs[len(oldRecs)-1]
-	lostAt := b.clk.Now()
 
 	// Redial every 500 ms until the board answers.
 	addr, key, host := benchCreds(t)
@@ -1115,6 +1159,7 @@ func TestBenchFailsafeBoot(t *testing.T) {
 		"applied_level_at_max_in_every_record": kAll, "applied_level_records": kN, "first_record_k": s[0].K,
 		"fan_90pct_ms_from_first_record_window_1s": fan90, "rise_max_drop_rpm": drop, "rise_windows": nWin,
 		"redial_attempts": attempts, "lost_to_back_s": (backAt - lostAt).Seconds(),
+		"loss_detected_by": lossWhy, "longest_silence_before_loss_s": (lostAt - lastSeenAt).Seconds(),
 	}
 	pass := in.FSReason == "boot" && in.FST > 0 && in.FST <= 10_000_000 && in.FST < lastBefore.T &&
 		kAll && s[0].K == in.MaxDuty && errs == 0
