@@ -413,3 +413,58 @@ coast_tau, start.delay and noise are recovered by the twin in every variant. The
 F-04 lead: the real fan fitted start.delay 0.047 against a first pulse 0.38..0.48 s after the cmd. The twin's 50 ms variants fit the delay within band of 0.4 (full conditions 0.342 s), so the fit at 50 ms does not by itself pull a 0.4 s delay down to 0.05. F-04 is therefore not explained by the sample period; the open candidates stay the cmd-time semantics of the device and the real fan itself (not tested here, noted for 7.1).
 
 Side: fit-under-host-conditions
+
+### Residual table of the kept recording (`TestMeterRecordingDiagnosis`)
+
+The truth (shipped Arctic, replayed noise-free as the fit replays it: the fan's ppr and no noise) at 10 ms over the recording's own script from rest at the first cmd, against the host data. `SIL_E2E_DIAG_RECORDING=<kept recording> go test -tags sil_e2e -run '^TestMeterRecordingDiagnosis$' -v ./e2e/`.
+
+| Row | Quantity | Host data | Truth replay | Reading |
+|---|---|---|---|---|
+| (a) | lag minimising the SSE of 0.5 s count increments | +50 ms (SSE 3712 against 4352 at lag 0, 2409 increments) | | within one frame (50 ms) |
+| (b) | first / third pulse after a start from rest, seg 93 (duty 1) | 197 / 349 ms | 597 / 749 ms | host 400 ms EARLIER |
+| (b) | seg 42 (sweep_up 0.1) | 445 / 896 ms | 846 / 1295 ms | host 401 ms earlier |
+| (b) | seg 9 (ramp_up 0.1001) | 297 / 847 ms | 947 / 1347 ms | host 650 ms earlier |
+| (c) | coast seg 94 (100 % to 0, 70 s): pulses, decay tau | 152 pulses, tau 2.43 s | 361 pulses, tau 6.05 s | host decays 2.5 times faster |
+| (c) | coast seg 41 (rest, 60 s): pulses | 24 | 56 | -32 |
+| (c) | coast seg 86 (ramp_down 0.0498, 6 s): pulses | 16 | 28 | -12 |
+| (d) | pooled variance of the 1 s rate residual, 38 spans, 265 dof | 216.9 rpm^2 (sd 14.7); q^2/3 = 300, so less q^2/3 is -83 (sd 0) | | below the pulse quantisation alone; the plant's own noise is 400 rpm^2 |
+| (d) | mean residual per steady span | -28 to -17 rpm on the way up, +11 to +25 rpm on the way down | | the host fan has no up/down hysteresis |
+| (e) | cmd spacing minus plan dwell, 101 cmds | p50 0.0 ms, p99 4.3 ms, max 4.9 ms | | no dwell drift |
+| (e) | cmd offset modulo 100 ms | min 0.0, p50 4.1, max 6.6 ms; last cmd +1190.004 s against 1190.000 s | | no drift |
+| (f) | segment 0 (rest 20 s), last second | 0 rpm | 0 rpm (starts at rest) | |
+| (g) | SSE of 0.5 s increments with the truth changed | truth 4352; coast_tau = tau_down 3012; start.delay 0 and coast_tau = tau_down 2878; plus down curve = up curve 2993 | | the host data follow a fan with no start delay and a coast tau equal to tau_down |
+
+The first 20 s of the recording are a clean coast from the preflight's 100 % hold (the replay cannot show them, it starts at rest). The host rates per second are 1440, 960, 630, 450, 300, 180, 121, 89, 60 rpm. That is exp(-t/2.5) from 1800 rpm (1474, 988, 662, 444, 298, 199, 134, 90, 60), not exp(-t/6) (1656, 1402, 1187, 1004, 850, 720, 609, 516, 437): the instance's plant coasts with tau 2.5 s from the first second, before any plan segment. Segment-0 refusal or entry hole from `run`'s gap rule: none.
+
+### Diagnosis: the host instance is not running the schema 2 Arctic
+
+The residuals do not look like a count-path artifact: (a) is within a frame, (e) shows no timing drift, and a smoothing of at most 50 ms cannot turn a 6 s coast into a 2.5 s one or move a first pulse 400 ms earlier than the cmd. They look like a different plant: no start delay (first pulse 400 ms early; fitted delay 0.071 s, about the frame lag), coast tau equal to tau_down (2.43 to 2.57 s), no tach noise and no pulse quantisation (variance below q^2/3), no up/down hysteresis. That is what the byte-for-byte v0.1.0 flat Arctic (`testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml`: min_duty, start_duty, tau_up, tau_down, no delay, no coast tau, no curves, no `[tach]`, so an ideal tach whose bus frame is the shaft rpm) gives.
+
+Cause: `e2e/harness_test.go` `newEnv` pins every e2e instance to `SIL_FAN_DIR=testdata/fans-v0.1.0` (D-02: the exact-rpm tests compare against v0.1.0 numbers), and a test that wants the embedded schema 2 library must append `SIL_FAN_DIR=` as `TestLibraryV2` does. `meterUp` (`e2e/meter_test.go`) does not, so `sil up` plugs the v0.1.0 Arctic into port 1 while `TestMeterRecovery` judges the fit against the schema 2 Arctic (`fans/arctic-p12-pwm-pst.toml`). The three misses are the three schema 2 values the v0.1.0 fixture lacks: coast_tau (v0.1.0: tau_down 2.5, fitted 2.57), start delay (0, fitted 0.07) and tach noise (0, fitted 0). The fit is right; the truth in the test is wrong.
+
+Confirmed, not only inferred: `TestMeterCountPathProbe` with a temporary `env.Extra = append(env.Extra, "SIL_FAN_DIR=")` in `meterUp` (restored with `git checkout -- e2e/meter_test.go`, not committed), the committed meter-host.yaml (loop_interval 5 ms), seed 21, the 125 s probe plan (recording kept as `meter-probe.ndjson` in the scratch directory):
+
+| Row | Embedded Arctic on the host instance | Truth replay | Reading |
+|---|---|---|---|
+| (a) lag | +80 ms | | read with the entry caveat in (f) |
+| (b) start, seg 1 (duty 1) | first 547 ms, third 748 ms (3 pulses in the second before: still turning) | 647 / 798 ms | within the frame once the entry coast is taken into account |
+| (c) coast, seg 2 (100 % to 0, 60 s) | 386 pulses, tau 6.28 s | 360 pulses, tau 6.07 s | the schema 2 coast tau is there |
+| (d) steady spans | sd 27.3 rpm at 100 %, 11.6 rpm at 0.5 (7 residuals); the first span is the entry coast (mean +139 rpm against the replay's rest) | | the noise is back (plant 20 rpm plus pulse quantisation gives sd 26) |
+| (e) cmd spacing minus dwell | p99 2.3 ms, max 2.6 ms | | no drift |
+| (g) what-if SSE | truth 5474; coast_tau = tau_down 6848; plus start.delay 0 7005 | | the data now prefer the schema 2 truth |
+| (f) segment 0 last second | 90 rpm | 0 rpm | the entry coast the replay cannot reproduce |
+
+With the right fan the host data match the truth replay: start within one frame, the truth's coast pulses and tau, noise present, no timing drift. The loop-interval and sample-period probes of Task 2 step (2) were not run: they belong to `Side: host-data-path`, and the count path is not where the misses come from.
+
+**The 07-12 hypothesis (SimCountSensor integrating the 50 ms frames piecewise-constant and aliasing against the host loop) is REJECTED:** (a) and (e) show no aliasing or drift, and the corrected-fan probe shows the count path reproducing the truth's start and coast at 50 ms frames and a 5 ms loop.
+
+What the corrected leg will still meet: the twin's one miss. The entry from a settled 100 % hold makes `stop.duty` unobservable by 2.5 noise variances at 50 ms with 11-bit duty (6 at 100 ms exact). It lies in the fit under the host entry condition and is independent of the count path; (f) of the probe shows it directly (90 rpm of coast at the end of the 20 s first rest against a replay at rest).
+
+### Decision rule outcome
+
+The twin is red, so `Side` is fit-under-host-conditions and the Branch is read from row 1: C, or D when the proposed fix needs a model, engine, bus-channel, band, tolerance or plan change. Proposed fixes, for the maintainer (nothing applied: P-09, P-10):
+
+1. Host-leg misses (a harness fix, not one of the fix branches): `meterUp` appends `SIL_FAN_DIR=` to `env.Extra` so the instance runs the embedded schema 2 Arctic. No firmware, sim-layer, fit, verdict, replay, engine, model, band, tolerance or plan change. It retires the 07-12 gap item: 07-16 would empty `knownRecoveryMisses` behind its own green host-leg run.
+2. The twin's miss (the C fix): start the fit's replay from the recording's first state instead of from rest (F-01's second option), reading `measure.EntryDuty` (07-14), so the first rest coasts in the replay as it does in the data. That changes what the committed real recordings fit to (TestRealStopDuty and TestRealStartDuty pins, F-04's start.delay reading, the `stop_duty` and `start_duty` verdicts of 07-14) and is the maintainer's call (P-10). Not tried: an experiment touches fit and replay, which this plan must not change.
+
+Branch: C (row 1): the twin is red under the host conditions (entry from a settled 100 % hold, stop.duty unobservable); the three host-leg misses have a separate cause (the e2e harness runs the v0.1.0 fan, fix 1), so the corrected host leg is expected to meet the twin's miss as well, and its fit-side fix (2) changes real-recording fits and needs the maintainer.
