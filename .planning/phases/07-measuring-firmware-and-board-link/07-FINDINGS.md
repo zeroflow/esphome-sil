@@ -376,3 +376,40 @@ verify in-sample and as a hold-out, built binary, builtin provisional tolerance.
 - The gap rule (`measure.CheckGaps`) now treats segment 0 as entered from `measure.EntryDuty` (1.0): a hole in the first 2 s of the first rest is a
   transient violation (the 07-09 note). It only adds violations.
 - Not covered: the replay-entry half of F-01, a slow-coast fan still turning at the end of the first rest, whose replay starts from rest. That is 07-15's to judge.
+
+## Host leg diagnosis (07-15)
+
+Gap plan 07-15 (2026-11-16), baseline `plan_head_before` b54ff08b7101a4c31abb777336ef9347344eca0e (HEAD after 07-14). Nothing diagnosed was changed (the git diff gate of the plan is recorded in 07-15-SUMMARY.md).
+
+### Reproduction at the baseline
+
+`SIL_E2E_KEEP_DIR=<scratch> make e2e-meter-recovery` (synthetic Arctic, seed 21, `meter-host.yaml` under `sil up`, ports 2 to 4 unplugged, the real `sil fan-analyze run` with preflight and gap rule, default plan, then `fit.Run` with the shipped Arctic as base and `fit.CheckRecovery`): PASS in 1228 s with the three carried misses reported as known. The run's gap rule (07-14's EntryDuty step into segment 0) did not refuse the recording: no segment-0 transient violation. Recording header `sample_ms` 50 (what `run` delivered), 24100 samples, 0 holes, 102 cmds, duration 1205 s, spacing |dt - 50 ms| p50 331 us, p99 4403 us, max 8719 us. Preflight 1799.8 rpm, settled after 5 s.
+
+| Parameter | Truth | 07-12 (before 07-14) | Baseline run | Band | Within |
+|---|---|---|---|---|---|
+| `dynamics.coast_tau_s` | 6 | 2.53 | 2.572 | 0.9 | MISS |
+| `start.delay_s` | 0.4 | 0.104 | 0.071 | 0.2 | MISS |
+| `tach.noise_rpm` | 20 | 0 | 0 | 6 | MISS |
+| `dynamics.tau_up_s` / `tau_down_s` | 1 / 2.5 | | 0.994 / 2.448 | 0.15 / 0.375 | ok |
+| `start.duty` / `stop.duty` | 0.1 / 0.05 | | 0.1 / 0.06 (measured) | 0.01 | ok |
+
+All 22 curve points are within band. Same three misses as 07-12, run-to-run values differ a little (coast 2.53 to 2.572, delay 0.104 to 0.071: the host leg runs in real time on a loaded shared host). The kept recording was refitted offline (`bin/sil fan-analyze fit <rec> --base fans/arctic-p12-pwm-pst.toml`): coast_tau 2.572, delay 0.071, noise 0, stop 0.06, tau_up 0.994, tau_down 2.448, all `measured`: it reproduces the run log exactly (the fit is deterministic).
+
+### Truth against the host data (`fan-analyze verify <shipped Arctic> <kept recording>`)
+
+The true fan must pass fake-board recordings (TestTrueFanPasses), so a failing metric is a data difference. 1 of 36 metrics fails: `rms_windowed` 75.6 rpm (limit 32, floor 32). `start_duty` 0 (limit 0.02) and `stop_duty` 0 (0.02) pass, `start_latency` 0.4 s (0.5) passes, `start_duty_rms` 26.0 (40) and `stop_duty_rms` 21.2 (40) pass, every `steady_*` and `t90_*` metric passes; one t90 step is skipped (`t90_step6_0.5_0.2`, the replay moves 494 rpm). The report for the start and stop plots (`fan-analyze report ... --fit <rec>`) was rendered to the scratch directory (verdict none, 74.7 kB). So the truth fails only the whole-recording windowed RMS: the host data are not the Arctic's.
+
+### The offline twin (TestRecoveryBandsHostConditions)
+
+Every host-leg condition except the count path on the FakeBoard: shipped Arctic, seed 21, 50 ms samples, 11-bit duty, segment 0 entered from a settled 100 % hold (a 30 s preflight-style hold on the board before `measure.Run`, effect and samples discarded). Same bands (`CheckRecovery`), nothing relaxed. Result (3 min under -race): the twin is RED, with ONE miss, and it is not one of the three host-leg misses:
+
+- full conditions: tau 1.045/2.324/5.961 (true 1/2.5/6), delay 342 ms (400), start 0.1, stop 0.05, noise 21.4 (20): every value is within band, but `stop.duty` is written `unobservable`, not `measured`: "the recording cannot separate stop duty 0.06 from 0.0699 even with tau_down and coast_tau re-fitted to the whole recording: the objective differs by 17.5 noise variances (|gap| < 20)" (FlatDelta 20)
+- single-condition variants: 50 ms from rest with exact duty: no miss; 11-bit at 50 ms from rest: no miss; 100 ms exact with the entry from 100 %: the same `stop.duty` miss (gap 14 noise variances). So the one condition that reproduces the miss is the entry from a settled 100 % hold: the fan coasts with tau 6 s through the first 20 s rest and the 0.02..0.06 ramp stairs while the fit's replay starts at rest (the replay-entry half of F-01 that 07-14 left here).
+
+While the twin is red (`hostLegOpen` set) it skips in `make check` with that reason, because its four fits (about 3 min under -race) pushed `internal/analyze/fit` past the default 10 min test timeout on the first attempt (that package already takes about 540 s); `SIL_HOST_TWIN=1 go test -race -run '^TestRecoveryBandsHostConditions$' -v ./internal/analyze/fit/` re-runs it with the variants.
+
+coast_tau, start.delay and noise are recovered by the twin in every variant. The twin therefore does NOT reproduce the three host-leg misses; what it shows is a different, smaller defect of the fit under the host entry condition.
+
+F-04 lead: the real fan fitted start.delay 0.047 against a first pulse 0.38..0.48 s after the cmd. The twin's 50 ms variants fit the delay within band of 0.4 (full conditions 0.342 s), so the fit at 50 ms does not by itself pull a 0.4 s delay down to 0.05. F-04 is therefore not explained by the sample period; the open candidates stay the cmd-time semantics of the device and the real fan itself (not tested here, noted for 7.1).
+
+Side: fit-under-host-conditions

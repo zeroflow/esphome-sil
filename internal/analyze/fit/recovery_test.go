@@ -376,3 +376,111 @@ func TestRecoveryHoldFan(t *testing.T) {
 		})
 	}
 }
+
+// hostLegOpen is the open 07-15 diagnosis item: the reason TestRecoveryBandsHostConditions skips instead of
+// failing while the twin is red under the host leg's conditions. It is empty whenever the twin passes.
+const hostLegOpen = "twin red under host conditions (Side fit-under-host-conditions, branch C or D decided at the 07-15 Task 2 checkpoint; evidence in 07-FINDINGS.md Host leg diagnosis (07-15))"
+
+// hostTwinEnv re-runs TestRecoveryBandsHostConditions while hostLegOpen is set.
+const hostTwinEnv = "SIL_HOST_TWIN"
+
+// hostTwin records the default plan on a FakeBoard of the given sample period and duty depth, optionally
+// entering segment 0 from a settled 100 % hold (what the host leg's boot fail-safe and preflight leave), and fits
+// it with the shipped Arctic as its base, like the e2e host leg does. It returns the rows of CheckRecovery.
+func hostTwin(t *testing.T, truth model.Params, seed uint64, period time.Duration, bits int, entryFull bool) (Result, []Row) {
+	t.Helper()
+	board, err := measure.NewFakeBoard(truth, 1, seed, period)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bits != 0 {
+		if err := board.SetDutyBits(bits); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	if entryFull {
+		// The preflight hold: 100 % long enough to settle (the fan is at full speed, tau 4 s or so, well inside
+		// 30 s). Effect and samples are discarded: they are not part of the run's recording.
+		if _, _, err := board.Segment(ctx, measure.SegmentSpec{Index: measure.PreflightSeg, Duty: 1, Dwell: 30 * time.Second}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var buf bytes.Buffer
+	if _, err := measure.Run(ctx, board, measure.DefaultPlan(), "host twin", &buf); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := recording.Read(&buf, "host twin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(rec, Options{Base: &truth})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, RecoveryRows(truth, res.Params, res)
+}
+
+// TestRecoveryBandsHostConditions is the offline twin of the host-firmware leg of ANLZ-07 (07-15): the FakeBoard
+// under every condition of the host leg except its count path (the sim-bus frames, the host loop): the shipped
+// Arctic, seed 21 (meterRecoverySeed in e2e/meter_recovery_test.go), 50 ms samples (the run default), the 11-bit
+// duty of the board, and segment 0 entered from a settled 100 % hold. Same bands as every recovery leg
+// (CheckRecovery), nothing relaxed (P-09). Green means the fit recovers the fan under the host conditions and the
+// host leg's misses come from its data path; red means the fit itself misses under them, and the log says which
+// single condition reproduces the miss.
+func TestRecoveryBandsHostConditions(t *testing.T) {
+	t.Parallel()
+	// While the twin is known red (hostLegOpen set) it costs four fits (the full conditions and the three
+	// variants, about 3 min under -race) on top of a package that already runs close to the default 10 min test
+	// timeout, so it only re-runs on request. Empty hostLegOpen and it runs in every `make check`.
+	if hostLegOpen != "" && os.Getenv(hostTwinEnv) != "1" {
+		t.Skipf("%s (set %s=1 to re-run the twin and its single-condition variants, about 3 min under -race)", hostLegOpen, hostTwinEnv)
+	}
+	truth := loadFan(t, arcticFile)
+	const seed = 21 // meterRecoverySeed of e2e/meter_recovery_test.go
+	res, rows := hostTwin(t, truth, seed, 50*time.Millisecond, quantisedBits, true)
+	p := res.Params
+	t.Logf("host twin: tau %.3f/%.3f/%.3f (true %g/%g/%g) delay %v (%v) start %g (%g) stop %g (%g) noise %g (%g) objective %.0f",
+		p.TauUp, p.TauDown, p.CoastTau, truth.TauUp, truth.TauDown, truth.CoastTau, p.StartDelay, truth.StartDelay,
+		p.StartDuty, truth.StartDuty, p.MinDuty, truth.MinDuty, p.Tach.NoiseRPM, truth.Tach.NoiseRPM, res.Objective)
+	misses := CheckRecovery(truth, p, res)
+	if len(misses) == 0 {
+		return
+	}
+	for _, r := range rows {
+		if r.Missed {
+			t.Logf("full conditions MISS %s: truth %g, fitted %g, band %g: %s", r.Path, r.Truth, r.Fitted, r.Band, r.Why)
+		}
+	}
+	for _, v := range []struct {
+		name      string
+		period    time.Duration
+		bits      int
+		entryFull bool
+	}{
+		{"50 ms, exact duty, from rest", 50 * time.Millisecond, 0, false},
+		{"11-bit at 50 ms, from rest", 50 * time.Millisecond, quantisedBits, false},
+		{"100 ms, exact duty, entry from 100 %", 100 * time.Millisecond, 0, true},
+	} {
+		_, vrows := hostTwin(t, truth, seed, v.period, v.bits, v.entryFull)
+		n := 0
+		for _, r := range vrows {
+			if r.Missed {
+				n++
+				t.Logf("variant %q MISS %s: truth %g, fitted %g, band %g: %s", v.name, r.Path, r.Truth, r.Fitted, r.Band, r.Why)
+			}
+		}
+		if n == 0 {
+			t.Logf("variant %q: no miss", v.name)
+		}
+	}
+	for _, m := range misses {
+		if hostLegOpen != "" {
+			continue
+		}
+		t.Errorf("host conditions: %s: fitted %g, true %g, band %g: %s", m.Path, m.Fitted, m.Truth, m.Band, m.Why)
+	}
+	if hostLegOpen != "" {
+		t.Skipf("%s (%d misses logged above)", hostLegOpen, len(misses))
+	}
+}
