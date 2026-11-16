@@ -196,7 +196,7 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 13/15 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md, 2 waves: 14 → 15)
+**Plans**: 13/16 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md, 3 waves: 14 → 15 → 16)
 
 Plans:
 **Wave 1** *(no board)*
@@ -230,7 +230,10 @@ Plans:
 - [ ] 07-14-PLAN.md — F-01: verify scores a start entered from the 100 % fail-safe as a start from rest (tail rule in compare.startDuty); F-06 skip line for dropped t90 steps; CheckGaps judges segment 0 as a step from 100 %
 
 **Gap closure wave 2** *(blocked on 07-14)*
-- [ ] 07-15-PLAN.md — ANLZ-07 host leg: diagnose the three misses from a kept recording and an offline twin, fix the cause the evidence names, pass the unchanged Phase 6 bands, empty knownRecoveryMisses
+- [ ] 07-15-PLAN.md — ANLZ-07 host leg, diagnosis: reproduce the three misses from a kept recording, an offline twin and a truth-replay residual table, ending in one Side and one Branch line in 07-FINDINGS.md; branch C or D stops at a checkpoint for the maintainer
+
+**Gap closure wave 3** *(blocked on 07-15; runs only when 07-15 recorded branch A or B)*
+- [ ] 07-16-PLAN.md — ANLZ-07 host leg, fix and close: apply branch A (SimCountSensor) or B (host timing), probe agrees with the truth replay, empty knownRecoveryMisses, green `make e2e-meter-recovery` on the unchanged Phase 6 bands, tick ANLZ-07
 
 **UI hint**: no
 
@@ -261,5 +264,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 13/15 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 13/16 | In Progress|  |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
