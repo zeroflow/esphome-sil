@@ -474,3 +474,89 @@ Branch: C (row 1): the twin is red under the host conditions (entry from a settl
 Both proposed fixes, with 07-16 replanned around them (`/gsd-plan-phase 07 --gaps`): (1) the harness fix, `meterUp` appends `SIL_FAN_DIR=` so the host instance runs the embedded schema 2 Arctic; (2) the C fix, the fit's replay starts from the recording's first state (`measure.EntryDuty`) instead of from rest, with the real-recording pins (TestRealStopDuty, TestRealStartDuty, F-04's start.delay reading, 07-14's stop_duty/start_duty verdicts) re-pinned on the changed fit. Target: host leg green with an empty `knownRecoveryMisses` on unchanged bands, tolerance and plan. The existing 07-16-PLAN.md (written for Branch A/B) is superseded by the replan and must not be executed as is.
 
 **Reorder (2026-11-16, maintainer: "Umplanen, messen, entscheiden"; forensics report `.planning/forensics/report-20261116-2330.md`).** The order of the two fixes is reversed and the second is made conditional: 07-16 applies the harness fix alone (fix 1) with a guard on the instance's fan file, measures the host leg once and stops at a checkpoint with the measured rows; the fit change (fix 2: replay entry from `measure.EntryDuty`, re-pinning the real-recording tests) is 07-17, parked, and runs only if the maintainer chooses it at that checkpoint, otherwise it goes to Phase 7.1 on its own merits; the close-out is 07-18. That the corrected leg still misses `stop.duty` is the twin's prediction, not a measurement, and the target above is measured before it is assumed.
+
+## Host leg after the harness fix (07-16)
+
+Gap plan 07-16 (2026-11-16), baseline `plan_head_before` e5b46bb7400edaa126171349faaf309283d094e1. Commit A (the harness fix and the guard) is a19635d. One `SIL_E2E_KEEP_DIR=<scratch> make e2e-meter-recovery` run on that tree, measured once and not repeated (P-17). No band, tolerance, FlatDelta, plan, fit, replay, engine, model or firmware change.
+
+### Truth side
+
+The run's own log line: `truth side: port 1 runs arctic-p12-pwm-pst, schema 2, sil fans entry equals fans/arctic-p12-pwm-pst.toml; sim.seed 21`. Measured commit: a19635dabe8e95226de51da17960e617c3a1258b (HEAD of the run, clean tree for e2e/ internal/ Makefile). The guard (`meterFanMismatch`) reads the instance's own `sil status` (`ports[0].fan`) and `sil fans -i` entry, requires schema 2 and compares the whole entry with `control.NewFanInfo` of `fans/arctic-p12-pwm-pst.toml`, the file the test fits and judges against. Limit: `sil fans` exposes no hash and no model numbers. `TestMeterFanGuard` brings up an instance on newEnv's v0.1.0 pin and the guard refuses it with "schema 1, want 2". All four host contract tests (TestMeterHostRun, TestMeterContract, TestMeterHostFailsafe, TestMeterStrayConnection) pass on the schema 2 fan, `e2e/harness_test.go` is unchanged.
+
+### Run
+
+| | 07-16 | 07-15 baseline (v0.1.0 fan) |
+|---|---|---|
+| test time | 1228.8 s (run 1213.5 s, fit 10.3 s, 2423 evaluations, objective 6719, 0 warnings) | 1228 s |
+| recording | sample_ms 50, 24100 samples, 0 holes, 102 segments, duration 1205 s | 24100 samples, 0 holes, 102 cmds, 1205 s |
+| spacing, deviation of dt from 50 ms | p50 298 us, p99 4396 us, max 4849 us | p50 331 us, p99 4403 us, max 8719 us |
+| preflight | 1789.1 rpm, band 1260..2340, settled after 5 s, other ports 0 | 1799.8 rpm, settled after 5 s |
+| gaps | fraction 0, holes 0, longest 0 s, missing 0 | no segment-0 violation |
+| firmware | host-2026.10.1 | |
+
+### Recovery rows
+
+All 32 rows the run logged, in the log's order. Provenance is read from the offline refit of the kept recording (`sil fan-analyze fit`, `values[].kind`; the refit reproduces the run's tau_up 1.084, tau_down 2.768, coast_tau 5.99, delay 0.394, noise 25.9, start 0.1 to the printed digits, stop.duty unobservable); a curve point carries the kind of `curve.up` or `curve.down`.
+
+| Path | Truth | Fitted | Band | Within | Provenance (refit of the kept recording) |
+|---|---|---|---|---|---|
+| `dynamics.tau_up_s` | 1 | 1.084 | 0.15 | ok | measured |
+| `dynamics.tau_down_s` | 2.5 | 2.768 | 0.375 | ok | measured |
+| `dynamics.coast_tau_s` | 6 | 5.99 | 0.9 | ok | measured |
+| `start.delay_s` | 0.4 | 0.394 | 0.2 | ok | measured |
+| `start.duty` | 0.1 | 0.1 | 0.01 | ok | measured |
+| `stop.duty` | 0.05 | 0.05 | 0.01 | MISS: provenance unobservable, want measured | unobservable (gap 15.5 noise variances against FlatDelta 20; written as the base's 0.05) |
+| `tach.noise_rpm` | 20 | 25.9 | 6 | ok | measured |
+| `curve.up@0.1` | 300 | 288 | 60 | ok | measured |
+| `curve.up@0.15` | 390 | 402 | 30 | ok | measured |
+| `curve.up@0.2` | 480 | 474 | 30 | ok | measured |
+| `curve.up@0.3` | 650 | 630 | 30 | ok | measured |
+| `curve.up@0.4` | 820 | 827 | 30 | ok | measured |
+| `curve.up@0.5` | 985 | 984 | 30 | ok | measured |
+| `curve.up@0.6` | 1150 | 1158 | 34.5 | ok | measured |
+| `curve.up@0.7` | 1315 | 1326 | 39.45 | ok | measured |
+| `curve.up@0.8` | 1480 | 1488 | 44.4 | ok | measured |
+| `curve.up@0.9` | 1640 | 1639 | 49.2 | ok | measured |
+| `curve.up@1` | 1800 | 1800 | 54 | ok | measured |
+| `curve.down@0.07` | 232 | 240 | 30 | ok | measured |
+| `curve.down@0.08` | 248 | 250 | 30 | ok | measured |
+| `curve.down@0.09` | 264 | 260 | 60 | ok | measured |
+| `curve.down@0.1` | 280 | 271 | 60 | ok | measured |
+| `curve.down@0.15` | 365 | 342 | 30 | ok | measured |
+| `curve.down@0.2` | 450 | 444 | 30 | ok | measured |
+| `curve.down@0.3` | 615 | 630 | 30 | ok | measured |
+| `curve.down@0.4` | 780 | 805 | 30 | ok | measured |
+| `curve.down@0.5` | 940 | 918 | 30 | ok | measured |
+| `curve.down@0.6` | 1100 | 1105 | 33 | ok | measured |
+| `curve.down@0.7` | 1270 | 1283 | 38.1 | ok | measured |
+| `curve.down@0.8` | 1440 | 1458 | 43.2 | ok | measured |
+| `curve.down@0.9` | 1620 | 1626 | 48.6 | ok | measured |
+| `curve.down@1` | 1800 | 1799 | 54 | ok | measured |
+
+Nine judged paths by kind: stop.duty unobservable; start.duty, start.delay_s, dynamics.tau_up_s, dynamics.tau_down_s, dynamics.coast_tau_s, curve.up, curve.down, tach.noise_rpm measured. The fit's summary line: measured 8, copied 4, unobservable 1. 31 of 32 rows are within their band; the one MISS is the provenance of `stop.duty`, its value 0.05 is the base's (an unobservable value is written as the base's number, and the base is the truth here).
+
+### Former known misses
+
+| Path | Truth | 07-12 | 07-15 baseline | 07-16 | Band | Logged by the run |
+|---|---|---|---|---|---|---|
+| `dynamics.coast_tau_s` | 6 | 2.53 | 2.572 | 5.99 | 0.9 | CLEARED |
+| `start.delay_s` | 0.4 | 0.104 | 0.071 | 0.394 | 0.2 | CLEARED |
+| `tach.noise_rpm` | 20 | 0 | 0 | 25.9 | 6 | CLEARED |
+
+The 07-15 diagnosis held: the three misses came from the instance running the v0.1.0 flat fan.
+
+### stop.duty
+
+Row: truth 0.05, fitted 0.05 (the base's value), band 0.01, MISS, provenance `unobservable`, test message "provenance "unobservable", want measured: the default plan observes the stop (SC3)". The fit's reason: "the recording cannot separate stop duty 0.06 from 0.06985832926233512 even with tau_down and coast_tau re-fitted to the whole recording: the objective differs by 15.5 noise variances (|gap| < 20)". Identifiability entry of stop.duty: delta_lo 62.45, delta_hi 188.34, flat true.
+
+Against the twin's prediction of 07-15 (unobservable, gap 17.5 against FlatDelta 20): the prediction held. The measured host leg writes `stop.duty` unobservable with a gap of 15.5 (the twin's 17.5). This run measures the symptom, not its cause: that the cause is the entry from the settled 100 % hold (the fit's replay starts at rest) is the twin's reading and is not isolated here.
+
+### Truth verdict on the host recording
+
+`fan-analyze verify fans/arctic-p12-pwm-pst.toml <kept recording>` exits 1 (tolerance_exceeded, 2 of 36 metrics exceed their limit; builtin provisional tolerance). Failing: `start_duty` 0.08 (limit 0.02) and `rms_windowed` 93.49 rpm (limit 35.24, floor 32). Passing: `stop_duty` 0 (0.02), `start_latency` 0.0999 s (0.5), `start_duty_rms` 27.07 (40), `stop_duty_rms` 27.22 (40); one t90 step skipped (`t90_step6_0.5_0.2`, the replay moves 495 rpm). 07-15 baseline on the v0.1.0 fan: 1 of 36 failing, `rms_windowed` 75.6, `start_duty` 0, `stop_duty` 0, `start_latency` 0.4. So on the corrected fan the true Arctic fails one more metric (`start_duty` 0.08) and a larger `rms_windowed`. This is the evidence for the F-01 replay-entry question whichever way the maintainer decides.
+
+### Known list
+
+Cleared and removed from `knownRecoveryMisses`: `dynamics.coast_tau_s`, `start.delay_s`, `tach.noise_rpm`. Remaining: none, the list is empty (the type and `classifyRecovery` are kept, byte-identical). Misses not on the list: `stop.duty` (provenance unobservable). It is not added (P-14): the opt-in TestMeterRecovery fails on it until the maintainer decides.
+
+Outcome (07-16): residual: stop.duty
