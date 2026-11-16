@@ -43,13 +43,16 @@ func TestMeterRecovery(t *testing.T) {
 		t.Skip("opt-in long test (about 25 min): run `make e2e-meter-recovery`")
 	}
 	in := meterUp(t, "e2e-meter-recovery", "--seed", fmt.Sprint(meterRecoverySeed))
+	if seed, ok := seedOf(in.env.Status(t, in.name)); !ok || seed != meterRecoverySeed {
+		t.Fatalf("the instance runs sim.seed %v (present %v), want %d", seed, ok, meterRecoverySeed)
+	}
 
 	dir := t.TempDir()
 	keyFile := filepath.Join(dir, "meter.key")
 	if err := os.WriteFile(keyFile, []byte(in.key+"\n"), 0o600); err != nil {
 		t.Fatalf("write key file: %v", err)
 	}
-	basePath := filepath.Join(repoRoot(t), "fans", "arctic-p12-pwm-pst.toml")
+	basePath := meterFanFile(t)
 	truth, _, err := fanlib.LoadFile(basePath)
 	if err != nil {
 		t.Fatalf("load the shipped Arctic: %v", err)

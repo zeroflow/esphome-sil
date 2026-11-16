@@ -7,12 +7,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"math"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -25,6 +27,8 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/apiclient"
 	"github.com/zeroflow/esphome-sil/internal/apiclient/apiproto"
 	"github.com/zeroflow/esphome-sil/internal/clock"
+	"github.com/zeroflow/esphome-sil/internal/control"
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
 // The host twin of the measuring firmware (plan 07-10): analyze/firmware/meter-host.yaml run by `sil up`.
@@ -78,13 +82,103 @@ type meterInst struct {
 	raw  []byte // the 32 decoded bytes
 }
 
+// meterFanID is the fan every measuring-firmware test judges against: the shipped schema 2 Arctic.
+const meterFanID = "arctic-p12-pwm-pst"
+
+// meterFanFile is the truth side of every measuring-firmware test: the shipped schema 2 Arctic. The instance
+// must run this fan (meterFanMismatch), TestMeterRecovery fits against it and judges against it.
+func meterFanFile(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(repoRoot(t), "fans", meterFanID+".toml")
+}
+
+// meterFanMismatch returns one sentence per difference between the fan that instance name runs on port and
+// the fan file fanFile, and an empty list when the instance runs that file's fan.
+//
+// It guards against the loop of 07-12 to 07-15: newEnv pins every instance to testdata/fans-v0.1.0 (the
+// schema 1 flat fan the exact-rpm tests need), so a measuring-firmware instance without an override ran the
+// v0.1.0 fan while the test judged against the schema 2 file. The fan id is the same in both files, so the id
+// alone proves nothing; the schema does: the pin gives schema 1, the embedded library schema 2.
+//
+// It reads the instance's own JSON: `ports[].fan` of `sil status`, and `fans[].id`, `schema` and the rest of
+// the entry of `sil fans -i` (the library of the instance's own supervisor, so its SIL_FAN_DIR decides). The
+// whole entry is compared with control.NewFanInfo of fanFile, the builder `sil fans` itself uses, as decoded
+// JSON. Limit: `sil fans` exposes no hash and no model numbers (taus, curves, delay, noise); that the numbers
+// are those of the file follows from the embedded library being compiled from this checkout by TestMain.
+func meterFanMismatch(t *testing.T, env *Env, name string, port int, fanFile string) []string {
+	t.Helper()
+	id := strings.TrimSuffix(filepath.Base(fanFile), filepath.Ext(fanFile))
+	var reasons []string
+
+	st := env.Status(t, name)
+	ports := jgetSlice(st, "ports")
+	if port < 1 || port > len(ports) {
+		return append(reasons, fmt.Sprintf("sil status lists %d ports, no port %d", len(ports), port))
+	}
+	if got := jget(ports[port-1], "port"); got != float64(port) {
+		reasons = append(reasons, fmt.Sprintf("ports[%d] of sil status is port %v, want %d", port-1, got, port))
+	}
+	if got := jget(ports[port-1], "fan"); got != id {
+		reasons = append(reasons, fmt.Sprintf("port %d runs fan %v, want %q", port, got, id))
+	}
+
+	out, code, stderr := env.Sil(t, "fans", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fans -i %s: exit %d: %v\n%s", name, code, out, stderr)
+	}
+	var entry any
+	for _, f := range jgetSlice(out, "fans") {
+		if jget(f, "id") == id {
+			entry = f
+			break
+		}
+	}
+	if entry == nil {
+		return append(reasons, fmt.Sprintf("the library of the instance has no fan %q", id))
+	}
+	if got := jget(entry, "schema"); got != 2.0 {
+		reasons = append(reasons, fmt.Sprintf("fan %q of the instance is schema %v, want 2", id, got))
+	}
+
+	params, _, err := fanlib.LoadFile(fanFile)
+	if err != nil {
+		t.Fatalf("load %s: %v", fanFile, err)
+	}
+	raw, err := json.Marshal(control.NewFanInfo(id, params))
+	if err != nil {
+		t.Fatalf("marshal the truth entry: %v", err)
+	}
+	var want any
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatalf("decode the truth entry: %v", err)
+	}
+	if !reflect.DeepEqual(entry, want) {
+		got, _ := json.Marshal(entry)
+		reasons = append(reasons, fmt.Sprintf("the sil fans entry of the instance differs from %s: got %s, want %s", filepath.Base(fanFile), got, raw))
+	}
+	return reasons
+}
+
 // meterUp brings up meter-host.yaml as instance name, with ports 2 to 4 unplugged like the single-fan
 // bench (Phase 5 FAULT-05), so the other-ports rule of the run preflight sees 0. extra are more flags of
 // `sil up` (the recovery test passes --seed).
+//
+// newEnv pins every instance to testdata/fans-v0.1.0 for the exact-rpm tests; the measuring-firmware tests
+// compare against the schema 2 Arctic of the embedded library, so meterUp overrides the pin (an empty
+// SIL_FAN_DIR means the embedded library, as in TestLibraryV2) and checks the instance with meterFanMismatch.
 func meterUp(t *testing.T, name string, extra ...string) *meterInst {
 	t.Helper()
 	env := newEnv(t)
+	env.Extra = append(env.Extra, "SIL_FAN_DIR=")
 	up := env.Up(t, name, append([]string{"--config", filepath.Join(repoRoot(t), "analyze", "firmware", "meter-host.yaml")}, extra...)...)
+	if reasons := meterFanMismatch(t, env, name, 1, meterFanFile(t)); len(reasons) > 0 {
+		t.Fatalf("the instance does not run the fan the test judges against: %s", strings.Join(reasons, "; "))
+	}
+	seed := "absent"
+	if v, ok := seedOf(env.Status(t, name)); ok {
+		seed = fmt.Sprint(v)
+	}
+	t.Logf("truth side: port 1 runs %s, schema 2, sil fans entry equals fans/%s.toml; sim.seed %s", meterFanID, meterFanID, seed)
 	api, _ := up["api"].(map[string]any)
 	port, _ := api["port"].(float64)
 	key, _ := api["key"].(string)
@@ -506,4 +600,21 @@ func TestMeterStrayConnection(t *testing.T) {
 	if err := board.Abort("test end"); err != nil {
 		t.Errorf("abort: %v", err)
 	}
+}
+
+// TestMeterFanGuard proves the guard of meterUp on a real instance: a meter-host instance brought up on the
+// plain newEnv, with newEnv's pin to testdata/fans-v0.1.0 in place and no override, runs the schema 1 flat
+// fan, and meterFanMismatch must refuse it by its schema (07-16).
+func TestMeterFanGuard(t *testing.T) {
+	const name = "e2e-meter-guard"
+	env := newEnv(t)
+	env.Up(t, name, "--config", filepath.Join(repoRoot(t), "analyze", "firmware", "meter-host.yaml"))
+	reasons := meterFanMismatch(t, env, name, 1, meterFanFile(t))
+	if len(reasons) == 0 {
+		t.Fatalf("the guard accepted an instance on the v0.1.0 pin: it must refuse it")
+	}
+	if !slices.ContainsFunc(reasons, func(r string) bool { return strings.Contains(r, "schema 1, want 2") }) {
+		t.Fatalf("the guard refused the pinned instance, but not for its schema: %q", reasons)
+	}
+	t.Logf("guard refuses the v0.1.0 pin: %s", strings.Join(reasons, "; "))
 }
