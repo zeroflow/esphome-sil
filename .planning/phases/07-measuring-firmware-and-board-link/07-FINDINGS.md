@@ -148,7 +148,7 @@ verdicts fail on the same four metrics, which is the central result of the first
 
 | ID | What | Evidence | Disposition | Owner |
 |----|------|----------|-------------|-------|
-| F-01 | The first rest is entered from the 100 % fail-safe: 13 pulses in it, so `compare.startDuty` flags the fan "running before the ramp_up" and scores the recording's start as the first ramp step (0.02) against the replay's real start | `start_duty` 0.08 (limit 0.02) in-sample, 0.07 hold-out; 13 counts in the first 0.23 s of both first rests; replay 0; 07-09's preflight makes this the normal entry | **fix-now** | gap plan (`/gsd-plan-phase 7 --gaps`): judge "running" on the tail of the rest (or ignore its first seconds) and/or start the replay from the recording's first state. Not in 07-09..07-12 as written |
+| F-01 | The first rest is entered from the 100 % fail-safe: 13 pulses in it, so `compare.startDuty` flags the fan "running before the ramp_up" and scores the recording's start as the first ramp step (0.02) against the replay's real start | `start_duty` 0.08 (limit 0.02) in-sample, 0.07 hold-out; 13 counts in the first 0.23 s of both first rests; replay 0; 07-09's preflight makes this the normal entry | **fixed (07-14)** | gap plan (`/gsd-plan-phase 7 --gaps`): judge "running" on the tail of the rest (or ignore its first seconds) and/or start the replay from the recording's first state. Not in 07-09..07-12 as written. Done in 07-14: "running" is judged on the tail window of the rest; see "After 07-14" |
 | F-02 | Start and stop duty are written `unobservable` (stand-ins 0.10 / 0.05 from the plain-P12 base) although the whole-recording objective clearly prefers other values: the G-IN-01 case. Both thresholds also lie between 11-bit levels (start in (0.0801, 0.0899], stop in (0.0699, 0.0801] of applied duty) | `stop.duty` neighbour 0.07 better by 572 noise variances; `start.duty` lower neighbour better by 611; `stop_duty_rms` 113, `start_duty_rms` 140 | **fix-now** | 07-11 (G-WR-01/02, G-IN-01, `TestRealStopDuty`). 07-11 as written moves the stop duty; the same move rule must cover `start.duty` (it uses the same `scanFlat`); **resolved 2026-11-15: 07-11 covers both** |
 | F-03 | The shipped profile `fans/arctic-p12-pwm-pst.toml` is the plain P12: its `--base` copies a wrong `[datasheet]` block (95.7 m3/h, 1.2 W, ref 1800 rpm) into a fit of the P12 Pro PST LN, and every assumed value (tau 1.0/2.5, coast 6.0, start delay 0.4, noise 20) is far from this fan. The datasheet "stops below 5 %" is not where this fan stops (7-8 %), nor where it starts (8-9 %) | fitted file, "Fan" table | **Phase 8** | a fan file for the ACFAN00343A/350A with its own datasheet block; until then the real fit is not promoted (D-09). `fit` itself is not at fault |
 | F-04 | Model form: acceleration is rate-limited, not first order (tau_up 4.9 s is a compromise: about 300 rpm/s just after a start, 30..120 mid-range); the start from rest has a kick (705 rpm at 0.09 against 495 settled) and a first-pulse latency of 0.38..0.48 s against a fitted `start.delay_s` of 0.047; the low end of `curve.up` is flat at 592 for 0.09..0.2 although the fan reads 525..585 there | `steady_up_0.15` 69.99; segments 8, 42, 95 are 61 % of the remaining rms after F-01/F-02; `rms_windowed` 61.7 even with hand-set thresholds | **decimal phase** (model iteration before Phase 8) | proposed `7.1`; alternative: Phase 8 with a relaxed `rms_windowed` floor, which would hide it |
@@ -352,3 +352,27 @@ The opt-in host leg (`make e2e-meter-recovery`: synthetic Arctic, seed 21, `mete
 **Maintainer decision (verbatim): "Gap item + diagnostic (Recommended)".** Its description: record the 3 misses as known. TestMeterRecovery stays as an opt-in diagnostic and the bands stay unchanged. Open a gap item for the host twin's count path (sim_sensor.cpp, frame/sample alignment), to be diagnosed with SIL_E2E_KEEP_DIR. Phase 7 can close.
 
 **How the test carries it.** No band was widened, nothing was tuned (RESEARCH A9, plan prohibition). `TestMeterRecovery` still runs the full `fit.CheckRecovery` and logs every row. The three named misses are logged as `known (gap item)` and do not fail the test; it fails on any other miss, and on a known parameter that gets worse than the recorded error plus its band (`knownRecoveryMisses` and `classifyRecovery` in `e2e/meter_recovery_test.go`, pinned without a board by `TestMeterRecoveryKnownMisses`). A known value back inside its band logs `CLEARED`, the signal to empty the list. The gap item is in `deferred-items.md` ("host-twin count path"). The host leg being opt-in, none of this is in `make check` or the default `make e2e`.
+
+## After 07-14 (F-01, F-06)
+
+Gap plan 07-14 (2026-11-16). `compare.startDuty` now judges "running before the ramp_up" on the tail window of the span before the first
+ramp_up (`estimate.Tail`, the existing 5 s `tailNominal`), the same rule for the recording and the replay. The 13 fail-safe pulses of the
+first 0.23 s of a first rest lie before that window and no longer count. No tolerance, limit, band, seed or plan changed
+(`tolerance.go`, `bands.go`, `plan.go` byte-identical). Same chain as in "Verdicts": fit on the default recording with the shipped Arctic as base,
+verify in-sample and as a hold-out, built binary, builtin provisional tolerance.
+
+| Verdict | `start_duty` before (limit 0.02) | `start_duty` after | Failing before | Failing after |
+|---------|----------------------------------|--------------------|----------------|---------------|
+| in-sample (default recording) | 0.08 | 0.01, pass | 5 of 35 | 4 of 35 |
+| hold-out (holdout recording) | 0.07 | 0.01, pass | 4 of 32 | 3 of 32 |
+
+- The measured start is the 0.09 step of the plan (the first ramp_up span with 3 pulses or more), the replay's is the stand-in start 0.10 of the
+  fitted file: a difference of 0.01. The remaining failures are the model and rule questions already recorded: in-sample `steady_up_0.15` 66.0 rpm (60),
+  `start_duty_rms` 139.9, `stop_duty_rms` 115.7, `rms_windowed` 86.4; hold-out `start_duty_rms` 153.3, `stop_duty_rms` 119.1, `rms_windowed` 90.8 (F-02, F-04, F-09).
+- F-06: a `t90` step the replay moves by less than `t90.min_step_rpm` is now listed in `skipped` with the replay's step and the limit, no longer
+  dropped silently. In-sample: `t90_step3_0.7_0.4` (427 rpm) and `t90_step8_0.6_0.3` (405 rpm). Hold-out: `t90_step2_0.45_0.8` (375), `t90_step4_0.22_0.6` (465),
+  `t90_step7_0.35_0.7` (444), `t90_step9_0.15_0.5` (479), `t90_step10_0.5_0.3` (227). The `min_step_rpm` value is unchanged (500); the rule stays Phase 8's.
+  The synthetic true Arctic on the hold-out plan also drops one step (`t90_step10_0.5_0.3`, 360 rpm), which the plan's note had counted as none.
+- The gap rule (`measure.CheckGaps`) now treats segment 0 as entered from `measure.EntryDuty` (1.0): a hole in the first 2 s of the first rest is a
+  transient violation (the 07-09 note). It only adds violations.
+- Not covered: the replay-entry half of F-01, a slow-coast fan still turning at the end of the first rest, whose replay starts from rest. That is 07-15's to judge.

@@ -3,13 +3,13 @@ gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 07
-current_phase_name: measuring-firmware-and-board-link
+current_phase_name: Measuring Firmware and Board Link
 status: executing
 stopped_at: Completed 07-12-PLAN.md
-last_updated: "2026-11-16T07:53:49.463Z"
-last_activity: 2026-11-15
+last_updated: "2026-11-16T08:07:51.782Z"
+last_activity: 2026-11-16
 last_activity_desc: Phase 07 execution started
-state_head: b394bd7b354814af91972d8eee3a6718ae96eadb
+state_head: 6d5ab41b5b4d1018982176a45bb897cc7aa35aa0
 progress:
   total_phases: 5
   completed_phases: 3
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 
 ## Current Position
 
-Phase: 07 (measuring-firmware-and-board-link) — READY TO EXECUTE
-Plan: 13 of 13 done (07-12 complete, the last of the phase; awaiting the orchestrator's verification)
-Status: All Phase 07 plans executed; verification pending
-Last activity: 2026-11-15 — 07-12 complete (host leg of ANLZ-07 carried as a gap item)
+Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
+Plan: 1 of 16
+Status: Executing Phase 07
+Last activity: 2026-11-16 — Phase 07 execution started
 
 Progress: [██████░░░░] 60%
 
@@ -346,8 +346,8 @@ Recent decisions affecting current work:
 
 ### Pending Todos
 
-- [Phase 7] **F-01 gap plan** (maintainer accepted 2026-11-15): run `/gsd-plan-phase 7 --gaps` to fix `compare.startDuty` calling a fan "running before the ramp_up" when the first rest is entered from the 100 % fail-safe (`start_duty` 0.08 / 0.07 against 0.02 on the real recordings); a `skipped` line for dropped `t90` steps (F-06) may ride on it. Not created yet. 07-FINDINGS.md F-01; 07/deferred-items.md
-- [Phase 7] **Decimal phase 7.1, model iteration** (maintainer accepted 2026-11-15): insert with `/gsd-phase` between Phase 7 and Phase 8 for F-04 (rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`) with F-05 (the delayed hard cut of the tach) folded in. Not created yet. 07-FINDINGS.md F-04, F-05; 07/deferred-items.md
+- [Phase 7] DONE (07-14, 2026-11-16): **F-01 gap plan** (maintainer accepted 2026-11-15): run `/gsd-plan-phase 7 --gaps` to fix `compare.startDuty` calling a fan "running before the ramp_up" when the first rest is entered from the 100 % fail-safe (`start_duty` 0.08 / 0.07 against 0.02 on the real recordings); a `skipped` line for dropped `t90` steps (F-06) may ride on it. Not created yet. 07-FINDINGS.md F-01; 07/deferred-items.md Done in 07-14: `start_duty` 0.01 and pass on both real verdicts, `skipped` line for dropped `t90` steps, `CheckGaps` segment 0 from `EntryDuty`; 07-FINDINGS.md "After 07-14".
+- [Phase 7] **Decimal phase 7.1, model iteration** (maintainer accepted 2026-11-15): insert with `/gsd-phase` between Phase 7 and Phase 8 for F-04 (rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`) with F-05 (the delayed hard cut of the tach) folded in. Not created yet; insertion routed to `/gsd-phase --insert 7.1` by the 2026-11-16 gap planning. 07-FINDINGS.md F-04, F-05; 07/deferred-items.md
 - [Phase 7] **Gap item: host-twin count path** (maintainer chose "Gap item + diagnostic" 2026-11-15; not planned yet): the host leg of ANLZ-07 (`make e2e-meter-recovery`) misses three values of the unchanged Phase 6 bands (`coast_tau_s` 6 -> 2.53, `start.delay_s` 0.4 -> 0.104, `tach.noise_rpm` 20 -> 0); hypothesis: `SimCountSensor` (`components/sim_bus/sim_sensor.cpp`) frame/sample alignment against the 50 ms grid. Diagnose with `SIL_E2E_KEEP_DIR`; done when the host leg passes the unchanged bands. 07-FINDINGS.md "Host leg of ANLZ-07"; 07/deferred-items.md
 - [Phase 7] **OPEN maintainer question from 07-11 (F-02 residual, unanswered):** F-02 is unresolved on the real recording: `stop.duty` and `start.duty` of the real Arctic are still `unobservable` (stand-ins 0.05 / 0.10) although both whole-recording gaps are far above `FlatDelta`; `Identify` treats a probe side the clamp left untested as flat. Options: fold it into decimal phase 7.1 (orchestrator recommends this), add a joint probe in `Identify` (move both thresholds together), or keep the stand-ins until Phase 8. The maintainer has not answered. 07-FINDINGS.md "After 07-11"; 07/deferred-items.md
 - [Phase 7] 07-09 and 07-11 read "Inputs from 07-08 findings" in 07-FINDINGS.md before starting: 07-09 settles the preflight reading (F-07, poll until settled or at least 20 s); 07-11's move rule covers `start.duty` as well as `stop.duty` (F-02)
