@@ -3,17 +3,17 @@ gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 07
-current_phase_name: Measuring Firmware and Board Link
+current_phase_name: measuring-firmware-and-board-link
 status: executing
 stopped_at: Completed 07-12-PLAN.md
-last_updated: "2026-11-15T21:11:57.244Z"
-last_activity: 2026-11-14
+last_updated: "2026-11-16T07:53:49.463Z"
+last_activity: 2026-11-15
 last_activity_desc: Phase 07 execution started
-state_head: afa11aa90c3853ace80f3f7a43b8bf527ffbb6a7
+state_head: b394bd7b354814af91972d8eee3a6718ae96eadb
 progress:
   total_phases: 5
   completed_phases: 3
-  total_plans: 46
+  total_plans: 49
   completed_plans: 46
   percent: 60
 ---
@@ -29,7 +29,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 
 ## Current Position
 
-Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
+Phase: 07 (measuring-firmware-and-board-link) — READY TO EXECUTE
 Plan: 13 of 13 done (07-12 complete, the last of the phase; awaiting the orchestrator's verification)
 Status: All Phase 07 plans executed; verification pending
 Last activity: 2026-11-15 — 07-12 complete (host leg of ANLZ-07 carried as a gap item)
@@ -373,6 +373,7 @@ Recent decisions affecting current work:
 - [Phase 8] Real fan may show behaviour model v2 cannot express (rpm-dependent tau, low-duty hunting, PWM-frequency effects); budget one model iteration as a decimal phase
 - 06-06: SIL_ANALYZE_SEEDS=8 recovery fails on fan2 seed 26, curve.up at duty 0.20 (-34 rpm against a 30 rpm strict band, a 2.8 sigma noise draw); default 2-seed run passes. Maintainer decision 2026-11-13: accept as known 8-seed flake, continue; revisit in 06-08 seed calibration
 - 2026-11-13: the two 06-06/06-08 seed items on this list are no longer Phase 6 work (D-34); revisit on real data in Phase 7
+- [Phase 7] Gap plans 07-14..07-16 forced past the plan checker (maintainer, 2026-11-16, "Force proceed" after 3 rounds). 07-14 is clear. Open in 07-15/07-16: BLOCKER: fit writes an unobservable value as the base's number and the host leg/twin use the truth fan as Base, so an unobservable coast_tau_s / start.delay_s passes the recovery bands silently; nothing asserts the judged values are KindMeasured (P-13 is unenforced). Executor of 07-15 Task 1 / 07-16 Task 2 must assert KindMeasured for every judged path before ticking ANLZ-07. WARNING: no probe separates branch A (frame integration) from B (host timing); a both-show residual should go to row 5 (D)
 - 06-08 (updated by 06-12): the Arctic seed 33 stop.duty case was resolved by 06-10 (whole-recording profile test; Arctic seed 28 is now an honest, maintainer-accepted unobservable stop). The two fan2 curve-point misses (s26, s34, 32-34 rpm vs 30) stay maintainer-accepted (W2). Arctic tau_up x2 mutant is caught at only 1.01-1.07x on rms_windowed (W3, accepted). All three are revisited on real data in Phase 7 (D-34); see deferred-items.md
 
 ### Roadmap Evolution
