@@ -46,7 +46,7 @@
 - [ ] **MEAS-03**: The measuring firmware runs step, start and stop sequences on the device and delivers fast, device-timestamped tach counts with sequence numbers; one stock `pulse_counter` channel stays as cross-check
 - [ ] **MEAS-04**: `make analyze-firmware` builds it through the pinned ESPHome image; the one-time toolchain fetch is a documented locality exception, later builds work offline
 - [ ] **MEAS-05**: A Go native API client (Noise only, answers keepalive pings, entities by name) talks to the board and is contract-tested against the host firmware `sil up` runs
-- [ ] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; an aborted run leaves the fans at 100 %
+- [x] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; an aborted run leaves the fans at 100 %
 
 ### Calibration Campaign (CAL)
 
@@ -111,7 +111,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MEAS-03 | Phase 7 | Gaps Found |
 | MEAS-04 | Phase 7 | Gaps Found |
 | MEAS-05 | Phase 7 | Gaps Found |
-| MEAS-06 | Phase 7 | Gaps Found |
+| MEAS-06 | Phase 7 | Complete |
 | CAL-01 | Phase 8 | Pending |
 | CAL-02 | Phase 8 | Pending |
 

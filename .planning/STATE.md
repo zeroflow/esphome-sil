@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: Completed 07-12-PLAN.md
-last_updated: "2026-11-16T08:07:51.782Z"
+stopped_at: Completed 07-14-PLAN.md
+last_updated: "2026-11-16T09:10:37.348Z"
 last_activity: 2026-11-16
 last_activity_desc: Phase 07 execution started
-state_head: 6d5ab41b5b4d1018982176a45bb897cc7aa35aa0
+state_head: aafaa9fcfa084b65febaa660ae9c5cb449b76b28
 progress:
   total_phases: 5
   completed_phases: 3
   total_plans: 49
-  completed_plans: 46
+  completed_plans: 47
   percent: 60
 ---
 
@@ -30,8 +30,8 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 1 of 16
-Status: Executing Phase 07
+Plan: 2 of 16
+Status: Ready to execute
 Last activity: 2026-11-16 — Phase 07 execution started
 
 Progress: [██████░░░░] 60%
@@ -145,6 +145,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P10 | n/a | 2 tasks | 18 files |
 | Phase 07 P11 | 1 session | 3 tasks | 12 files |
 | Phase 07 P12 | n/a | 3 tasks | 13 files |
+| Phase 07 P14 | 62 min | 3 tasks | 12 files |
 
 ## Accumulated Context
 
@@ -343,6 +344,7 @@ Recent decisions affecting current work:
 - [Phase 07]: The real Arctic thresholds stay unobservable: the probe clamp (start == stop == 0.08, from F-04) decides, not the scan rule; recorded as a follow-up
 - [Phase 07]: A finding's reason and its identifiability entry come from the same round; moves and gaps are judged at round 0
 - [Phase 07]: 07-12: host leg of ANLZ-07 carried as a gap item (host-twin count path) with the Phase 6 bands unchanged; known misses reported, any other miss or a worsening fails the opt-in test; ANLZ-07 stays open
+- [Phase 07]: 07-14: F-01 closed by judging running on the 5 s tail window of the span before the first ramp_up (same rule for measured and replayed series); measure.EntryDuty = 1.0 is the one named entry-state fact
 
 ### Pending Todos
 
@@ -395,8 +397,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-15T21:11:57.168Z
-Stopped at: Completed 07-12-PLAN.md
+Last session: 2026-11-16T09:10:37.269Z
+Stopped at: Completed 07-14-PLAN.md
 Resume file: None
 
 ## Needs Human

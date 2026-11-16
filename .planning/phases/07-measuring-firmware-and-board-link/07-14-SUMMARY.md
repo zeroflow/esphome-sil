@@ -32,7 +32,7 @@ key-files:
 key-decisions:
   - "F-01 closed by the tail rule alone (estimate.Tail, 5 s); the replay contract is unchanged, the replay-entry half is left to 07-15"
   - "measure.EntryDuty is the one named fact for the duty a board holds before segment 0; any later replay-entry rule must read it"
-requirements-completed: []  # MEAS-06 is also declared by sibling plans of phase 7; the shared-ID gate decides
+requirements-completed: [MEAS-06]
 duration: 62 min
 completed: 2026-11-16
 status: complete
