@@ -177,6 +177,16 @@ func TestRealRecordings(t *testing.T) {
 			if len(names) < 30 {
 				t.Errorf("%d metrics, want the plan grid of at least 30", len(names))
 			}
+			// F-01: the first rest is entered from the 100 % fail-safe and the fan stops inside it, so the
+			// start is a start from rest and start_duty is scored, and passes, on both recordings.
+			sd := names["start_duty"]
+			if sd == nil {
+				t.Fatal("start_duty is not scored")
+			}
+			t.Logf("start_duty value %v limit %v pass %v", sd["value"], sd["limit"], sd["pass"])
+			if sd["pass"] != true {
+				t.Errorf("start_duty does not pass: %v", sd)
+			}
 		})
 	}
 

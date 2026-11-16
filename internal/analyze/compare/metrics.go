@@ -328,9 +328,13 @@ func (s *scorer) latency(sp recording.Span) {
 
 // startDuty is the duty at which the fan starts on the ramp_up segments (D-28): the duty of the first
 // ramp_up span whose count rises by latencyPulses (counts are noise-free before a start). running reports
-// that the fan already turned in the span before the first ramp_up (the start is then not a start from rest
-// and the duty is that of the first ramp_up span); has is false when the plan has no ramp_up segment. A fan
-// that never starts on the ramp counts as one ramp step above the top duty.
+// that the fan still turns in the tail window (estimate.Tail, tailNominal) of the span before the first
+// ramp_up, so the start is not a start from rest and the duty is that of the first ramp_up span; a span with
+// no tail window is judged on the whole span. A fan that enters that span from the 100 % the board holds
+// before segment 0 (D-18, the preflight of D-19) and stops inside it is a start from rest: its fail-safe
+// pulses lie before the tail window and never count (F-01). The same rule serves the measured and the
+// replayed series. has is false when the plan has no ramp_up segment. A fan that never starts on the ramp
+// counts as one ramp step above the top duty.
 func startDuty(c estimate.Counts, spans []recording.Span) (duty float64, running, has bool) {
 	first := -1
 	var ups []recording.Span
@@ -347,7 +351,11 @@ func startDuty(c estimate.Counts, spans []recording.Span) (duty float64, running
 	}
 	if first > 0 {
 		p := spans[first-1]
-		if inc, ok := increase(c, p.From, p.To); ok && inc >= latencyPulses {
+		from, to := p.From, p.To
+		if w, ok := estimate.Tail(p.From, p.To, tailNominal); ok {
+			from, to = w.From, w.To
+		}
+		if inc, ok := increase(c, from, to); ok && inc >= latencyPulses {
 			return ups[0].Duty, true, true
 		}
 	}
