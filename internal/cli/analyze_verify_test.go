@@ -93,8 +93,19 @@ func TestFanAnalyzeVerify(t *testing.T) {
 		if m := names["steady_up_0.12"]; m == nil || m["near_threshold"] != true {
 			t.Errorf("steady_up_0.12 = %v, want near_threshold true (0.02 above the Arctic's start duty)", m)
 		}
-		if sk, ok := o["skipped"].([]any); !ok || len(sk) != 0 {
-			t.Errorf("skipped = %v, want an empty list", o["skipped"])
+		// the only metric left out of the true fan's hold-out verdict is a t90 step the replay moves by less than
+		// min_step_rpm, and it is listed with that reason (F-06, 07-14): nothing else is skipped.
+		sk, ok := o["skipped"].([]any)
+		if !ok {
+			t.Fatalf("skipped = %v, want a list", o["skipped"])
+		}
+		for _, x := range sk {
+			m := x.(map[string]any)
+			name, _ := m["name"].(string)
+			reason, _ := m["reason"].(string)
+			if !strings.HasPrefix(name, "t90_step") || !strings.Contains(reason, "min_step_rpm") {
+				t.Errorf("skipped %v, want only t90 steps under min_step_rpm", m)
+			}
 		}
 		if rep := o["repeatability"].(map[string]any); rep["source"] != "repeat_block" || rep["pairs"] != float64(3) {
 			t.Errorf("repeatability = %v", rep)

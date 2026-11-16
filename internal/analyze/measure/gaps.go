@@ -29,6 +29,12 @@ type GapLimits struct {
 // they are guard rails for a worse link, not tuned numbers).
 var DefaultGapLimits = GapLimits{MaxFraction: 0.02, MaxHole: time.Second, TransientStep: 0.05, TransientAfter: 2 * time.Second}
 
+// EntryDuty is the duty a board holds before segment 0: the preflight's 100 % hold (queued under PreflightSeg)
+// and the fail-safe level of an idle board (D-18, MEAS-02). A recording enters its first segment from it, so
+// the first segment is a step from EntryDuty for the gap rule and a first rest is entered from full speed
+// (F-01). Any rule about how a recording is entered must read this constant, not add another.
+const EntryDuty = 1.0
+
 // Gap rules, the Rule of a GapViolation.
 const (
 	RuleFraction  = "fraction"
@@ -73,8 +79,8 @@ func Holes(rec *recording.Recording) []Hole {
 //	fraction   missing samples over MaxFraction of the expected ones (kept plus missing)
 //	hole       one hole longer than MaxHole
 //	transient  a hole that overlaps [cmd.T - period, cmd.T + TransientAfter] of a segment whose plan duty
-//	           differs from the previous segment's by at least TransientStep (the first segment has no previous
-//	           one and is exempt)
+//	           differs from the previous segment's by at least TransientStep (the first segment is entered from
+//	           EntryDuty and is judged like any other)
 //	other_port a count increase on a port other than port during the run (the wrong port, crosstalk)
 //	reset      the board's device time or a count went back (a restart)
 //
@@ -116,11 +122,16 @@ func CheckGaps(rec *recording.Recording, stats BoardStats, port int, l GapLimits
 		}
 	}
 
-	// A step to a new duty is a transient: its first TransientAfter must be unbroken.
+	// A step to a new duty is a transient: its first TransientAfter must be unbroken. Segment 0 is a step from
+	// EntryDuty, like any other.
 	lo, hi := period.Microseconds(), l.TransientAfter.Microseconds()
-	for i := 1; i < len(rec.Cmds); i++ {
-		cur, prev := rec.Header.Plan.Segments[rec.Cmds[i].Seg], rec.Header.Plan.Segments[rec.Cmds[i-1].Seg]
-		if math.Abs(cur.Duty-prev.Duty) < l.TransientStep-1e-9 {
+	for i := range rec.Cmds {
+		cur := rec.Header.Plan.Segments[rec.Cmds[i].Seg]
+		prevDuty := EntryDuty
+		if i > 0 {
+			prevDuty = rec.Header.Plan.Segments[rec.Cmds[i-1].Seg].Duty
+		}
+		if math.Abs(cur.Duty-prevDuty) < l.TransientStep-1e-9 {
 			continue
 		}
 		w0, w1 := rec.Cmds[i].T-lo, rec.Cmds[i].T+hi
@@ -128,7 +139,7 @@ func CheckGaps(rec *recording.Recording, stats BoardStats, port int, l GapLimits
 			if h.FromUS <= w1 && h.ToUS >= w0 {
 				out = append(out, GapViolation{Rule: RuleTransient, Seg: rec.Cmds[i].Seg, FromUS: h.FromUS, ToUS: h.ToUS,
 					Msg: fmt.Sprintf("a hole of %d samples overlaps the %s after the step from duty %g to %g at segment %d",
-						h.Missing, l.TransientAfter, prev.Duty, cur.Duty, rec.Cmds[i].Seg)})
+						h.Missing, l.TransientAfter, prevDuty, cur.Duty, rec.Cmds[i].Seg)})
 			}
 		}
 	}

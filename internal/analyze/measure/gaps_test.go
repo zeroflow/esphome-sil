@@ -148,6 +148,36 @@ func TestCheckGaps(t *testing.T) {
 		wantRules(t, CheckGaps(gapRec(duties, 20, holeOf(step1+10, 1)), BoardStats{}, 1, lim), "transient")
 	})
 
+	// Segment 0 is entered from EntryDuty (1.0): the preflight's hold and the fail-safe level of an idle board
+	// (D-18, MEAS-02), so it is a step like any other (F-01, the 07-09 note).
+	t.Run("entry hole: segment 0 is a step from duty 1", func(t *testing.T) {
+		duties := []float64{0, 0, 0}
+		// a 3-sample hole 0.5 s after cmd 0
+		v := CheckGaps(gapRec(duties, 20, holeOf(10, 3)), BoardStats{}, 1, l)
+		wantRules(t, v, "transient")
+		if len(v) != 1 {
+			t.Fatalf("%d violations, want 1", len(v))
+		}
+		if v[0].Seg != 0 {
+			t.Errorf("violation names segment %d, want 0", v[0].Seg)
+		}
+		if !strings.Contains(v[0].Msg, "from duty 1 to 0") {
+			t.Errorf("message %q does not name the step from duty 1 to 0", v[0].Msg)
+		}
+	})
+
+	t.Run("entry near full: a step under the limit is exempt", func(t *testing.T) {
+		// |1 - 0.98| = 0.02 < TransientStep
+		wantRules(t, CheckGaps(gapRec([]float64{0.98, 0.98, 0.98}, 20, holeOf(10, 3)), BoardStats{}, 1, l))
+		// |1 - 0.95| is exactly the limit and counts
+		wantRules(t, CheckGaps(gapRec([]float64{0.95, 0.95, 0.95}, 20, holeOf(10, 3)), BoardStats{}, 1, l), "transient")
+	})
+
+	t.Run("entry late hole: 3 s after cmd 0 only the fraction and hole rules apply", func(t *testing.T) {
+		// the window ends 2 s after cmd 0 (k = 40); k = 60 is 3 s after it
+		wantRules(t, CheckGaps(gapRec([]float64{0, 0, 0}, 20, holeOf(60, 3)), BoardStats{}, 1, l))
+	})
+
 	t.Run("other port", func(t *testing.T) {
 		v := CheckGaps(gapRec(steady, 20, nil), BoardStats{OtherPulses: [4]int64{0, 0, 1, 0}}, 1, l)
 		wantRules(t, v, "other_port")

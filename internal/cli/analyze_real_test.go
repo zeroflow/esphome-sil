@@ -187,6 +187,25 @@ func TestRealRecordings(t *testing.T) {
 			if sd["pass"] != true {
 				t.Errorf("start_duty does not pass: %v", sd)
 			}
+			// F-06: a t90 step the replay moves by less than t90.min_step_rpm is listed in skipped, with that reason.
+			t90Skips := 0
+			skips, _ := o["skipped"].([]any)
+			for _, x := range skips {
+				sk, _ := x.(map[string]any)
+				name, _ := sk["name"].(string)
+				reason, _ := sk["reason"].(string)
+				if !strings.HasPrefix(name, "t90_step") {
+					continue
+				}
+				t90Skips++
+				t.Logf("skipped %s: %s", name, reason)
+				if !strings.Contains(reason, "min_step_rpm") {
+					t.Errorf("t90 skip %s has reason %q, want one that names t90.min_step_rpm", name, reason)
+				}
+			}
+			if !c.holdout && t90Skips == 0 {
+				t.Error("the in-sample verdict lists no skipped t90 step (steps 3 and 8 of the default plan are under min_step_rpm, F-06)")
+			}
 		})
 	}
 

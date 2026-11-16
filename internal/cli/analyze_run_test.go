@@ -733,10 +733,16 @@ func TestFanAnalyzeRunGaps(t *testing.T) {
 	})
 	t.Run("a hole after a duty step", func(t *testing.T) {
 		r, out, dev := runGap(t, meterfake.Options{DropPublishes: []int{21}}) // samples at 2.05 s and 2.10 s, the step is at 2 s
-		refused(t, r, out, dev, "transient")
+		// the hole lies in the 2 s after the step to segment 1 and, the first rest being only 2 s long, at the end
+		// of the window of segment 0, which is entered from EntryDuty (1.0): two transient violations (07-14).
+		refused(t, r, out, dev, "transient", "transient")
 		list := r.detail(t)["violations"].([]any)
-		if list[0].(map[string]any)["segment"] != float64(1) {
-			t.Errorf("violations = %v", list)
+		var segs []float64
+		for _, v := range list {
+			segs = append(segs, v.(map[string]any)["segment"].(float64))
+		}
+		if len(segs) != 2 || segs[0] != 0 || segs[1] != 1 {
+			t.Errorf("violation segments = %v, want [0 1]: %v", segs, list)
 		}
 	})
 	t.Run("counts on another port", func(t *testing.T) {

@@ -39,6 +39,9 @@ const (
 // reasonNoWindow is the t90Of reason for a dwell too short to hold a window.
 const reasonNoWindow = "a dwell of 1 s or less holds no tail window"
 
+// reasonOutside is the t90Of reason for tail windows that lie outside the recorded counts (no step was read).
+const reasonOutside = "the tail windows lie outside the recorded counts"
+
 // fmtDuty formats a duty for a metric name.
 func fmtDuty(d float64) string { return strconv.FormatFloat(d, 'f', -1, 64) }
 
@@ -216,7 +219,7 @@ func t90Of(c estimate.Counts, prev, sp recording.Span, ppr int) (t90, step float
 	l0, ok0 := estimate.Rate(c, wp.From, wp.To, ppr)
 	l1, ok1 := estimate.Rate(c, ws.From, ws.To, ppr)
 	if !ok0 || !ok1 {
-		return 0, 0, "the tail windows lie outside the recorded counts"
+		return 0, 0, reasonOutside
 	}
 	step = l1 - l0
 	level := l0 + 0.9*step
@@ -234,7 +237,8 @@ func t90Of(c estimate.Counts, prev, sp recording.Span, ppr int) (t90, step float
 }
 
 // t90 scores the 90 % rise time of one step span. A step the replay moves by less than MinStepRPM is not a
-// t90 measurement and is not scored.
+// t90 measurement and is not scored, but it is listed in the verdict's skipped with the replay's step and the
+// limit, so no step of a plan disappears silently (F-06).
 func (s *scorer) t90(prev, sp recording.Span, ord int) {
 	name := fmt.Sprintf("t90_step%d_%s_%s", ord, fmtDuty(prev.Duty), fmtDuty(sp.Duty))
 	tm, _, reasonM := t90Of(s.m, prev, sp, s.ppr)
@@ -243,7 +247,8 @@ func (s *scorer) t90(prev, sp recording.Span, ord int) {
 		s.skip(name, reasonR)
 		return
 	}
-	if math.Abs(stepR) < s.tol.T90.MinStepRPM {
+	if reasonR != reasonOutside && math.Abs(stepR) < s.tol.T90.MinStepRPM {
+		s.skip(name, fmt.Sprintf("the replay moves %.0f rpm, under t90.min_step_rpm %.0f", math.Abs(stepR), s.tol.T90.MinStepRPM))
 		return
 	}
 	switch {
