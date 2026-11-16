@@ -32,9 +32,10 @@ const meterRecoveryLong = "SIL_E2E_LONG"
 // shipped Arctic as its base and must come back within the Phase 6 recovery bands. The judgement is
 // fit.CheckRecovery, the function the fake-board legs of package fit use, so both legs judge with identical
 // bands. It is a regression check that runs alongside the real recordings and never gates a fit of one (D-34);
-// a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here. The first recorded run
-// missed three values (knownRecoveryMisses); the maintainer carried them as a gap item (2026-11-15), so they are
-// reported as known and only any other miss, or a known one getting worse, fails the test.
+// a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here. The three misses of the
+// first recorded run (07-12) came from the instance running the v0.1.0 flat fan through newEnv's pin (07-15);
+// meterUp overrides the pin and checks the instance's fan (07-16). A miss the maintainer carries is listed in
+// knownRecoveryMisses and reported as known; any other miss, or a known one getting worse, fails the test.
 //
 // It records the default plan once at real time (about 20 min of plan) and fits (seconds), so it is opt-in:
 // SIL_E2E_LONG=1, or `make e2e-meter-recovery`. It is not part of `make check` or the default `make e2e`.
@@ -145,30 +146,29 @@ func TestMeterRecovery(t *testing.T) {
 		t.Logf("known (gap item): %s", l)
 	}
 	for _, l := range cleared {
-		t.Logf("CLEARED: %s is back within its band: the host-twin count path gap item may be closing, remove it from knownRecoveryMisses", l)
+		t.Logf("CLEARED: %s is back within its band: remove it from knownRecoveryMisses", l)
 	}
 	for _, l := range unexpected {
 		t.Errorf("recovery miss: %s", l)
 	}
 }
 
-// knownMiss is a host-leg band miss the maintainer decided to carry as a gap item (2026-11-15, 07-FINDINGS.md
-// "Host leg"): the value the recorded run fitted. The band stays the Phase 6 band.
+// knownMiss is a host-leg band miss the maintainer carries as a known item: the value the recorded run fitted.
+// The band stays the Phase 6 band.
 type knownMiss struct {
 	Path   string
 	Fitted float64 // what the recorded run (Arctic, seed 21, 1231 s) fitted
 }
 
-// knownRecoveryMisses are the three misses of the recorded host-leg run: coast_tau_s 6 s truth against 2.53, the
-// start delay 0.4 s against 0.104, the tach noise 20 rpm against 0. The hypothesis (not confirmed) is the count
-// path of the host twin: SimCountSensor integrates the 50 ms whole-pulse frames piecewise-constant and a 5 ms host
-// loop samples them, which aliases against the 50 ms grid. The gap item is in deferred-items.md of Phase 7 ("host
-// twin count path"); the test stays a regression signal: it fails on any other miss, and on a known value that gets
-// worse than the recorded error plus its band. Empty this list when the gap item is closed.
+// knownRecoveryMisses are the host-leg misses the maintainer carries. It is empty: the three misses of the
+// first recorded run (07-12: coast_tau_s 2.53, start.delay_s 0.104, tach.noise_rpm 0) came from the instance
+// running the v0.1.0 flat fan, because newEnv pins every e2e instance to testdata/fans-v0.1.0 while the test
+// judged against the schema 2 Arctic (07-15). meterUp now overrides the pin and checks the instance (07-16), and
+// the run after that fix fitted all three within their bands. The count-path hypothesis of 07-12 was rejected.
+// classifyRecovery is kept for a miss the maintainer carries: add its path and the fitted value of the recorded
+// run here, with the decision in 07-FINDINGS.md.
 var knownRecoveryMisses = []knownMiss{
-	{Path: "dynamics.coast_tau_s", Fitted: 2.53},
-	{Path: "start.delay_s", Fitted: 0.104},
-	{Path: "tach.noise_rpm", Fitted: 0},
+	// none
 }
 
 // classifyRecovery sorts the missed rows of a recovery table. known: the misses the list carries at no worse than
