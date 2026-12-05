@@ -160,15 +160,32 @@ type knownMiss struct {
 	Fitted float64 // what the recorded run (Arctic, seed 21, 1231 s) fitted
 }
 
-// knownRecoveryMisses are the host-leg misses the maintainer carries. It is empty: the three misses of the
-// first recorded run (07-12: coast_tau_s 2.53, start.delay_s 0.104, tach.noise_rpm 0) came from the instance
-// running the v0.1.0 flat fan, because newEnv pins every e2e instance to testdata/fans-v0.1.0 while the test
-// judged against the schema 2 Arctic (07-15). meterUp now overrides the pin and checks the instance (07-16), and
-// the run after that fix fitted all three within their bands. The count-path hypothesis of 07-12 was rejected.
-// classifyRecovery is kept for a miss the maintainer carries: add its path and the fitted value of the recorded
-// run here, with the decision in 07-FINDINGS.md.
+// knownRecoveryMisses are the host-leg misses the maintainer carries (decision of 2026-12-05, `Decision (07-16):
+// carry`, 07-FINDINGS.md "Maintainer decision on the measured host leg (07-16)"; recorded by 07-18).
+//
+// The three misses of the first recorded run (07-12: coast_tau_s 2.53, start.delay_s 0.104, tach.noise_rpm 0) came
+// from the instance running the v0.1.0 flat fan, because newEnv pins every e2e instance to testdata/fans-v0.1.0
+// while the test judged against the schema 2 Arctic (07-15). meterUp now overrides the pin and checks the
+// instance (07-16), and the one measured run after that fix fitted all three within their bands. The count-path
+// hypothesis of 07-12 was rejected. What that run still missed is carried here, one entry per missed row of its
+// "Recovery rows" table, with the value it fitted. The band stays the Phase 6 band; remove an entry when the
+// owner's item closes (the log line `CLEARED` signals it).
+//
+//   - stop.duty (truth 0.05, fitted 0.05, band 0.01): the row's provenance is `unobservable`, the value is the
+//     base's 0.05 (which is the truth here), and the test wants `measured`. Cause as recorded in 07-FINDINGS.md
+//     "### stop.duty": the whole-recording gap between stop duty 0.06 and 0.0699 is 15.5 noise variances against
+//     FlatDelta 20. That the entry from the settled 100 % hold, which the fit's replay does not reproduce (it starts
+//     at rest), is behind it is the offline twin's reading (07-15, gap 17.5) and was not isolated by the run.
+//     Owner: Phase 7.1, the replay-entry half of F-01 (parked 07-17-PLAN.md is the starting point). Decided 2026-12-05.
+//
+// Judged paths that are not measured although their row is inside its band, which this list cannot express: none.
+// The Outcome line of 07-16 lists stop.duty only; the nine judged paths were read from the refit of that run, and
+// fit.ProvenanceRows of the parked 07-17 would assert it per path.
+//
+// The host leg was not run again for this list (07-18): TestMeterRecoveryKnownMisses "carried list of 07-18"
+// replays the measured rows of 07-16 through classifyRecovery against it.
 var knownRecoveryMisses = []knownMiss{
-	// none
+	{Path: "stop.duty", Fitted: 0.05},
 }
 
 // classifyRecovery sorts the missed rows of a recovery table. known: the misses the list carries at no worse than

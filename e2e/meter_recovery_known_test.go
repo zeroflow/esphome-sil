@@ -58,4 +58,21 @@ func TestMeterRecoveryKnownMisses(t *testing.T) {
 			t.Fatalf("known %v, unexpected %v, cleared %v; want only cleared", k, u, c)
 		}
 	})
+
+	// The rows of the one measured host leg of 07-16 (07-FINDINGS.md "Host leg after the harness fix (07-16)",
+	// "### Recovery rows") that the run missed, with the numbers of that table, and one row inside its band,
+	// classified against the package's committed list. The leg is not run again for this (07-18): classifyRecovery is
+	// a pure function of rows and list, so this pins what the committed list does to the measured rows.
+	t.Run("carried list of 07-18", func(t *testing.T) {
+		rows := []fit.Row{
+			row("dynamics.coast_tau_s", 6, 5.99, 0.9, false),
+			row("start.duty", 0.1, 0.1, 0.01, false),
+			row("stop.duty", 0.05, 0.05, 0.01, true), // provenance unobservable, written as the base's 0.05
+			row("curve.up@0.5", 985, 984, 30, false),
+		}
+		k, u, c := classifyRecovery(rows, knownRecoveryMisses)
+		if len(k) != 1 || !strings.HasPrefix(k[0], "stop.duty") || len(u) != 0 || len(c) != 0 {
+			t.Fatalf("known %v, unexpected %v, cleared %v; want the stop.duty miss as known only", k, u, c)
+		}
+	})
 }
