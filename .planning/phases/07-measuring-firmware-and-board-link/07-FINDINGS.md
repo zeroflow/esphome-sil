@@ -560,3 +560,9 @@ Against the twin's prediction of 07-15 (unobservable, gap 17.5 against FlatDelta
 Cleared and removed from `knownRecoveryMisses`: `dynamics.coast_tau_s`, `start.delay_s`, `tach.noise_rpm`. Remaining: none, the list is empty (the type and `classifyRecovery` are kept, byte-identical). Misses not on the list: `stop.duty` (provenance unobservable). It is not added (P-14): the opt-in TestMeterRecovery fails on it until the maintainer decides.
 
 Outcome (07-16): residual: stop.duty
+
+### Maintainer decision on the measured host leg (07-16)
+
+Date of the reply: 2026-12-05. Reply, verbatim: `Carry`
+
+Decision (07-16): carry
