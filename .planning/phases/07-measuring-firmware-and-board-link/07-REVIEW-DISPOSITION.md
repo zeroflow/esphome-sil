@@ -6,11 +6,27 @@ findings:
   - id: WR-01
     severity: warning
     disposition: open
-    title: "Redaction misses resolved, peer and local addresses; `scrub()` does not scrub"
+    title: "`TestRecoveryBandsHostConditions` can never fail, and its skip reason is stale"
   - id: WR-02
     severity: warning
     disposition: open
-    title: "Recording header limits are not checked before the run, so a bad `--board-id` or device version fails after 20 minutes"
+    title: "A known miss is matched by path only, so a changed cause on `stop.duty` stays \"known\""
+  - id: IN-01
+    severity: info
+    disposition: open
+    title: "`meterRecovery` known-miss tests use hand-typed rows"
+  - id: IN-02
+    severity: info
+    disposition: open
+    title: "Stale value comment on `knownMiss.Fitted`"
+  - id: IN-03
+    severity: info
+    disposition: open
+    title: "Diagnostic file repeats the Arctic path and can panic on an empty recording"
+  - id: IN-04
+    severity: info
+    disposition: open
+    title: "`EntryDuty` assumes every recording passed the preflight"
   - id: WR-03
     severity: warning
     disposition: open
@@ -23,29 +39,13 @@ findings:
     severity: warning
     disposition: open
     title: "PCNT counts are read as `int` and widened; a 32-bit wrap makes the line unparseable"
-  - id: IN-01
-    severity: info
-    disposition: open
-    title: "`PreflightSeg` equals `MaxSeg`, so a legal 2000-segment plan collides with the preflight hold"
-  - id: IN-02
-    severity: info
-    disposition: open
-    title: "An explicit `--key` loses to a stale `SIL_BENCH_KEY`"
-  - id: IN-03
-    severity: info
-    disposition: open
-    title: "`windowRPM` is dead in production code and the test that covers it does not cover the real path"
-  - id: IN-04
-    severity: info
-    disposition: open
-    title: "Handshake failure message prints `<nil>`"
   - id: IN-05
     severity: info
     disposition: open
     title: "The host-leg known-miss tolerance accepts a swing to the other side of the truth"
 open: 10
 total: 10
-recorded: 2026-11-15T21:31:00.896Z
+recorded: 2026-12-05T22:36:45.461Z
 ---
 
 # Phase 07: Code Review Disposition
@@ -54,14 +54,14 @@ recorded: 2026-11-15T21:31:00.896Z
 |---------|----------|-------------|--------|
 | WR-01 | warning | open | - |
 | WR-02 | warning | open | - |
-| WR-03 | warning | open | - |
-| WR-04 | warning | open | - |
-| WR-05 | warning | open | - |
 | IN-01 | info | open | - |
 | IN-02 | info | open | - |
 | IN-03 | info | open | - |
 | IN-04 | info | open | - |
-| IN-05 | info | open | - |
+| WR-03 | warning | open | - (not in the current review) |
+| WR-04 | warning | open | - (not in the current review) |
+| WR-05 | warning | open | - (not in the current review) |
+| IN-05 | info | open | - (not in the current review) |
 
 Dispositions: `open` (recorded, not yet triaged), `fixed`, `skipped`, `deferred`.
 Set `deferred` by hand and put the reason in the Source cell; both are preserved. A `|` in the reason is kept as prose and escaped on the next run.
