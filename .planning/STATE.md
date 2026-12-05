@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
-stopped_at: "Completed 07-15-PLAN.md (checkpoint:decision pending, Branch C)"
-last_updated: "2026-11-16T10:40:04.101Z"
+stopped_at: Completed 07-16-PLAN.md
+last_updated: "2026-12-05T14:24:30.982Z"
 last_activity: 2026-11-16
 last_activity_desc: Phase 07 execution started
-state_head: 7a2cec2e2a699a4af26f3ab206524111adc02615
+state_head: 5083244f84e607a0a9316d5dce3c85250f18b697
 progress:
   total_phases: 5
   completed_phases: 3
-  total_plans: 49
-  completed_plans: 48
+  total_plans: 50
+  completed_plans: 49
   percent: 60
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-11-14)
 ## Current Position
 
 Phase: 07 (Measuring Firmware and Board Link) — EXECUTING
-Plan: 3 of 16
+Plan: 07-16 complete (decision: carry); next 07-18, 07-17 parked for Phase 7.1
 Status: Ready to execute
 Last activity: 2026-11-16 — Phase 07 execution started
 
@@ -147,6 +147,7 @@ Progress: [██████░░░░] 60%
 | Phase 07 P12 | n/a | 3 tasks | 13 files |
 | Phase 07 P14 | 62 min | 3 tasks | 12 files |
 | Phase 07 P15 | 87 min | 2 tasks | 4 files |
+| Phase 07 P16 | 57min | 3 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -347,6 +348,7 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-12: host leg of ANLZ-07 carried as a gap item (host-twin count path) with the Phase 6 bands unchanged; known misses reported, any other miss or a worsening fails the opt-in test; ANLZ-07 stays open
 - [Phase 07]: 07-14: F-01 closed by judging running on the 5 s tail window of the span before the first ramp_up (same rule for measured and replayed series); measure.EntryDuty = 1.0 is the one named entry-state fact
 - [Phase 07]: 07-15: host-leg misses come from meterUp running the v0.1.0 flat fan (newEnv pins SIL_FAN_DIR); the 07-12 count-path hypothesis is rejected; Side fit-under-host-conditions, Branch C (row 1), 07-16 waits for the maintainer
+- [Phase 07]: 07-16: maintainer decision carry on the measured host leg (stop.duty provenance carried to Phase 7.1; 07-17 stays parked); knownRecoveryMisses emptied after three entries CLEARED
 
 ### Pending Todos
 
@@ -400,8 +402,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-11-16T10:40:04.023Z
-Stopped at: Completed 07-15-PLAN.md (checkpoint:decision pending, Branch C)
+Last session: 2026-12-05T14:24:30.909Z
+Stopped at: Completed 07-16-PLAN.md
 Resume file: None
 
 ## Needs Human

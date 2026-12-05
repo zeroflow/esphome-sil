@@ -196,7 +196,7 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 15/17 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
+**Plans**: 16/17 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
 
 Plans:
 **Wave 1** *(no board)*
@@ -233,7 +233,7 @@ Plans:
 - [x] 07-15-PLAN.md — ANLZ-07 host leg, diagnosis: reproduce the three misses from a kept recording, an offline twin and a truth-replay residual table, ending in one Side and one Branch line in 07-FINDINGS.md; branch C or D stops at a checkpoint for the maintainer
 
 **Gap closure wave 3** *(blocked on 07-15; reordered by the maintainer on 2026-11-16 after the forensics report `.planning/forensics/report-20261116-2330.md`: the cheap, certain fix first, then one measurement, then a decision)*
-- [ ] 07-16-PLAN.md — ANLZ-07 host leg, harness fix and measurement (2 tasks and a decision checkpoint): `meterUp` runs the embedded schema 2 Arctic (`SIL_FAN_DIR=`, Branch C fix 1) and a guard reads the instance's own `sil status` and `sil fans` JSON, so the v0.1.0 pin cannot return unnoticed; one `make e2e-meter-recovery` run is recorded row by row with provenance in 07-FINDINGS.md and knownRecoveryMisses loses exactly the entries that run shows within band; no band, tolerance, plan, fit, replay, compare, engine, model or firmware change; ends at a checkpoint where the maintainer answers close, carry, fit-change-now or stop on the measured outcome
+- [x] 07-16-PLAN.md — ANLZ-07 host leg, harness fix and measurement (2 tasks and a decision checkpoint): `meterUp` runs the embedded schema 2 Arctic (`SIL_FAN_DIR=`, Branch C fix 1) and a guard reads the instance's own `sil status` and `sil fans` JSON, so the v0.1.0 pin cannot return unnoticed; one `make e2e-meter-recovery` run is recorded row by row with provenance in 07-FINDINGS.md and knownRecoveryMisses loses exactly the entries that run shows within band; no band, tolerance, plan, fit, replay, compare, engine, model or firmware change; ends at a checkpoint where the maintainer answers close, carry, fit-change-now or stop on the measured outcome
 
 **Gap closure wave 4** *(conditional: parked with `status: superseded` in its frontmatter, so it is neither scheduled nor counted; it runs only on the answer `fit-change-now` at the 07-16 checkpoint, never automatically)*
 - [ ] 07-17-PLAN.md — ANLZ-07 host leg, the fit change (Branch C fix 2, 2 tasks; written as 07-16 and renumbered 2026-11-16): the fit's replay enters a running-entry recording from `measure.EntryDuty`, offline twin green first with KindMeasured asserted for every judged path (`fit.ProvenanceRows`) and the test timeout raised in the same commit; real-recording tests re-pinned with a before/after record behind command gates G1 to G3 (keep-invariants, no lost passing verdict metric, no lost measurement or separation, else checkpoint with nothing committed). After `close` or `carry` it is not executed in Phase 7 and stays as the starting point of the Phase 7.1 replay-entry work (F-01 second half, on real recordings)
@@ -270,5 +270,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 15/17 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 16/17 | In Progress|  |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
