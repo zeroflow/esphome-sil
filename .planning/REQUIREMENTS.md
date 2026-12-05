@@ -37,7 +37,7 @@
 - [x] **ANLZ-04**: `sil fan-analyze fit` turns a recording into a schema 2 `fan.toml` (written from a template, validated by the strict loader, never auto-promoted into the library), marking unobservable parameters
 - [x] **ANLZ-05**: `sil fan-analyze verify` replays a held-out recording against a fitted `fan.toml` and gives a JSON pass/fail verdict against a stated tolerance of the form `max(floor, k × repeatability)`, comparing both series through the same estimator
 - [x] **ANLZ-06**: `sil fan-analyze report` writes one self-contained `report.html` (inlined vendored uPlot, no CDN) with measured vs. model plots for sweep, step and start/stop, fitted parameters and the verdict
-- [ ] **ANLZ-07**: The fitter recovers known parameters from recordings of synthetic fans measured against the sim (model-backed fake board and the host firmware); kept as a regression test alongside real recordings (amended 2026-11-13: "before any real hardware is used" dropped, boards are plentiful and real data comes first in Phase 7)
+- [x] **ANLZ-07**: The fitter recovers known parameters from recordings of synthetic fans measured against the sim (model-backed fake board and the host firmware); kept as a regression test alongside real recordings (amended 2026-11-13: "before any real hardware is used" dropped, boards are plentiful and real data comes first in Phase 7)
 
 ### Measuring Firmware and Board Link (MEAS)
 
@@ -105,7 +105,7 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ANLZ-04 | Phase 6 | Complete |
 | ANLZ-05 | Phase 6 | Complete |
 | ANLZ-06 | Phase 6 | Complete |
-| ANLZ-07 | Phase 7 | Partial: fake-board legs pass, host leg carries 3 known misses (gap item, open) |
+| ANLZ-07 | Phase 7 | Complete: host leg carries a named known item (stop.duty provenance, entry in knownRecoveryMisses), owner Phase 7.1 |
 | MEAS-01 | Phase 7 | Gaps Found |
 | MEAS-02 | Phase 7 | Complete (boot clause: code path and guards only, see note) |
 | MEAS-03 | Phase 7 | Gaps Found |
@@ -124,8 +124,8 @@ ANLZ-07 sits in Phase 7, not Phase 6: its host-firmware leg needs the Go native 
 
 MEAS-02 note (2026-11-15): "on boot" has code-path and guard evidence only (`FanMeter::setup` as the boot trigger, the 07-13 firmware YAML guards, a flash audit of the first boot with 0 writes). The hardware measurement S4a (`TestBenchFailsafeBoot`, a power cycle at the bench) and the second-boot flash audit were deferred permanently by the maintainer (07-07, 2026-11-15); the "when the client disconnects" clause is met on the host twin and by the explicit X of `run`. The milestone audit lists the boot clause as not measured on hardware.
 
-ANLZ-07 note (2026-11-15): left open on purpose. The fake-board legs (TestRecoveryBands, TestRecoveryBandsQuantised, in `make check`) recover the known parameters within the Phase 6 bands. The host-firmware leg (`make e2e-meter-recovery`) does not: it misses `coast_tau_s` (6 -> 2.53), `start.delay_s` (0.4 -> 0.104) and `tach.noise_rpm` (20 -> 0). The maintainer chose to carry them as a gap item on the host twin's count path (07-FINDINGS.md "Host leg of ANLZ-07", Phase 7 deferred-items.md) with the bands unchanged; the requirement is checked when that leg passes the unchanged bands.
+ANLZ-07 note (2026-12-05): ticked on the measured legs and the maintainer's decision. The fake-board legs (TestRecoveryBands, TestRecoveryBandsQuantised, in `make check`) recover the known parameters within the unchanged Phase 6 bands. The host-firmware leg (`make e2e-meter-recovery`) was measured once after the fix (07-16): 31 of 32 rows are within band; the three earlier misses (`coast_tau_s`, `start.delay_s`, `tach.noise_rpm`) came from the e2e harness pinning SIL_FAN_DIR to the v0.1.0 fixtures, so the instance ran a different fan than the test judged against (07-15), fixed and guarded in 07-16 (`meterUp` overrides the pin and checks the instance's fan). The one remaining miss is `stop.duty`: its provenance is `unobservable` (gap 15.5 noise variances against FlatDelta 20), the value is the base's 0.05. The maintainer decided `carry` on 2026-12-05: `stop.duty` is a named known item in `knownRecoveryMisses` (owner Phase 7.1), pinned by the subtest "carried list of 07-18"; the host leg was not run again for it, and no band was widened. See 07-FINDINGS.md "Host leg after the harness fix (07-16)" and "ANLZ-07 close-out (07-18)". The F-01 replay-entry half is not part of this: fit, verify and report still replay a running-entry recording from rest; owner Phase 7.1 (deferred-items.md and STATE.md).
 
 ---
 *Requirements defined: 2026-11-10*
-*Last updated: 2026-11-15 after plan 07-12 (MEAS-02, MEAS-04, MEAS-05, MEAS-06 complete; ANLZ-07 stays open: host leg carries three known misses as a gap item)*
+*Last updated: 2026-12-05 after plans 07-16 and 07-18 (ANLZ-07 complete with the host leg carrying the stop.duty provenance as a named known item, owner Phase 7.1; 07-17 stays parked; MEAS-02, MEAS-04, MEAS-05, MEAS-06 as of 07-12)*

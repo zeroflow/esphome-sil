@@ -353,6 +353,8 @@ The opt-in host leg (`make e2e-meter-recovery`: synthetic Arctic, seed 21, `mete
 
 **How the test carries it.** No band was widened, nothing was tuned (RESEARCH A9, plan prohibition). `TestMeterRecovery` still runs the full `fit.CheckRecovery` and logs every row. The three named misses are logged as `known (gap item)` and do not fail the test; it fails on any other miss, and on a known parameter that gets worse than the recorded error plus its band (`knownRecoveryMisses` and `classifyRecovery` in `e2e/meter_recovery_test.go`, pinned without a board by `TestMeterRecoveryKnownMisses`). A known value back inside its band logs `CLEARED`, the signal to empty the list. The gap item is in `deferred-items.md` ("host-twin count path"). The host leg being opt-in, none of this is in `make check` or the default `make e2e`.
 
+Closing line (07-18, 2026-12-05): the three misses came from the e2e harness (07-15, "Host leg diagnosis (07-15)"), not from the host twin's count path; the harness fix was applied and the leg measured once in 07-16 ("Host leg after the harness fix (07-16)"), and the leg was closed out in 07-18 ("ANLZ-07 close-out (07-18)").
+
 ## After 07-14 (F-01, F-06)
 
 Gap plan 07-14 (2026-11-16). `compare.startDuty` now judges "running before the ramp_up" on the tail window of the span before the first
@@ -566,3 +568,25 @@ Outcome (07-16): residual: stop.duty
 Date of the reply: 2026-12-05. Reply, verbatim: `Carry`
 
 Decision (07-16): carry
+
+## ANLZ-07 close-out (07-18)
+
+Date: 2026-12-05. Plan 07-18, baseline `plan_head_before` eaac3db8dbc86dc8c5b66037c4558cfc81a264ff (HEAD when the plan started).
+
+**Decision followed.** `Decision (07-16): carry` (reply `Carry` of 2026-12-05; no `ANLZ-07 tick (07-16): no` line, so the tick stands). Measured outcome it rests on: `Outcome (07-16): residual: stop.duty`. Only the `carry` branch of 07-18 was done.
+
+**State of the host leg after the decision.**
+- `knownRecoveryMisses` in `e2e/meter_recovery_test.go` holds one entry, `stop.duty` with the fitted value of the 07-16 run (0.05, the base's number; truth 0.05, band 0.01). The cause on record is "### stop.duty" of 07-16: provenance `unobservable`, the whole-recording gap between stop duty 0.06 and 0.0699 is 15.5 noise variances against FlatDelta 20. Owner: Phase 7.1, the replay-entry half of F-01. The list's comment carries cause, owner and the decision date. No entry 07-16 left was altered (it left none).
+- Every other row of the 07-16 table is within its band with provenance `measured` (31 of 32 rows), including the three former known misses (`dynamics.coast_tau_s` 5.99, `start.delay_s` 0.394, `tach.noise_rpm` 25.9).
+- Not measured although inside its band: none. The Outcome line lists `stop.duty` only, and the refit of the kept recording reads the other eight judged paths as `measured`. The list cannot express such a path; `fit.ProvenanceRows` of the parked 07-17 would assert it per path.
+- The subtest "carried list of 07-18" of `TestMeterRecoveryKnownMisses` replays the measured rows (the missed `stop.duty` row and rows within band) through `classifyRecovery` against the committed list: one known, none unexpected, none cleared. It failed first against the empty list (RED, `stop.duty` unexpected) and passes with the entry.
+- The host leg was NOT run again. Nothing was measured in 07-18 beyond that classification; the evidence of the leg is the one run of 07-16. Gate: `GOFLAGS=-p=1 make check` exit 0 (22:17:02Z to 22:31:02Z) on the tree of the code commit `d171a52`.
+- No band, FlatDelta, tolerance, seed, plan, fit, replay, compare, engine, model, firmware or `internal/` file changed; `git diff eaac3db -- internal/` is empty.
+
+**What went to Phase 7.1.** The replay-entry half of F-01 (see below), with the parked `07-17-PLAN.md` (`status: superseded`, never executed, not edited by this plan) as its starting point. Also still open there: F-04 and F-05 (decimal phase 7.1 as before). The forced-proceed BLOCKER (KindMeasured per judged path) is narrowed: measured provenance of the nine judged paths was read from the refit of the one measured run (07-16) and is on record per path, but no test asserts it; the test (`fit.ProvenanceRows`) is part of the parked 07-17 and moves with the replay-entry half to Phase 7.1.
+
+### F-01 status after the close-out
+
+The replay-entry half of F-01 is OPEN. Fit, verify and report all start a running-entry recording from rest, as before; nothing replays the entry from `measure.EntryDuty`. The fit side is what makes `stop.duty` hard to observe on the host leg (the fan coasts from the preflight's 100 % hold through the first rest while the fit's replay starts at rest; this is the twin's reading, not isolated by the run). The verify side is `compare.startDuty` on a fan still turning at the end of the first rest.
+
+Evidence, the truth on the host recording (`fan-analyze verify fans/arctic-p12-pwm-pst.toml <kept recording>` of 07-16, "### Truth verdict on the host recording"): exit 1, 2 of 36 metrics exceed their limit. `start_duty` 0.08 fails (limit 0.02); `stop_duty` 0 passes (limit 0.02); `rms_windowed` 93.49 rpm fails (limit 35.24). Against the 07-15 baseline on the v0.1.0 fan (1 of 36, `start_duty` 0, `stop_duty` 0) the true Arctic fails one more metric on the corrected fan. Owner: Phase 7.1; to be judged on real recordings. The parked 07-17 holds the worked-out fit change with its real-recording gates.

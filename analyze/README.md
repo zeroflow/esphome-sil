@@ -247,13 +247,17 @@ fits it with the shipped Arctic as the base and judges the fit with `fit.CheckRe
 fake-board recovery tests of `internal/analyze/fit` use (Phase 6, never relaxed for this leg). It is not part of
 `make check` or `make e2e`, and it never gates a fit of a real recording.
 
-Known state (2026-11-15): the host leg does not yet pass the unchanged bands. The recorded run misses three values
-(`dynamics.coast_tau_s` 6 s truth against 2.53, `start.delay_s` 0.4 s against 0.104, `tach.noise_rpm` 20 against
-0; every other value and all 22 curve points are within band). They are carried as a gap item on the host twin's
-count path (`components/sim_bus/sim_sensor.cpp`), not as a band change. The test therefore logs those three as
-"known (gap item)" and fails only on any other miss, or on a known one that gets worse than the recorded error plus
-its band; `CLEARED` in its log means a known miss is back within its band. Keep the recording with
-`SIL_E2E_KEEP_DIR=<dir> make e2e-meter-recovery` to diagnose it without another 25 minutes.
+Known state (2026-12-05): the host leg passes the unchanged bands with one named known item. The one measured run
+after the fix (07-16) has 31 of 32 rows within band, and every value of the three misses recorded on 2026-11-15
+(`dynamics.coast_tau_s`, `start.delay_s`, `tach.noise_rpm`) is back inside its band. Those three did not come from the
+host twin's count path: the test harness ran the instance on the v0.1.0 fan fixtures, a different fan than the test
+judged against. `meterUp` now overrides that pin and checks the instance's fan through `sil status` and `sil fans`
+before it measures. The one remaining miss is the provenance of `stop.duty` (written `unobservable`, 0.05 is the
+base's value): it is carried as a named known item in `knownRecoveryMisses`, owner Phase 7.1 (the replay-entry half
+of F-01), not as a band change. The test logs it as "known (gap item)" and fails only on any other miss, or on a known
+one that gets worse than the recorded error plus its band; `CLEARED` in its log means a known miss is back within its
+band and its entry can be removed. Keep the recording with `SIL_E2E_KEEP_DIR=<dir> make e2e-meter-recovery` to look
+at a miss without another 25 minutes.
 
 ## What `sil fan-analyze run` checks before and after a plan (07-09)
 
