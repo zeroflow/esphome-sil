@@ -196,7 +196,7 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 16/17 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
+**Plans**: 17/17 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
 
 Plans:
 **Wave 1** *(no board)*
@@ -239,7 +239,7 @@ Plans:
 - [ ] 07-17-PLAN.md — ANLZ-07 host leg, the fit change (Branch C fix 2, 2 tasks; written as 07-16 and renumbered 2026-11-16): the fit's replay enters a running-entry recording from `measure.EntryDuty`, offline twin green first with KindMeasured asserted for every judged path (`fit.ProvenanceRows`) and the test timeout raised in the same commit; real-recording tests re-pinned with a before/after record behind command gates G1 to G3 (keep-invariants, no lost passing verdict metric, no lost measurement or separation, else checkpoint with nothing committed). After `close` or `carry` it is not executed in Phase 7 and stays as the starting point of the Phase 7.1 replay-entry work (F-01 second half, on real recordings)
 
 **Gap closure wave 5** *(blocked on the 07-16 decision; runs directly after 07-16 while 07-17 is parked, and after 07-17 when that was activated; does not run after `stop`)*
-- [ ] 07-18-PLAN.md — ANLZ-07 close-out per the recorded decision (2 tasks): after close records only; after carry the rows the 07-16 run still missed become named, test-pinned known items; after fit-change-now the host leg is measured once more with provenance rows judged and an empty known-miss list; then REQUIREMENTS.md (ANLZ-07 ticked only as far as measured and decided), STATE.md, deferred-items.md, 07-FINDINGS.md and the README's known state, with the F-01 replay-entry half left open with an owner
+- [x] 07-18-PLAN.md — ANLZ-07 close-out per the recorded decision (2 tasks): after close records only; after carry the rows the 07-16 run still missed become named, test-pinned known items; after fit-change-now the host leg is measured once more with provenance rows judged and an empty known-miss list; then REQUIREMENTS.md (ANLZ-07 ticked only as far as measured and decided), STATE.md, deferred-items.md, 07-FINDINGS.md and the README's known state, with the F-01 replay-entry half left open with an owner
 
 **UI hint**: no
 
@@ -270,5 +270,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 16/17 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | In Progress|  |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
