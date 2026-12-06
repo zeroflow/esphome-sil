@@ -6,10 +6,10 @@ current_phase: 8
 current_phase_name: Arctic P12 Calibration
 status: planning
 stopped_at: Phase 07.1 complete, ready to plan Phase 8
-last_updated: "2026-12-06T22:12:18.035Z"
+last_updated: "2026-12-06T22:58:49.051Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 07.1 complete, transitioned to Phase 8
-state_head: 0dfe83d2a63ad4335bcea2842f9424e05f453817
+state_head: edcc1c24159f7870be91ebd99484656d544b2991
 progress:
   total_phases: 6
   completed_phases: 4
@@ -32,7 +32,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 Phase: 8 — Arctic P12 Calibration
 Plan: Not started
 Status: Ready to plan
-Last activity: 2026-12-06 — Phase 07.1 complete, transitioned to Phase 8
+Last activity: 2026-12-06 - Completed quick task 261206-wny: Fix WR-02 + WR-03 from 07.1 review (carried known-miss checks)
 
 Progress: [████████░░] 80%
 
@@ -404,6 +404,12 @@ Recent decisions affecting current work:
 - [Phase 7] SUPERSEDED by the reorder of the same day (07-16 harness fix and measurement, 07-17 parked, 07-18 close-out) and DONE: 2026-11-16: 07-15 stopped at Branch C. Maintainer decision: apply both fixes (harness `SIL_FAN_DIR=` override in `meterUp`; fit replay entry from `measure.EntryDuty`, re-pinning real-recording tests) and replan 07-16 via `/gsd-plan-phase 07 --gaps`. Current 07-16-PLAN.md (Branch A/B) is superseded; do not execute it. `make check` is unreliable at host load 10-14 (only `GOFLAGS=-p=1` went green in 07-15); see deferred-items.md
 - [Phase 07.1] RECORDED in 07/deferred-items.md (07.1-03, 2026-12-06; owner a separate /gsd-quick): `internal/cli` load-sensitive timing tests (`TestFanAnalyzeRunAbort/interrupted` failed 2 of 3 runs in the security audit, timing-window asserts only; safety asserts held) can turn `make check` red
 - [Phase 07.1] RESOLVED in 07.1 (WR-01, WR-02 fixed, 07-REVIEW-DISPOSITION.md; F-02 residual, F-04, F-05 dispositioned in 07.1-03, 2026-12-06): review warnings 07-REVIEW.md WR-01 (host twin always skips in make check) and WR-02 (known miss matched by path only); 07.1 goal does not yet name F-02 residual, F-04/F-05 — fold in at planning
+
+### Quick Tasks Completed
+
+| # | Description | Date | Commit | Directory |
+|---|-------------|------|--------|-----------|
+| 261206-wny | Fix WR-02 + WR-03 from 07.1 review: tighten ClassifyRecovery no-worse check and holdKnown kind check | 2026-12-06 | edcc1c2 | [261206-wny-fix-wr-02-wr-03-from-07-1-review-tighten](./quick/261206-wny-fix-wr-02-wr-03-from-07-1-review-tighten/) |
 
 ### Roadmap Evolution
 
