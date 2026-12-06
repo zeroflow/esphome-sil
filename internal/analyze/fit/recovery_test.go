@@ -357,7 +357,7 @@ func TestRecoveryHoldFan(t *testing.T) {
 			for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
 				assertUnobservable(t, f.res, path)
 			}
-			checkHoldTaus(t, seed, who, p, truth)
+			checkHoldTaus(t, seed, who, f.res, truth)
 			for dir, c := range map[string]model.Curve{"up": p.Curve.Up, "down": p.Curve.Down} {
 				if len(c) == 0 || c[0].Duty != 0 || !within(c[0].RPM, 450, 30) {
 					t.Errorf("%s: curve.%s starts %v, want duty 0 within 30 rpm of 450", who, dir, c)
@@ -376,85 +376,99 @@ func TestRecoveryHoldFan(t *testing.T) {
 // tau_up at 1.178 against 1 (17.8 %, band 15 %); the other seeds stay within band (0.91 to 1.00 on seeds 22 to
 // 26), so it is a noise realisation and not a bias. An entry names the path, the value the recorded fit wrote
 // and the kind of the miss (WhyPrefix): it carries that miss only, so another path, another seed, another
-// value or another kind still fails. The band (15 %), the seeds and every other value are as they were (P-09).
-// twinKnown and the Arctic's knownRecoveryMisses stay empty.
+// kind or a value further out or on the other side of the truth still fails. The kind is the fit's own: the
+// RecoveryRows tau text `more than 15 % from the truth` is a measured value out of band, and a path not written
+// measured is the other kind (holdRows) and fails. ClassifyRecovery classifies the entry (same side of the truth,
+// up to the recorded value plus KnownMissSlack of the 15 % band), the one mechanism of the twin and the host leg.
+// The carry covers one recording, cachedFit(noctuaFile, measure.DefaultPlan(), 21), which TestRecoveryHoldFan
+// seed 21 and TestFitHoldFan (fitSeed 21) both judge under the same cache key; a new caller at seed 21 with
+// another fan or plan must not rely on it. The band (15 %), the seeds and every other value are as they were
+// (P-09). twinKnown and the Arctic's knownRecoveryMisses stay empty.
 var holdKnown = map[uint64][]KnownMiss{
-	21: {{Path: "dynamics.tau_up_s", Fitted: 1.178, WhyPrefix: "out of band: "}},
+	21: {{Path: "dynamics.tau_up_s", Fitted: 1.178, WhyPrefix: "more than 15 % from the truth"}},
 }
 
-// holdVerdict classifies one hold-fan tau against truth for a seed: "ok" (within 15 %), "cleared" (within band
-// and listed in holdKnown), "known" (a listed miss: same path, same kind, the recorded value to its four printed
-// digits), "changed" (listed, but another value or kind) or "miss" (not listed). why describes an out-of-band
-// value.
-func holdVerdict(seed uint64, name, path string, got, want float64) (verdict, why string) {
-	var known *KnownMiss
-	for i, k := range holdKnown[seed] {
-		if k.Path == path {
-			known = &holdKnown[seed][i]
+// holdRows are the two tau rows of RecoveryRows for a hold-fan fit judged against truth. A tau path that the fit
+// did not write measured is a miss of its own kind, in the shape RecoveryRows gives stop.duty: provenance, the
+// kind and the fit's reason. So a tau row has two kinds, both from the fit: a measured value out of band, and a
+// path not written measured (which fails even when its value is within band).
+func holdRows(truth model.Params, res Result) []Row {
+	var rows []Row
+	for _, r := range RecoveryRows(truth, res.Params, res) {
+		if r.Path != "dynamics.tau_up_s" && r.Path != "dynamics.tau_down_s" {
+			continue
 		}
-	}
-	rel := math.Abs(got-want) / want
-	if rel <= 0.15 {
-		if known != nil {
-			return "cleared", fmt.Sprintf("%s %g is within band now (%.1f %%)", name, got, rel*100)
+		if k := provKindOf(res.Params, r.Path); k != model.KindMeasured {
+			reason, _ := unobservableReasonOf(res, r.Path)
+			r.Missed = true
+			r.Why = fmt.Sprintf("provenance %q, want measured: %s", k, reason)
 		}
-		return "ok", ""
+		rows = append(rows, r)
 	}
-	why = fmt.Sprintf("out of band: %s %g is %.1f %% from %g (band 15 %%)", name, got, rel*100, want)
-	switch {
-	case known == nil:
-		return "miss", why
-	case !strings.HasPrefix(why, known.WhyPrefix) || math.Abs(got-known.Fitted) > 0.0005:
-		return "changed", why
-	}
-	return "known", why
+	return rows
 }
 
-// checkHoldTaus judges tau_up and tau_down of a hold-fan fit against truth within 15 % on every seed; a miss
-// listed in holdKnown for the seed is logged as known and does not fail, a cleared one is logged.
-func checkHoldTaus(t *testing.T, seed uint64, who string, p, truth model.Params) {
+// holdClassify sorts the hold-fan tau rows of a fit of seed with ClassifyRecovery against holdKnown[seed].
+func holdClassify(seed uint64, truth model.Params, res Result) (known, unexpected, cleared []string) {
+	return ClassifyRecovery(holdRows(truth, res), holdKnown[seed])
+}
+
+// checkHoldTaus judges tau_up and tau_down of a hold-fan fit against truth within 15 % on every seed, and that
+// both are written measured; a miss listed in holdKnown for the seed is logged as known and does not fail, a
+// cleared one is logged.
+func checkHoldTaus(t *testing.T, seed uint64, who string, res Result, truth model.Params) {
 	t.Helper()
-	for _, c := range []struct {
-		name, path string
-		got, want  float64
-	}{
-		{"tau_up", "dynamics.tau_up_s", p.TauUp, truth.TauUp},
-		{"tau_down", "dynamics.tau_down_s", p.TauDown, truth.TauDown},
-	} {
-		switch v, why := holdVerdict(seed, c.name, c.path, c.got, c.want); v {
-		case "miss":
-			t.Errorf("%s: %s", who, why)
-		case "changed":
-			t.Errorf("%s: %s (the carried miss changed value or kind)", who, why)
-		case "known":
-			t.Logf("%s: known miss (D-06 deviation, 07.1-04 plan-keep-carry): %s", who, why)
-		case "cleared":
-			t.Logf("%s: known miss CLEARED: %s; remove its holdKnown entry", who, why)
-		}
+	known, unexpected, cleared := holdClassify(seed, truth, res)
+	for _, l := range unexpected {
+		t.Errorf("%s: %s", who, l)
+	}
+	for _, l := range known {
+		t.Logf("%s: known miss (D-06 deviation, 07.1-04 plan-keep-carry): %s", who, l)
+	}
+	for _, p := range cleared {
+		t.Logf("%s: known miss CLEARED: %s is within band now; remove its holdKnown entry", who, p)
 	}
 }
 
 // TestHoldKnownCarriesOnlyItsMiss: the carried Noctua miss (seed 21, tau_up 1.178) is carried and nothing else:
-// another seed, another path, a worse or different value and a different kind all still fail, and a value back
-// in band reads as cleared.
+// another seed, another path, a worse value, one on the other side of the truth and a different kind all still
+// fail, and a value back in band reads as cleared. A value better than the recorded one but still out of band
+// (1.16) is known now: the hold check follows the shared contract of ClassifyRecovery ("no worse than recorded, on
+// the same side") instead of the old exact match of the recorded value to four digits (WR-03). The kind comes
+// from the fit, so a tau written unobservable fails even in band, which the old check could not see.
 func TestHoldKnownCarriesOnlyItsMiss(t *testing.T) {
+	truth := model.Params{TauUp: 1, TauDown: 2.5}
 	for _, c := range []struct {
-		why        string
-		seed       uint64
-		name, path string
-		got, want  float64
-		verdict    string
+		why                        string
+		seed                       uint64
+		tauUp, tauDown             float64
+		upKind, downKind           string
+		known, unexpected, cleared int
+		contains                   string
 	}{
-		{"the carried miss", 21, "tau_up", "dynamics.tau_up_s", 1.178, 1, "known"},
-		{"the same miss on another seed", 22, "tau_up", "dynamics.tau_up_s", 1.178, 1, "miss"},
-		{"another path on the same seed", 21, "tau_down", "dynamics.tau_down_s", 2.9, 2.5, "miss"},
-		{"worse on the same seed", 21, "tau_up", "dynamics.tau_up_s", 1.25, 1, "changed"},
-		{"better but still out of band", 21, "tau_up", "dynamics.tau_up_s", 1.16, 1, "changed"},
-		{"back within band", 21, "tau_up", "dynamics.tau_up_s", 1.1, 1, "cleared"},
-		{"an ordinary seed within band", 22, "tau_up", "dynamics.tau_up_s", 1.0, 1, "ok"},
+		{"the carried miss", 21, 1.178, 2.5, model.KindMeasured, model.KindMeasured, 1, 0, 0, ""},
+		{"the same miss on another seed", 22, 1.178, 2.5, model.KindMeasured, model.KindMeasured, 0, 1, 0, ""},
+		{"another path on the same seed", 21, 1.0, 2.9, model.KindMeasured, model.KindMeasured, 0, 1, 1, "dynamics.tau_down_s"},
+		{"worse on the same seed", 21, 1.25, 2.5, model.KindMeasured, model.KindMeasured, 0, 1, 0, "got worse"},
+		{"the mirror on the same seed", 21, 0.822, 2.5, model.KindMeasured, model.KindMeasured, 0, 1, 0, "changed side"},
+		{"better but still out of band", 21, 1.16, 2.5, model.KindMeasured, model.KindMeasured, 1, 0, 0, ""},
+		{"back within band", 21, 1.1, 2.5, model.KindMeasured, model.KindMeasured, 0, 0, 1, ""},
+		{"another kind at the carried value", 21, 1.178, 2.5, model.KindUnobservable, model.KindMeasured, 0, 1, 0, "changed kind"},
+		{"another kind within band", 21, 1.0, 2.5, model.KindUnobservable, model.KindMeasured, 0, 1, 0, "provenance"},
+		{"an ordinary seed within band", 22, 1.0, 2.5, model.KindMeasured, model.KindMeasured, 0, 0, 0, ""},
 	} {
-		if got, why := holdVerdict(c.seed, c.name, c.path, c.got, c.want); got != c.verdict {
-			t.Errorf("%s: verdict %q (%s), want %q", c.why, got, why, c.verdict)
+		p := model.Params{TauUp: c.tauUp, TauDown: c.tauDown}
+		p.Provenance = []model.ProvEntry{
+			{Path: "dynamics.tau_up_s", Kind: c.upKind},
+			{Path: "dynamics.tau_down_s", Kind: c.downKind},
+		}
+		k, u, cl := holdClassify(c.seed, truth, Result{Params: p})
+		if len(k) != c.known || len(u) != c.unexpected || len(cl) != c.cleared {
+			t.Errorf("%s: known %v, unexpected %v, cleared %v; want %d, %d, %d", c.why, k, u, cl, c.known, c.unexpected, c.cleared)
+			continue
+		}
+		if c.contains != "" && !strings.Contains(strings.Join(u, "\n"), c.contains) {
+			t.Errorf("%s: unexpected %v does not contain %q", c.why, u, c.contains)
 		}
 	}
 }

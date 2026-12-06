@@ -92,7 +92,7 @@ func RecoveryRows(truth, fitted model.Params, res Result) []Row {
 		rel := math.Abs(c.got-c.want) / c.want
 		why := ""
 		if rel > TauBand {
-			why = fmt.Sprintf("%.1f %% from the truth (band %.0f %%)", rel*100, TauBand*100)
+			why = fmt.Sprintf("more than %.0f %% from the truth: %.1f %%", TauBand*100, rel*100)
 		}
 		add(c.path, c.want, c.got, band, why != "", why)
 	}
