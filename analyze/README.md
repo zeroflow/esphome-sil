@@ -247,17 +247,27 @@ fits it with the shipped Arctic as the base and judges the fit with `fit.CheckRe
 fake-board recovery tests of `internal/analyze/fit` use (Phase 6, never relaxed for this leg). It is not part of
 `make check` or `make e2e`, and it never gates a fit of a real recording.
 
-Known state (2026-12-05): the host leg passes the unchanged bands with one named known item. The one measured run
-after the fix (07-16) has 31 of 32 rows within band, and every value of the three misses recorded on 2026-11-15
-(`dynamics.coast_tau_s`, `start.delay_s`, `tach.noise_rpm`) is back inside its band. Those three did not come from the
-host twin's count path: the test harness ran the instance on the v0.1.0 fan fixtures, a different fan than the test
-judged against. `meterUp` now overrides that pin and checks the instance's fan through `sil status` and `sil fans`
-before it measures. The one remaining miss is the provenance of `stop.duty` (written `unobservable`, 0.05 is the
-base's value): it is carried as a named known item in `knownRecoveryMisses`, owner Phase 7.1 (the replay-entry half
-of F-01), not as a band change. The test logs it as "known (gap item)" and fails only on any other miss, or on a known
-one that gets worse than the recorded error plus its band; `CLEARED` in its log means a known miss is back within its
-band and its entry can be removed. Keep the recording with `SIL_E2E_KEEP_DIR=<dir> make e2e-meter-recovery` to look
-at a miss without another 25 minutes.
+Known state (2026-12-06, Phase 07.1): `fit`, `verify` and `report` replay a recording that is entered from the
+preflight's 100 % hold (segment 0 starts with the fan turning faster than at its tail) from that hold, through one
+rule, `measure.ReplayEntry`; a recording that starts from rest is replayed as before (byte-identical verdicts). The
+offline twin of this leg runs in every `make check` and judges `fit.RecoveryRows` and `fit.ProvenanceRows` against its
+allowlist, which is empty: all nine judged paths are written measured. The host leg was measured on that code
+(07.1-02: 32 of 32 rows within band, `stop.duty` measured at 0.06, truth verdict on the kept recording exit 0), and
+once more on the final code after the default plan's first rest became 60 s (07.1-04): `Outcome (07.1-04): residual:
+tach.noise_rpm`, 31 of 32 rows, nine provenance rows measured. The one carried item is `tach.noise_rpm` (truth 20,
+fitted 26.7, band 6, kind `more than 30 % from the truth`), listed in `knownRecoveryMisses` by the maintainer's decision
+(owner Phase 8; the run history is 25.9, 24.5, 26.7, the offline twin fits 19.8); the truth verdict on that recording
+also fails `t90_step5_0.9_0.5` (2.9) and `t90_step8_0.6_0.3` (2.7) against 2.5, which go to Phase 8 with the tolerance
+pre-registration (F-09). No band, tolerance or seed was changed for any of this. A carried miss is matched by path and
+kind: the test logs it as "known (gap item)" and fails on any other miss, on another kind of miss on the same path, or on
+a known one that gets worse than the recorded error plus its band; `CLEARED` in its log still means a known miss is back
+within its band and its entry can be removed. On the committed real recordings `start.duty` and `stop.duty` stay
+`unobservable` (the F-02 residual, accepted as a known limit): the fan's start and stop duty differ by about 1 %, below
+the 0.03 probe step of `fit.Identify`, so the data brackets them (stop in (0.070, 0.080], start in (0.080, 0.090]) but
+the fit cannot separate them. `start_duty` is scored on a recording whose first rest lets the fan stop: the committed
+rest60 recording, the host twin and the host leg of 07.1-04 pass it (0.01 or 0 against 0.02), while the 20 s first
+rest of the older real recordings holds no start from rest. Keep the recording with
+`SIL_E2E_KEEP_DIR=<dir> make e2e-meter-recovery` to look at a miss without another 25 minutes.
 
 ## What `sil fan-analyze run` checks before and after a plan (07-09)
 
