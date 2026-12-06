@@ -44,11 +44,21 @@ func TestMeterRecoveryKnownMisses(t *testing.T) {
 		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "changed kind") {
 			t.Fatalf("other kind: known %v, unexpected %v; want one unexpected line that names the changed kind", k, u)
 		}
-		// Worse than the recorded error plus the band is unexpected: the recorded error is 6.7, so 32.7 is the edge.
-		worse := 20 + math.Abs(26.7-20) + 6 + 0.5
-		k, u, _ = fit.ClassifyRecovery([]fit.Row{row(worse, recordedWhy)}, knownRecoveryMisses)
+		// Further out than the recorded value plus the slack is unexpected: the recorded fitted is 26.7, the band 6,
+		// so the known window is above the band edge 26 up to 26.7 + KnownMissSlack * 6 (about 27.3).
+		edge := 26.7 + fit.KnownMissSlack*6
+		k, u, _ = fit.ClassifyRecovery([]fit.Row{row(edge+0.1, recordedWhy)}, knownRecoveryMisses)
 		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "got worse") {
 			t.Fatalf("worse: known %v, unexpected %v; want one unexpected line that names the worsening", k, u)
+		}
+		k, u, _ = fit.ClassifyRecovery([]fit.Row{row(edge-0.1, recordedWhy)}, knownRecoveryMisses)
+		if len(k) != 1 || len(u) != 0 {
+			t.Fatalf("inside the slack: known %v, unexpected %v; want it known", k, u)
+		}
+		// The mirror on the other side of the truth (20 - 6.7) is another miss, which the earlier rule accepted.
+		k, u, _ = fit.ClassifyRecovery([]fit.Row{row(20-math.Abs(26.7-20), recordedWhy)}, knownRecoveryMisses)
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "changed side") {
+			t.Fatalf("mirror: known %v, unexpected %v; want one unexpected line that names the changed side", k, u)
 		}
 		// Back inside the band reads as cleared.
 		_, _, c = fit.ClassifyRecovery([]fit.Row{row(24.5, "")}, knownRecoveryMisses)

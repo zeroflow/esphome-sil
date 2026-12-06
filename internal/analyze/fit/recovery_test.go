@@ -624,10 +624,12 @@ func TestProvenanceRows(t *testing.T) {
 	}
 }
 
-// TestClassifyRecovery pins how the twin and the host leg sort their misses against a list of carried items (no
-// fit, instant): a known miss at the recorded error is known, a worse one, another path, or one whose kind
-// changed is unexpected, a known one back inside its band is cleared, and an empty list makes every miss
-// unexpected. The e2e host leg classifies with the same function.
+// TestClassifyRecovery pins how the twin, the hold-fan check and the host leg sort their misses against a list of
+// carried items (no fit, instant): a known miss at the recorded value is known, one on the recorded side of the
+// truth and no further out than recorded plus KnownMissSlack of the band is known, one on the other side, further
+// out, of another kind or on another path is unexpected, a known one back inside its band is cleared, a row that is
+// not finite is never known or cleared, an entry without its kind carries nothing, and an empty list makes every
+// miss unexpected. The e2e host leg classifies with the same function.
 func TestClassifyRecovery(t *testing.T) {
 	row := func(path string, truth, fitted, band float64, missed bool) Row {
 		r := Row{Missed: missed}
@@ -637,7 +639,19 @@ func TestClassifyRecovery(t *testing.T) {
 		}
 		return r
 	}
-	known := []KnownMiss{{Path: "dynamics.coast_tau_s", Fitted: 2.53}, {Path: "tach.noise_rpm", Fitted: 0}}
+	known := []KnownMiss{
+		{Path: "dynamics.coast_tau_s", Fitted: 2.53, WhyPrefix: "outside"},
+		{Path: "tach.noise_rpm", Fitted: 0, WhyPrefix: "outside"},
+	}
+	nan := math.NaN()
+	// noise is the carried host-leg miss: truth 20, band 6, recorded 26.7, so the allowed fitted is up to 27.3.
+	noise := []KnownMiss{{Path: "tach.noise_rpm", Fitted: 26.7, WhyPrefix: "more than 30 % from the truth"}}
+	noiseRow := func(fitted float64) Row {
+		r := row("tach.noise_rpm", 20, fitted, 6, true)
+		r.Why = "more than 30 % from the truth"
+		return r
+	}
+	edge := 26.7 + KnownMissSlack*6
 
 	t.Run("recorded run", func(t *testing.T) {
 		rows := []Row{
@@ -658,14 +672,43 @@ func TestClassifyRecovery(t *testing.T) {
 		}
 	})
 	t.Run("a known miss gets worse", func(t *testing.T) {
-		// recorded error 3.47, band 0.9: up to 4.37 is allowed, a fit of 1.5 (error 4.5) is not
-		_, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, 1.5, 0.9, true)}, known)
-		if len(u) != 1 {
-			t.Fatalf("unexpected = %v, want the worsened coast_tau_s", u)
+		// recorded error -3.47, band 0.9, slack 0.09: the allowed fitted is down to 2.44, so 1.5 and 1.7 (which the
+		// old rule of one whole band accepted) are worse, 2.48 is inside the slack and 3.0 is better but still out.
+		for _, fitted := range []float64{1.5, 1.7} {
+			_, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, fitted, 0.9, true)}, known)
+			if len(u) != 1 || !strings.Contains(u[0], "got worse") {
+				t.Fatalf("fitted %g: unexpected = %v, want the worsened coast_tau_s", fitted, u)
+			}
 		}
-		k, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, 1.7, 0.9, true)}, known)
-		if len(u) != 0 || len(k) != 1 {
-			t.Fatalf("a known miss within recorded error plus band: known %v, unexpected %v", k, u)
+		for _, fitted := range []float64{2.48, 3.0} {
+			k, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, fitted, 0.9, true)}, known)
+			if len(u) != 0 || len(k) != 1 {
+				t.Fatalf("fitted %g: known %v, unexpected %v; want it known", fitted, k, u)
+			}
+		}
+	})
+	t.Run("a known miss on the other side of the truth", func(t *testing.T) {
+		// the mirror of 2.53 around 6 is 9.47: the old rule accepted it
+		k, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, 9.47, 0.9, true)}, known)
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "changed side") {
+			t.Fatalf("known %v, unexpected %v; want one unexpected line that names the changed side", k, u)
+		}
+		// the carried host-leg miss: truth 20, recorded 26.7, 13.3 is the mirror
+		k, u, _ = ClassifyRecovery([]Row{noiseRow(13.3)}, noise)
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "changed side") {
+			t.Fatalf("noise 13.3: known %v, unexpected %v; want one unexpected line that names the changed side", k, u)
+		}
+	})
+	t.Run("a known miss beyond its recorded value plus the slack", func(t *testing.T) {
+		k, u, _ := ClassifyRecovery([]Row{noiseRow(edge + 0.1)}, noise)
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "got worse") {
+			t.Fatalf("noise %g: known %v, unexpected %v; want one unexpected line that names the worsening", edge+0.1, k, u)
+		}
+		for _, fitted := range []float64{edge - 0.1, 26.7} {
+			k, u, _ = ClassifyRecovery([]Row{noiseRow(fitted)}, noise)
+			if len(k) != 1 || len(u) != 0 {
+				t.Fatalf("noise %g: known %v, unexpected %v; want it known", fitted, k, u)
+			}
 		}
 	})
 	t.Run("a known miss clears", func(t *testing.T) {
@@ -688,6 +731,58 @@ func TestClassifyRecovery(t *testing.T) {
 		k, u, _ = ClassifyRecovery([]Row{moved}, list)
 		if len(k) != 0 || len(u) != 1 || !strings.HasSuffix(u[0], " (known miss changed kind)") {
 			t.Fatalf("a miss of another kind: known %v, unexpected %v; want it unexpected, ending with the changed-kind note", k, u)
+		}
+	})
+	t.Run("a NaN value is never known or cleared", func(t *testing.T) {
+		missed := noiseRow(nan)
+		k, u, c := ClassifyRecovery([]Row{missed}, noise)
+		if len(k) != 0 || len(c) != 0 || len(u) != 1 || !strings.Contains(u[0], "not finite") {
+			t.Fatalf("missed NaN row: known %v, unexpected %v, cleared %v; want one unexpected line, not finite", k, u, c)
+		}
+		// RecoveryRows reads a NaN as within the band, so the row is not missed; it must not read as cleared
+		inBand := row("tach.noise_rpm", 20, nan, 6, false)
+		for _, list := range [][]KnownMiss{noise, nil} {
+			k, u, c = ClassifyRecovery([]Row{inBand}, list)
+			if len(k) != 0 || len(c) != 0 || len(u) != 1 || !strings.Contains(u[0], "not finite") {
+				t.Fatalf("not-missed NaN row, list %v: known %v, unexpected %v, cleared %v; want one unexpected line, not finite", list, k, u, c)
+			}
+		}
+		inf := noiseRow(math.Inf(1))
+		k, u, c = ClassifyRecovery([]Row{inf}, noise)
+		if len(k) != 0 || len(c) != 0 || len(u) != 1 || !strings.Contains(u[0], "not finite") {
+			t.Fatalf("infinite row: known %v, unexpected %v, cleared %v; want one unexpected line, not finite", k, u, c)
+		}
+	})
+	t.Run("a value-less row is carried only by a value-less entry", func(t *testing.T) {
+		const kind = `provenance "unobservable", want measured:`
+		r := row("provenance:stop.duty", nan, nan, 0, true)
+		r.Why = kind + " the gap is below FlatDelta"
+		k, u, _ := ClassifyRecovery([]Row{r}, []KnownMiss{{Path: "provenance:stop.duty", Fitted: nan, WhyPrefix: kind}})
+		if len(k) != 1 || len(u) != 0 {
+			t.Fatalf("value-less entry: known %v, unexpected %v; want it known", k, u)
+		}
+		k, u, _ = ClassifyRecovery([]Row{r}, []KnownMiss{{Path: "provenance:stop.duty", Fitted: 0.05, WhyPrefix: kind}})
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "disagree on having a value") {
+			t.Fatalf("finite entry on a value-less row: known %v, unexpected %v; want one unexpected line, disagree", k, u)
+		}
+		k, u, _ = ClassifyRecovery([]Row{noiseRow(26.7)}, []KnownMiss{{Path: "tach.noise_rpm", Fitted: nan, WhyPrefix: "more than 30 % from the truth"}})
+		if len(k) != 0 || len(u) != 1 || !strings.Contains(u[0], "disagree on having a value") {
+			t.Fatalf("NaN entry on a valued row: known %v, unexpected %v; want one unexpected line, disagree", k, u)
+		}
+	})
+	t.Run("an empty WhyPrefix is rejected", func(t *testing.T) {
+		kindless := []KnownMiss{{Path: "tach.noise_rpm", Fitted: 26.7}}
+		k, u, c := ClassifyRecovery([]Row{noiseRow(26.7)}, kindless)
+		if len(k) != 0 || len(c) != 0 || len(u) != 2 || !strings.Contains(u[0], "carried without its kind (empty WhyPrefix)") {
+			t.Fatalf("missed row: known %v, unexpected %v, cleared %v; want the entry line and the row, nothing known", k, u, c)
+		}
+		_, u, _ = ClassifyRecovery(nil, kindless)
+		if len(u) != 1 || u[0] != "tach.noise_rpm: carried without its kind (empty WhyPrefix)" {
+			t.Fatalf("no row: unexpected %v, want the entry line only", u)
+		}
+		k, u, c = ClassifyRecovery([]Row{row("tach.noise_rpm", 20, 24.5, 6, false)}, kindless)
+		if len(k) != 0 || len(c) != 0 || len(u) != 1 {
+			t.Fatalf("within band: known %v, unexpected %v, cleared %v; want the entry line only", k, u, c)
 		}
 	})
 	t.Run("an empty list classifies every miss unexpected", func(t *testing.T) {

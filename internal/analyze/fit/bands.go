@@ -38,6 +38,11 @@ const (
 // bandEps is the tolerance of the float comparisons of the bands (0.19 - 0.18 is 0.010000000000000009).
 const bandEps = 1e-9
 
+// KnownMissSlack is the fraction of a row's band that a carried miss (KnownMiss) may lie beyond its recorded value,
+// so the carry covers the run-to-run jitter of the host leg and nothing wider (WR-02 of the 07.1 review). It is
+// not a recovery band and is never tuned: the P-09 bands above stay as they are.
+const KnownMissSlack = 0.1
+
 // CurveBand is the band, in rpm, a fitted curve point at duty must lie in around the true rpm (D-22, D-23, D-29):
 // a point within one ramp step of the true start or stop duty gets the relaxed band, every other point the strict
 // one.
@@ -210,9 +215,11 @@ func ProvenanceRows(fitted model.Params, res Result) []Row {
 	return rows
 }
 
-// KnownMiss is a miss a leg carries as a named item. Fitted is the value the recorded run wrote for the path.
-// WhyPrefix is the kind of the miss, the start of the row's Why (for example `provenance "unobservable", want
-// measured:`); a listed miss whose Why no longer starts with it has changed kind. An empty WhyPrefix is any kind.
+// KnownMiss is a miss a leg carries as a named item. Fitted is the value the recorded run wrote for the path, or
+// NaN for a value-less row (ProvenanceRows, the flat-and-measured rows of RecoveryRows). WhyPrefix is the kind of
+// the miss, the start of the row's Why (for example `provenance "unobservable", want measured:`); a listed miss
+// whose Why no longer starts with it has changed kind. WhyPrefix must not be empty: ClassifyRecovery rejects an
+// entry without it, because an entry that names no kind carries any miss on the path.
 type KnownMiss struct {
 	Path      string
 	Fitted    float64
@@ -220,25 +227,43 @@ type KnownMiss struct {
 }
 
 // ClassifyRecovery sorts the missed rows of a recovery table (RecoveryRows and ProvenanceRows). knownLines: the
-// misses the list carries, of the listed kind and at no worse than the recorded error plus the row's band.
-// unexpected: every other miss, a known one that has got worse (its error exceeds the recorded error plus its
-// band) and a known one whose Why does not start with its WhyPrefix (" (known miss changed kind)", WR-02).
-// cleared: a known path whose row is within its band now. It is shared by the offline twin and the e2e host leg;
-// the lists end empty when nothing is carried, and the mechanism stays for future carried items.
+// misses the list carries. A listed miss is known when its Why starts with the entry's WhyPrefix, and its fitted
+// value lies on the recorded side of the truth and no further out than the recorded value plus KnownMissSlack of
+// the row's band (a value between the truth and the recorded one is known: it is better, and may still be out of
+// band). unexpected: every other miss, a known one that has got worse or changed side of the truth, one whose Why
+// does not start with its WhyPrefix (" (known miss changed kind)"), one whose entry and row disagree on having a
+// value, an entry without a WhyPrefix, and every row whose value is NaN or infinite while the other is finite (a
+// NaN fitted value is neither known nor cleared; RecoveryRows reads it as within band). cleared: a known path whose
+// row is within its band now. It is shared by the offline twin, the hold-fan check of the fit tests and the e2e host
+// leg; the lists end empty when nothing is carried, and the mechanism stays for future carried items.
 func ClassifyRecovery(rows []Row, known []KnownMiss) (knownLines, unexpected, cleared []string) {
 	byPath := make(map[string]KnownMiss, len(known))
 	for _, k := range known {
+		if k.WhyPrefix == "" {
+			unexpected = append(unexpected, fmt.Sprintf("%s: carried without its kind (empty WhyPrefix)", k.Path))
+			continue
+		}
 		byPath[k.Path] = k
 	}
+	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 	for _, r := range rows {
 		k, isKnown := byPath[r.Path]
+		line := fmt.Sprintf("%s: truth %g, fitted %g, band %g", r.Path, r.Truth, r.Fitted, r.Band)
+		if r.Why != "" {
+			line += ": " + r.Why
+		}
+		valued := finite(r.Truth) && finite(r.Fitted)
+		valueless := math.IsNaN(r.Truth) && math.IsNaN(r.Fitted)
+		if !valued && !valueless {
+			unexpected = append(unexpected, line+" (value not finite, not judged)")
+			continue
+		}
 		if !r.Missed {
 			if isKnown {
 				cleared = append(cleared, r.Path)
 			}
 			continue
 		}
-		line := fmt.Sprintf("%s: truth %g, fitted %g, band %g: %s", r.Path, r.Truth, r.Fitted, r.Band, r.Why)
 		if !isKnown {
 			unexpected = append(unexpected, line)
 			continue
@@ -247,13 +272,30 @@ func ClassifyRecovery(rows []Row, known []KnownMiss) (knownLines, unexpected, cl
 			unexpected = append(unexpected, line+" (known miss changed kind)")
 			continue
 		}
-		recorded := math.Abs(k.Fitted - r.Truth)
-		if math.Abs(r.Fitted-r.Truth) > recorded+r.Band {
-			unexpected = append(unexpected, fmt.Sprintf("%s (known miss got worse: recorded fitted %g, error %g, allowed up to %g)",
-				line, k.Fitted, recorded, recorded+r.Band))
+		if valueless {
+			if !math.IsNaN(k.Fitted) {
+				unexpected = append(unexpected, line+" (known miss entry and row disagree on having a value)")
+				continue
+			}
+			knownLines = append(knownLines, line)
 			continue
 		}
-		knownLines = append(knownLines, line)
+		if !finite(k.Fitted) {
+			unexpected = append(unexpected, line+" (known miss entry and row disagree on having a value)")
+			continue
+		}
+		recorded, current, slack := k.Fitted-r.Truth, r.Fitted-r.Truth, KnownMissSlack*r.Band
+		low, high := math.Min(0, recorded)-slack, math.Max(0, recorded)+slack
+		if low <= current && current <= high {
+			knownLines = append(knownLines, line)
+			continue
+		}
+		what := "got worse"
+		if recorded != 0 && (current < 0) != (recorded < 0) {
+			what = "changed side of the truth"
+		}
+		unexpected = append(unexpected, fmt.Sprintf("%s (known miss %s: recorded fitted %g, allowed fitted %g to %g)",
+			line, what, k.Fitted, r.Truth+low, r.Truth+high))
 	}
 	return knownLines, unexpected, cleared
 }

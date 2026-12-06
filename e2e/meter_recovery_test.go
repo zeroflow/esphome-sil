@@ -184,8 +184,9 @@ func TestMeterRecovery(t *testing.T) {
 // twin fits 19.8 and the band edge is 26. It is a noise estimate that moves with the recording, not a bias that a
 // band change would fix, and no band, tolerance or seed was changed for it (P-09). Owner: Phase 8 (with F-04, the
 // model-form item; 07.1-FINDINGS.md "Task 4: the host leg once on the final code"). A different kind (for example
-// a provenance miss) or a value worse than the recorded error plus the band fails the host leg, and a value back in
-// its band is reported CLEARED: remove the entry then.
+// a provenance miss), a value on the other side of the truth or a value further out than the recorded 26.7 plus
+// fit.KnownMissSlack of the band (the known window is above the band edge 26 up to about 27.3) fails the host leg,
+// and a value back in its band is reported CLEARED: remove the entry then.
 var knownRecoveryMisses = []fit.KnownMiss{
 	{Path: "tach.noise_rpm", Fitted: 26.7, WhyPrefix: "more than 30 % from the truth"},
 }
