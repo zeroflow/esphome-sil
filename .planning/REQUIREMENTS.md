@@ -37,7 +37,7 @@
 - [x] **ANLZ-04**: `sil fan-analyze fit` turns a recording into a schema 2 `fan.toml` (written from a template, validated by the strict loader, never auto-promoted into the library), marking unobservable parameters
 - [x] **ANLZ-05**: `sil fan-analyze verify` replays a held-out recording against a fitted `fan.toml` and gives a JSON pass/fail verdict against a stated tolerance of the form `max(floor, k × repeatability)`, comparing both series through the same estimator
 - [x] **ANLZ-06**: `sil fan-analyze report` writes one self-contained `report.html` (inlined vendored uPlot, no CDN) with measured vs. model plots for sweep, step and start/stop, fitted parameters and the verdict
-- [x] **ANLZ-07**: The fitter recovers known parameters from recordings of synthetic fans measured against the sim (model-backed fake board and the host firmware); kept as a regression test alongside real recordings (amended 2026-11-13: "before any real hardware is used" dropped, boards are plentiful and real data comes first in Phase 7)
+- [ ] **ANLZ-07**: The fitter recovers known parameters from recordings of synthetic fans measured against the sim (model-backed fake board and the host firmware); kept as a regression test alongside real recordings (amended 2026-11-13: "before any real hardware is used" dropped, boards are plentiful and real data comes first in Phase 7)
 
 ### Measuring Firmware and Board Link (MEAS)
 
