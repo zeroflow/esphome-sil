@@ -20,6 +20,19 @@ address, API key, MAC, SSID and PSK. A recording that would need scrubbing is re
 | Duty resolution | 11-bit ledc at 25 kHz: the `cmd` lines carry the applied duty `k / 2047`, not the plan duty |
 | Counter | cumulative PCNT count of the board since its boot, so `n` and `seq` do not start at 0 |
 
+### `arctic-p12-rest60-r1.ndjson` (Phase 07.1, plan 07.1-04)
+
+Recorded on 2026-12-06 on the same board, firmware and fan as the two recordings above, with the plan
+`default-rest60`: the default plan with its first rest lengthened from 20 s to 60 s (102 segments, 1245 s;
+this later became the built-in default plan, a maintainer decision at the 07.1-03 checkpoint). It was taken
+after a bench measurement the maintainer asked for, 24900 samples at 50 ms, 0 holes, 1,221,616 B. The header
+says `+dirty`: the tool was the `sil` of the working tree at that time (commit `1dddb63`). The fan stops
+inside the 60 s first rest, so the recording holds a start from rest: `start_duty` is scored and passes
+(`TestRealRest60`). The ramp shows where the fan stops and starts: on the ramp down it still turns at the
+applied 0.0801 (437 rpm) and is at 0 at 0.0699; on the ramp up it is at 0 at 0.0801 and turns at 0.0899
+(671 rpm). The hysteresis is about 1 %, below the 0.03 probe step of `fit.Identify`, so both thresholds
+stay unobservable in the fit (07.1-FINDINGS.md, F-02).
+
 ## Files
 
 Each line is `sha256  file`; the plan, segment count and size are in the second column.
@@ -27,12 +40,14 @@ Each line is `sha256  file`; the plan, segment count and size are in the second 
 ```
 09c57e3b785e20714472b48300fbe580ab53be75d9d06ed8598131c3a20d6528  arctic-p12-default-r1.ndjson
 d6705e1a148d86945f6d1a29884a4a9bac9224aa7aa7064c374e3c6bc27e55b6  arctic-p12-holdout-r1.ndjson
+59711a45424e46dcb8de774a8b63092c13092d80b47c0fb4b68a7bf7863c9796  arctic-p12-rest60-r1.ndjson
 ```
 
 | File | Plan | Segments | Samples | Holes | Duration | Size |
 |------|------|----------|---------|-------|----------|------|
 | `arctic-p12-default-r1.ndjson` | default | 102 | 24100 | 0 | 1205 s | 1,312,789 B |
 | `arctic-p12-holdout-r1.ndjson` | holdout | 97 | 22700 | 0 | 1135 s | 1,236,679 B |
+| `arctic-p12-rest60-r1.ndjson` | default-rest60 | 102 | 24900 | 0 | 1245 s | 1,221,616 B |
 
 ## Rules
 

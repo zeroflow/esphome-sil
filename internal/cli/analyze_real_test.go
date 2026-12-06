@@ -19,6 +19,7 @@ const (
 	realDir     = "../../testdata/real"
 	realDefault = realDir + "/arctic-p12-default-r1.ndjson"
 	realHoldout = realDir + "/arctic-p12-holdout-r1.ndjson"
+	realRest60  = realDir + "/arctic-p12-rest60-r1.ndjson"
 	realReadme  = realDir + "/README.md"
 )
 
@@ -39,8 +40,8 @@ var (
 func realFixtures(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob(realDir + "/*.ndjson")
-	if err != nil || len(files) != 2 {
-		t.Fatalf("testdata/real holds %d recordings (%v), want the default and the holdout recording", len(files), err)
+	if err != nil || len(files) != 3 {
+		t.Fatalf("testdata/real holds %d recordings (%v), want the default, the holdout and the rest60 recording", len(files), err)
 	}
 	return files
 }
@@ -230,4 +231,76 @@ func TestRealRecordings(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRealRest60 (07.1-04): the third real recording, the default plan with a 60 s first rest, fitted against
+// the shipped Arctic profile and verified in-sample. The first rest is long enough for the fan to stop, so
+// start_duty is scored (not skipped) and passes. The thresholds stay unobservable with the reasons the fit
+// gives (F-02, accepted as a known limit: the fan's hysteresis, about 1 %, is below the probe step of 0.03,
+// so one side of each threshold cannot be probed). The failing F-04 metrics are not asserted as passing.
+func TestRealRest60(t *testing.T) {
+	dir := t.TempDir()
+	fitted := filepath.Join(dir, "fit.toml")
+
+	r := run(t, "fan-analyze", "fit", realRest60, "--base", arcticFan, "--out", fitted)
+	if r.exit != 0 {
+		t.Fatalf("fit: exit %d: %s %s", r.exit, r.stdout, r.stderr)
+	}
+	o := r.object(t)
+	reasons := map[string]string{}
+	unobs, _ := o["unobservable"].([]any)
+	for _, x := range unobs {
+		f, _ := x.(map[string]any)
+		path, _ := f["path"].(string)
+		reasons[path], _ = f["reason"].(string)
+	}
+	for _, path := range []string{"stop.duty", "start.duty"} {
+		reason, ok := reasons[path]
+		if !ok {
+			t.Errorf("%s is not unobservable on the rest60 recording (measured: %v)", path, o["measured"])
+			continue
+		}
+		if !strings.Contains(reason, "from one side only") || !strings.Contains(reason, "noise variances") {
+			t.Errorf("%s reason %q, want the one-sided probe", path, reason)
+		}
+	}
+	p, _, err := fanlib.LoadFile(fitted)
+	if err != nil {
+		t.Fatalf("the fitted file does not load in the strict loader: %v", err)
+	}
+	if p.MaxRPM < 1530 || p.MaxRPM > 2070 {
+		t.Errorf("fitted max rpm = %.0f, want 1530..2070", p.MaxRPM)
+	}
+	for _, e := range p.Provenance {
+		if (e.Path == "stop.duty" || e.Path == "start.duty") && e.Kind != "unobservable" {
+			t.Errorf("%s provenance %q in the fan file, want unobservable", e.Path, e.Kind)
+		}
+	}
+
+	v := run(t, "fan-analyze", "verify", fitted, realRest60)
+	if v.exit != 0 && v.exit != 1 {
+		t.Fatalf("verify: exit %d, want 0 or 1: %s %s", v.exit, v.stdout, v.stderr)
+	}
+	vo := v.object(t)
+	if v.exit == 1 && vo["code"] != "tolerance_exceeded" {
+		t.Fatalf("exit 1 without tolerance_exceeded: %.300s", v.stdout)
+	}
+	if vo["holdout"] != false {
+		t.Errorf("holdout = %v, want false (in-sample)", vo["holdout"])
+	}
+	skips, _ := vo["skipped"].([]any)
+	for _, x := range skips {
+		sk, _ := x.(map[string]any)
+		if name, _ := sk["name"].(string); name == "start_duty" {
+			t.Errorf("start_duty is skipped (%v): the 60 s first rest holds a start from rest", sk["reason"])
+		}
+	}
+	sd := metricsByName(t, vo)["start_duty"]
+	if sd == nil {
+		t.Fatal("start_duty is not scored on the rest60 recording")
+	}
+	t.Logf("start_duty value %v limit %v pass %v", sd["value"], sd["limit"], sd["pass"])
+	if sd["pass"] != true {
+		t.Errorf("start_duty does not pass: %v", sd)
+	}
 }
