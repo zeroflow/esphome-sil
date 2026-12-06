@@ -34,7 +34,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Fan Model v2** - Nonlinear up/down curves, start/stop and coast-down, quantised noisy tach, airflow and power, on an explicit `fan.toml` schema 2 with provenance; schema 1 unchanged (completed 2026-11-11)
 - [x] **Phase 5: Fault Injection** - Stuck, frozen, late/no start, tach faults, unplug/replug and degraded fans, switched at runtime from CLI/JSON and the web page, visible in status, watch and the scopes (completed 2026-11-12)
 - [x] **Phase 6: fan-analyze Offline Core** - Versioned recordings, model replay, fit to schema 2, held-out verify verdict and a self-contained `report.html`, working end to end on synthetic fans with no hardware (synthetic bands and tolerance are regression checks, not acceptance of real fans) (completed 2026-11-14)
-- [ ] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 4.0 (ESP32-C6) measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test
+- [x] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 4.0 (ESP32-C6) measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test (completed 2026-12-06)
 - [ ] **Phase 8: Arctic P12 Calibration** - Arctic P12 measured on the real board, fitted, verified on a held-out recording within the stated tolerance and promoted into the library; A1 closed
 
 ## Phase Details
@@ -196,7 +196,7 @@ Plans:
   5. The Go native API client (Noise only, answers keepalive pings, entities by name) passes a contract test against the host firmware `sil up` runs. `sil fan-analyze run` refuses to start unless preflight sees plausible RPM on the chosen port and 0 on the others, then runs the sweep/step/start-stop campaign and writes a recording; aborting a run at any point leaves every fan at 100 %.
   6. Synthetic fans measured against the sim, on the fake board and through the host firmware over the native API, fit back to their known parameters. This is a regression test of the chain that runs alongside the real recordings; it is not a precondition for fitting real data.
 
-**Plans**: 17/17 plans executed (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
+**Plans**: 17/17 plans complete (7 waves, bench-first: 01 ∥ 02 ∥ 03 → 04 ∥ 05 → 06 ∥ 13 → 07 → 08 → 09 ∥ 10 ∥ 11 → 12; gap closure from 07-VERIFICATION.md: 14 → 15 → 16 → 18, with 17 parked and conditional on the 07-16 checkpoint, not counted until it is activated; reordered 2026-11-16: harness fix and measurement first, then the maintainer decides)
 
 Plans:
 **Wave 1** *(no board)*
@@ -280,5 +280,5 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 4. Fan Model v2 | v0.2.0 | 10/10 | Complete    | 2026-11-11 |
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
-| 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | In Progress|  |
+| 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | Complete    | 2026-12-06 |
 | 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
