@@ -259,8 +259,10 @@ fitted 26.7, band 6, kind `more than 30 % from the truth`), listed in `knownReco
 (owner Phase 8; the run history is 25.9, 24.5, 26.7, the offline twin fits 19.8); the truth verdict on that recording
 also fails `t90_step5_0.9_0.5` (2.9) and `t90_step8_0.6_0.3` (2.7) against 2.5, which go to Phase 8 with the tolerance
 pre-registration (F-09). No band, tolerance or seed was changed for any of this. A carried miss is matched by path and
-kind: the test logs it as "known (gap item)" and fails on any other miss, on another kind of miss on the same path, or on
-a known one that gets worse than the recorded error plus its band; `CLEARED` in its log still means a known miss is back
+kind: the test logs it as "known (gap item)" and fails on any other miss, on another kind of miss on the same path, on
+a known one on the other side of the truth or further out than its recorded value plus `fit.KnownMissSlack` (a tenth)
+of its band, and on a non-finite value, and `fit.ClassifyRecovery` rejects an entry without its kind; the Noctua seed-21
+`tau_up` carry of the fit tests uses the same classifier (quick 261206-wny); `CLEARED` in its log still means a known miss is back
 within its band and its entry can be removed. On the committed real recordings `start.duty` and `stop.duty` stay
 `unobservable` (the F-02 residual, accepted as a known limit): the fan's start and stop duty differ by about 1 %, below
 the 0.03 probe step of `fit.Identify`, so the data brackets them (stop in (0.070, 0.080], start in (0.080, 0.090]) but
