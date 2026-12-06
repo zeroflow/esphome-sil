@@ -35,9 +35,9 @@ const meterRecoveryLong = "SIL_E2E_LONG"
 // fit.CheckRecovery's rows (fit.RecoveryRows), the function the fake-board legs of package fit use, so both legs
 // judge with identical bands. Every judged path must also be written measured (fit.ProvenanceRows): the truth is
 // the base here, so an unobservable path keeps the truth and would pass its band unmeasured (CONTEXT D-05). A
-// carried miss is matched by path and kind (fit.ClassifyRecovery, shared with the offline twin), and the list is
-// empty since 07.1. It is a regression check that runs alongside the real recordings and never gates a fit of
-// one (D-34); a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here. The three
+// carried miss is matched by path and kind (fit.ClassifyRecovery, shared with the offline twin), and the list holds
+// one decided item since the 07.1-03 checkpoint. It is a regression check that runs alongside the real recordings
+// and never gates a fit of one (D-34); a miss is a finding for the maintainer (RESEARCH A9), the bands are not widened here. The three
 // misses of the first recorded run (07-12) came from the instance running the v0.1.0 flat fan through newEnv's
 // pin (07-15); meterUp overrides the pin and checks the instance's fan (07-16). A miss the maintainer carries is
 // listed in knownRecoveryMisses and reported as known; any other miss, or a known one getting worse or changing
@@ -170,13 +170,25 @@ func TestMeterRecovery(t *testing.T) {
 	}
 }
 
-// knownRecoveryMisses are the host-leg misses the maintainer carries: empty since 07.1. The shared replay entry
-// of 07.1-01 makes stop.duty measured, and the run of 07.1-02 is the record (07.1-FINDINGS.md "Host leg after the
-// shared entry (07.1-02)"). An entry names Path, Fitted (the value the recorded run wrote for the path) and
-// WhyPrefix (the kind of the miss, the start of the row's Why) and is added only by a maintainer decision; the
-// band stays the Phase 6 band. The history of the earlier stop.duty entry (provenance unobservable, decided
-// 2026-12-05) is in 07-FINDINGS.md (07-16, 07-18).
-var knownRecoveryMisses = []fit.KnownMiss{}
+// knownRecoveryMisses are the host-leg misses the maintainer carries. The shared replay entry of 07.1-01 made
+// stop.duty measured, so the earlier stop.duty entry (provenance unobservable, decided 2026-12-05; 07-FINDINGS.md
+// 07-16, 07-18) is gone, and the run of 07.1-02 is the record of that (07.1-FINDINGS.md "Host leg after the shared
+// entry (07.1-02)"). An entry names Path, Fitted (the value the recorded run wrote for the path) and WhyPrefix (the
+// kind of the miss, the start of the row's Why) and is added only by a maintainer decision; the band stays the
+// Phase 6 band.
+//
+// One entry since the 07.1-03 checkpoint: Decision (07.1): f02-accept start-resolved-plan-changed residual-carry
+// (2026-12-06), a deviation from D-06 (decided at the 07.1-03 checkpoint). tach.noise_rpm, truth 20, band 6 (30 %):
+// the host leg of 07.1-04 fitted 26.7, outside the band, with the kind `more than 30 % from the truth`. The row's
+// history is 25.9 (07-16, then carried and cleared), 24.5 (07.1-02, within the band), 26.7 (07.1-04); the offline
+// twin fits 19.8 and the band edge is 26. It is a noise estimate that moves with the recording, not a bias that a
+// band change would fix, and no band, tolerance or seed was changed for it (P-09). Owner: Phase 8 (with F-04, the
+// model-form item; 07.1-FINDINGS.md "Task 4: the host leg once on the final code"). A different kind (for example
+// a provenance miss) or a value worse than the recorded error plus the band fails the host leg, and a value back in
+// its band is reported CLEARED: remove the entry then.
+var knownRecoveryMisses = []fit.KnownMiss{
+	{Path: "tach.noise_rpm", Fitted: 26.7, WhyPrefix: "more than 30 % from the truth"},
+}
 
 // logSpacing logs the hole and arrival-jitter numbers of a recording that a band miss would be read with: the
 // samples' own device stamps against the nominal period, and the holes of the sequence (RESEARCH A9).
