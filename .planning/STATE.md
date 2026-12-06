@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: "07.1"
 current_phase_name: Model iteration and host-leg follow-ups
 status: executing
-stopped_at: Completed 07.1-02-PLAN.md
-last_updated: "2026-12-06T16:24:39.367Z"
+stopped_at: Completed 07.1-04-PLAN.md
+last_updated: "2026-12-06T19:39:01.847Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 07.1 execution started
-state_head: f95d3190555e1eb819c913eceb57bcab325777b7
+state_head: e683f11f1ffaf0019566aff1f6bce107d106ce5c
 progress:
   total_phases: 6
   completed_phases: 4
-  total_plans: 53
-  completed_plans: 52
+  total_plans: 54
+  completed_plans: 53
   percent: 67
 ---
 
@@ -152,6 +152,7 @@ Progress: [███████░░░] 67%
 | Phase 07 P18 | 16 min | 2 tasks | 7 files |
 | Phase 07.1 P01 | 27 min | 3 tasks | 13 files |
 | Phase 07.1 P02 | 23 min | 2 tasks | 4 files |
+| Phase 07.1 P04 | 140min | 4 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -360,6 +361,7 @@ Recent decisions affecting current work:
 - [Phase 07.1]: 07.1-01: one shared replay entry (measure.ReplayEntry, replay.Options.Entry) for fit, verify and report; stage-2 stop seed Template.StopDuty for entered-running problems; twin in make check with empty twinKnown and -timeout 20m
 - [Phase 07.1]: 07.1-01: honesty gate held on the committed real recordings (G1a-d, G2-hard, G3a-b, line check exit 0); no G2-soft flip; rms_windowed entry share 0.7 percent in-sample, 0.3 percent hold-out, so the remainder is F-04 model form
 - [Phase 07.1]: 07.1-02: host leg judges provenance of nine paths and miss kind with an empty known list; one measured run PASS (32/32 rows, stop.duty measured); Outcome green, F-04 not necessary
+- [Phase 07.1]: 07.1-04: F-02 accepted as a known limit (joint probe failed the honesty gate twice, patches not committed); default plan first rest 60 s kept with Noctua seed 21 tau_up carried as a known miss (D-06)
 
 ### Pending Todos
 
@@ -417,8 +419,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T16:24:39.288Z
-Stopped at: Completed 07.1-02-PLAN.md
+Last session: 2026-12-06T19:39:01.765Z
+Stopped at: Completed 07.1-04-PLAN.md
 Resume file: None
 
 ## Needs Human

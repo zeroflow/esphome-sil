@@ -248,9 +248,11 @@ Plans:
 **Goal:** Close the follow-ups Phase 7 handed over (inserted 2026-12-06 after the 07-16 decision `carry`): (1) the F-01 second half, the fit's replay entering a running-entry recording from `measure.EntryDuty`, starting from the parked 07-17-PLAN.md and judged on real recordings; (2) the carried known miss `stop.duty` of the ANLZ-07 host leg (fitted 0.05 is the base value, the stop gap is not observable), isolated and removed from `knownRecoveryMisses`; (3) the truth-verify failures on the host recording of the true Arctic (`start_duty` 0.08, `rms_windowed` 93.49) and the review warnings WR-01/WR-02 from 07-REVIEW.md.
 **Requirements**: ANLZ-07 (served; no new requirement)
 **Depends on:** Phase 7
-**Plans:** 2/3 plans executed (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
+**Plans:** 3/4 plans executed (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
 
 Plans:
+- [x] 07.1-04-PLAN.md
+
 **Wave 1**
 - [x] 07.1-01-PLAN.md — Shared replay entry (tracer, 3 tasks): `replay.Options.Entry` and one rule `measure.ReplayEntry` used by fit, verify and report, the entered-running stage-2 stop seed, `fit.ProvenanceRows` and the kind-aware `fit.ClassifyRecovery`; the offline twin runs in `make check` against an empty allowlist with `-timeout 20m`; committed only behind the D-04 gate on the real recordings (G1, G3, start/stop G2, line check), before/after and the rms_windowed attribution in 07.1-FINDINGS.md
 
