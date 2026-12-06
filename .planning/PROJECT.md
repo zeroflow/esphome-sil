@@ -36,6 +36,7 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 - ✓ Fan model v2: separate up/down duty→RPM curves, start/stop thresholds with start delay and coast-down, fans that do not stop at duty 0, pulse tach with ppr, 1 s gate quantisation and seeded noise, airflow and power from datasheet values by fan laws; driven by `fan.toml` schema 2 with per-value provenance, v0.1.0 fan files behave exactly as before (MODEL-05..12) — Phase 4 (constants still `assumed`/`datasheet`; measurement is the Phase 8 item below)
 - ✓ Fan faults (stuck, frozen, late/no start, dead tach, wrong ppr, intermittent tach, unplug/replug, degraded) injected and cleared at runtime from `sil fault set/clear/list`, the JSON API and the web page's per-port fault key bank; visible in status, watch, history and as marks on the scopes (FAULT-01..11) — Phase 5
 - ✓ `sil fan-analyze` offline chain on synthetic fans: versioned NDJSON recordings from the model-backed fake board (located refusals for malformed input), replay identical to the engine on the Manual clock, `fit` to a strict schema 2 `fan.toml` with unobservable marking and a library write guard, `verify` against `max(floor, k × repeatability)` on a hold-out, self-contained offline `report.html` — Phase 6 (tolerance still provisional; real recordings and ANLZ-07 through the host firmware are Phase 7)
+- ✓ Measuring firmware and board link on a real Rev 4.0 (ESP32-C6) board: bench spikes recorded (07-SPIKES.md), fail-safe meter firmware built offline through the pinned image, on-device step/start/stop sequences with device-stamped tach counts, Go Noise native API client contract-tested against the host firmware, first real Arctic P12 recordings through fit, verify and report, synthetic fans recovered through the host firmware (MEAS-01..05, ANLZ-07) — Phase 7 (boot fail-safe measured on code path only, S4a deferred; host leg carries `stop.duty` as a named known item owned by Phase 07.1)
 
 ### Active
 
@@ -110,6 +111,9 @@ A simulated fan controller runs closed-loop on the developer's own machine: real
 | Scope correction 2026-11-13 (D-33..D-35): bench hardware is plentiful, so real recordings lead and synthetic-fan proofs are regression checks; no further synthetic tuning in Phase 6, residual seed misses and thin mutant margins revisited on real data in Phase 7 | Forensics showed the "bench time is scarce" premise was false; tuning against synthetic seeds was chasing noise | ✓ Good (Phase 6 closed on it) |
 | `fit`, `simulate` and `report` refuse to write into the shipped `fans/` library or over any of their own inputs (`library_write_refused`, `input_write_refused` via `os.SameFile`) | A fitted file is promoted only after a human reviews its report (D-09); a mistyped `--out` must never destroy a recording | ✓ Good (Phase 6) |
 | `DefaultTolerance` stays labelled provisional; Phase 8 freezes floors and k from real repeatability before the held-out recording | Synthetic calibration proves the mechanism, not the numbers | — Pending (Phase 8) |
+| Phase 7 is bench-first on a Rev 4.0 (ESP32-C6) B-Sample, not Rev 3.3 / ESP32-S2 (D-05) | The bench board is a Rev 4.0; spikes S0..S4 answered the hardware questions before the firmware was built out | ✓ Good (Phase 7) |
+| ANLZ-07 host leg closed with decision `carry` (2026-12-05): 31 of 32 recovery rows in band after the harness fan-file fix, `stop.duty` (unobservable stop gap) carried as a named known item; the fit change (07-17) parked | The remaining miss is the cause the twin predicted; the fit change alters what both real recordings fit to and is better judged on real data | — Pending (Phase 07.1) |
+| Phase 07.1 inserted (2026-12-06) to own the Phase 7 follow-ups: F-01 replay entry (parked 07-17), carried `stop.duty`, host truth-verify misses, WR-01/WR-02 | SC2 of Phase 7 required the follow-ups to be scheduled, not only listed in STATE | — Pending (Phase 07.1) |
 
 ## Evolution
 
@@ -129,4 +133,4 @@ This document evolves at phase transitions and milestone boundaries.
 4. Update Context with current state
 
 ---
-*Last updated: 2026-11-14 after Phase 6*
+*Last updated: 2026-12-06 after Phase 7*

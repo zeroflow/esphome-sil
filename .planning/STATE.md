@@ -22,10 +22,10 @@ progress:
 
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-11-14)
+See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 07 — Measuring Firmware and Board Link
+**Current focus:** Phase 07.1 — Model iteration and host-leg follow-ups
 
 ## Current Position
 
@@ -352,6 +352,9 @@ Recent decisions affecting current work:
 - [Phase 07]: 07-15: host-leg misses come from meterUp running the v0.1.0 flat fan (newEnv pins SIL_FAN_DIR); the 07-12 count-path hypothesis is rejected; Side fit-under-host-conditions, Branch C (row 1), 07-16 waits for the maintainer
 - [Phase 07]: 07-16: maintainer decision carry on the measured host leg (stop.duty provenance carried to Phase 7.1; 07-17 stays parked); knownRecoveryMisses emptied after three entries CLEARED
 - [Phase 07]: 07-16/07-18: the host-leg misses were the e2e harness running the v0.1.0 fan (fixed and guarded in meterUp); the one measured run is 31 of 32 rows within the unchanged bands; the maintainer decided carry, so stop.duty (provenance unobservable, fitted 0.05) is a named known item owned by Phase 7.1 and ANLZ-07 is ticked; the host leg was not run again; the F-01 replay-entry half stays open and 07-17 stays parked
+- [Phase 7]: 07-16 decision `carry` (2026-12-05): ANLZ-07 ticked with `stop.duty` as the one named known item; 07-17 fit change parked for Phase 07.1
+- [Phase 7]: 07-18 `depends_on` edge to the parked 07-17 removed (maintainer `fix-dep`, eaac3db) because the #4628 ready gate no longer drops it
+- [Phase 7]: Phase 07.1 inserted (fd6148f) to schedule the follow-ups; re-verification passed 6/6 with the S4a and carry overrides; security 66/66 closed (07-SECURITY.md)
 
 ### Pending Todos
 
@@ -386,6 +389,8 @@ Recent decisions affecting current work:
 - [Phase 7] NARROWED (07-18, 2026-12-05; decision `carry`): measured provenance of the nine judged paths was read from the refit of the one measured run (07-16) and is on record per path, but no test asserts it; the test (fit.ProvenanceRows) is part of the parked 07-17 and moves with the F-01 replay-entry half to Phase 7.1. Original entry: Gap plans 07-14..07-16 forced past the plan checker (maintainer, 2026-11-16, "Force proceed" after 3 rounds). 07-14 is clear. Open in 07-15/07-16: BLOCKER: fit writes an unobservable value as the base's number and the host leg/twin use the truth fan as Base, so an unobservable coast_tau_s / start.delay_s passes the recovery bands silently; nothing asserts the judged values are KindMeasured (P-13 is unenforced). Executor of 07-15 Task 1 / 07-16 Task 2 must assert KindMeasured for every judged path before ticking ANLZ-07. WARNING: no probe separates branch A (frame integration) from B (host timing); a both-show residual should go to row 5 (D)
 - 06-08 (updated by 06-12): the Arctic seed 33 stop.duty case was resolved by 06-10 (whole-recording profile test; Arctic seed 28 is now an honest, maintainer-accepted unobservable stop). The two fan2 curve-point misses (s26, s34, 32-34 rpm vs 30) stay maintainer-accepted (W2). Arctic tau_up x2 mutant is caught at only 1.01-1.07x on rms_windowed (W3, accepted). All three are revisited on real data in Phase 7 (D-34); see deferred-items.md
 - [Phase 7] SUPERSEDED by the reorder of the same day (07-16 harness fix and measurement, 07-17 parked, 07-18 close-out) and DONE: 2026-11-16: 07-15 stopped at Branch C. Maintainer decision: apply both fixes (harness `SIL_FAN_DIR=` override in `meterUp`; fit replay entry from `measure.EntryDuty`, re-pinning real-recording tests) and replan 07-16 via `/gsd-plan-phase 07 --gaps`. Current 07-16-PLAN.md (Branch A/B) is superseded; do not execute it. `make check` is unreliable at host load 10-14 (only `GOFLAGS=-p=1` went green in 07-15); see deferred-items.md
+- [Phase 07.1] `internal/cli` load-sensitive timing tests (`TestFanAnalyzeRunAbort/interrupted` failed 2 of 3 runs in the security audit, timing-window asserts only; safety asserts held) can turn `make check` red; not yet in 07/deferred-items.md
+- [Phase 07.1] Open review warnings 07-REVIEW.md WR-01 (host twin always skips in make check) and WR-02 (known miss matched by path only); 07.1 goal does not yet name F-02 residual, F-04/F-05 — fold in at planning
 
 ### Roadmap Evolution
 
@@ -407,7 +412,7 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-05T22:33:23.380Z
+Last session: 2026-12-06
 Stopped at: Phase 7 complete, ready to plan Phase 07.1
 Resume file: None
 
@@ -467,5 +472,5 @@ Items recorded during the unattended `/gsd-autonomous --from 1 --to 3` run (2026
 
 - Phase 4 (Fan Model v2) carries `UI hint: yes` (airflow/power readouts on the page): run `/gsd-ui-phase 4` if a design contract is wanted, then `/gsd-discuss-phase 4` or `/gsd-plan-phase 4`
 - Phases 5 and 6 can run in parallel once Phase 4 is done; Phase 5 needs `/gsd-ui-phase 5` (fault controls, scope markers)
-- Phase 7 is done (2026-11-15); the next phase is Phase 8 (bench calibration, needs the Rev 4.0 board and the maintainer at the checkpoints). Before or alongside it: the F-01 gap plan, decimal phase 7.1, the host-twin count path gap item and the open F-02 question (Pending Todos)
+- Phase 7 is complete (2026-12-06; verification passed 6/6, security 66/66 closed). Next: Phase 07.1 (`/gsd-discuss-phase 07.1` or `/gsd-plan-phase 07.1`; start from the parked 07-17-PLAN.md), then Phase 8 (bench calibration with the Rev 4.0 board and the maintainer at the checkpoints)
 - 2026-11-13: finish Phase 6 with `/gsd-execute-phase 6` (only 06-12 task 3 is open: gates, requirements, dispositions, state); then `/gsd-discuss-phase 7` with a board and one Arctic P12 on the bench. Phase 7 is bench-first
