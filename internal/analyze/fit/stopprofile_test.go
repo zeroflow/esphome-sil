@@ -321,7 +321,8 @@ func fitReal(t *testing.T) Result {
 // (the gap is both candidates at their own minima, not the optimiser's luck). The provenance is pinned as it
 // is: unobservable, not because the scan cannot separate the duty but because the fit's start duty sits on the
 // same step (see TestRealStartDuty) and the one-at-a-time probe cannot go up (Identify). Two runs give the same
-// result.
+// result. Since Phase 07.1 the fit replays a recording entered running from the hold at measure.EntryDuty
+// (measure.ReplayEntry), and the thresholds pinned here are those of that replay.
 func TestRealStopDuty(t *testing.T) {
 	t.Parallel()
 	res := fitReal(t)
@@ -349,7 +350,9 @@ func TestRealStopDuty(t *testing.T) {
 // step, and the whole recording prefers it to the 0.09 step by more than FlatDelta noise variances: a slow
 // first order spin-up (tau_up 5 s against a fan that is rate limited, F-04) is caught up by starting early.
 // That is the model form, not the threshold rule, and it is pinned as it is so a change in either shows. The
-// provenance is unobservable (the start duty cannot be probed down against the stop duty it sits on).
+// provenance is unobservable (the start duty cannot be probed down against the stop duty it sits on). Since
+// Phase 07.1 the fit replays a recording entered running from the hold at measure.EntryDuty
+// (measure.ReplayEntry), and the thresholds pinned here are those of that replay.
 func TestRealStartDuty(t *testing.T) {
 	t.Parallel()
 	res := fitReal(t)

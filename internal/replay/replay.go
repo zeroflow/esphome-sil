@@ -19,14 +19,24 @@ type Command struct {
 // Script is a command timeline in non-decreasing At order.
 type Script []Command
 
+// Entry is the state a replay starts from. The plant is held at Duty for Hold before replay time 0, in whole
+// ticks of the run's tick (truncated), so a recording whose fan was already turning when its first command
+// arrived is replayed from there; the counts are rebased so Pulses[0] is 0 at time 0. The zero value is no
+// entry: the replay starts from rest exactly as it always did.
+type Entry struct {
+	Duty float64
+	Hold time.Duration
+}
+
 // Options configure a Run. Tick 0 means model.Tick. CountsOnly skips the frames and samples and fills only
-// Trace.Pulses.
+// Trace.Pulses. Entry is the state the replay starts from (see Entry).
 type Options struct {
 	Port       int
 	Seed       uint64
 	Tick       time.Duration
 	End        time.Duration
 	CountsOnly bool
+	Entry      Entry
 }
 
 // Frame is one rpm frame value, as the engine would put on the bus.
@@ -55,7 +65,8 @@ type Trace struct {
 // Run steps a fresh plant of p on o.Port with seed o.Seed from time 0 to o.End and returns the trace.
 // Before the step that starts at t, every command with At <= t that is not yet applied is applied (the
 // last one wins), so a command takes effect on the first step that starts at or after its At. The duty is
-// 0 until the first command.
+// 0 until the first command, or o.Entry.Duty when the replay enters from a hold (the plant continues the hold
+// until the first command).
 func Run(p model.Params, s Script, o Options) Trace {
 	tick := o.Tick
 	if tick <= 0 {
@@ -66,6 +77,14 @@ func Run(p model.Params, s Script, o Options) Trace {
 	tr := Trace{Tick: tick, Pulses: make([]int64, 1, n+1)}
 
 	var duty float64
+	var base int64
+	if o.Entry.Hold > 0 {
+		duty = o.Entry.Duty
+		for k := 0; k < int(o.Entry.Hold/tick); k++ {
+			pl.Step(duty, tick)
+		}
+		base = pl.Pulses()
+	}
 	next := 0
 	var nextFrame, nextSample time.Duration = 0, model.SampleStep
 	for k := 0; k < n; k++ {
@@ -76,7 +95,7 @@ func Run(p model.Params, s Script, o Options) Trace {
 		}
 		pl.Step(duty, tick)
 		now := t + tick
-		tr.Pulses = append(tr.Pulses, pl.Pulses())
+		tr.Pulses = append(tr.Pulses, pl.Pulses()-base)
 		if o.CountsOnly {
 			continue
 		}

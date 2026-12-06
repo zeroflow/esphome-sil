@@ -758,6 +758,12 @@ func dynamicsOf(path string) string {
 // scanThresholds runs the two grid scans of stage 2: the start duty, then the stop duty under it.
 func scanThresholds(pr *problem, w *working, spans []recording.Span) (startScan, stopScan scan, err error) {
 	w.stop = 0
+	if pr.entry.Hold > 0 {
+		// With an entered-running replay a stop duty of 0 keeps the coasting fan regulated through the first ramp
+		// steps, so every start candidate ties and the lowest duty wins (start = stop = 0.02, measured, RESEARCH
+		// Pitfall 1). The fit's own prior stands in instead; a from-rest problem keeps 0 and is fitted as before.
+		w.stop = Template.StopDuty
+	}
 	w.start, startScan = pr.scanStart(*w, spans)
 	stop, ok, stopScan := pr.scanStop(*w, spans)
 	if !ok {

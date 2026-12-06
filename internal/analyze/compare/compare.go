@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 	"github.com/zeroflow/esphome-sil/internal/replay"
@@ -154,7 +155,9 @@ func Score(value, floor, k, rep float64) (limit float64, pass bool) {
 }
 
 // Verify judges fan against rec under tol. The fan is replayed noise-free: a real recording has no known
-// noise seed, and the tolerance carries the measured noise through the repeatability.
+// noise seed, and the tolerance carries the measured noise through the repeatability. A recording entered
+// running is replayed from the hold at EntryDuty (measure.ReplayEntry), the same entry the fit and the report
+// use; a recording from rest is replayed from rest.
 func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol Tolerance) (Verdict, error) {
 	if fan.Tach.PPR == 0 {
 		return Verdict{}, ErrNoTach
@@ -163,10 +166,11 @@ func Verify(rec *recording.Recording, fan model.Params, fanSHA256 string, tol To
 	clone := fan.Clone()
 	clone.Tach.NoiseRPM = 0
 
+	measured := estimate.FromSamples(rec.Samples)
 	trace := replay.Run(clone, rec.Script(), replay.Options{
 		Port: rec.Header.Port, Tick: model.Tick, End: rec.End(), CountsOnly: true,
+		Entry: measure.ReplayEntry(measured, rec.Spans(), ppr),
 	})
-	measured := estimate.FromSamples(rec.Samples)
 	replayed := estimate.FromPulses(trace.Pulses, trace.Tick, rec.Origin()).Resample(measured.T)
 
 	spans := rec.Spans()

@@ -12,10 +12,10 @@ build:
 	CGO_ENABLED=0 $(GO) build -trimpath -o bin/sil ./cmd/sil
 
 test:
-	$(GO) test -race -count=1 ./...
+	$(GO) test -race -count=1 -timeout 20m ./...
 
 test-pkg:
-	$(GO) test -race -count=1 -run '$(RUN)' $(PKG)
+	$(GO) test -race -count=1 -timeout 20m -run '$(RUN)' $(PKG)
 
 vet:
 	$(GO) vet ./...

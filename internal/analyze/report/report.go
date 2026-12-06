@@ -30,6 +30,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/analyze/compare"
 	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
 	"github.com/zeroflow/esphome-sil/internal/analyze/fit"
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 	"github.com/zeroflow/esphome-sil/internal/replay"
@@ -290,14 +291,16 @@ type side struct {
 }
 
 // newSide replays the recording's script through the noise-free fan, exactly as compare.Verify does, and
-// puts both through the one estimator.
+// puts both through the one estimator. A recording entered running is replayed from the hold at EntryDuty
+// (measure.ReplayEntry), so the plots show what verify judged.
 func newSide(rec *recording.Recording, fan model.Params) side {
 	clone := fan.Clone()
 	clone.Tach.NoiseRPM = 0
+	measured := estimate.FromSamples(rec.Samples)
 	trace := replay.Run(clone, rec.Script(), replay.Options{
 		Port: rec.Header.Port, Tick: model.Tick, End: rec.End(), CountsOnly: true,
+		Entry: measure.ReplayEntry(measured, rec.Spans(), fan.Tach.PPR),
 	})
-	measured := estimate.FromSamples(rec.Samples)
 	return side{
 		rec: rec, measured: measured, ppr: fan.Tach.PPR,
 		replayed: estimate.FromPulses(trace.Pulses, trace.Tick, rec.Origin()).Resample(measured.T),

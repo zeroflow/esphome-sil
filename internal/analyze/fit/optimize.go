@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
+	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
 	"github.com/zeroflow/esphome-sil/internal/replay"
@@ -136,6 +137,7 @@ type problem struct {
 	upPts    []point // the sweeps' points, before the ramp tails of shape
 	downPts  []point
 	script   replay.Script
+	entry    replay.Entry // the replay's entry: measure.ReplayEntry of the recording, zero for a from-rest recording
 	origin   int64
 	port     int
 	ppr      int
@@ -160,10 +162,12 @@ func newProblem(rec *recording.Recording, tick time.Duration, ppr int) *problem 
 	if tick <= 0 {
 		tick = model.Tick
 	}
-	return &problem{
+	pr := &problem{
 		measured: estimate.FromSamples(rec.Samples), spans: rec.Spans(), script: rec.Script(), origin: rec.Origin(),
 		port: rec.Header.Port, ppr: ppr, tick: tick, windows: map[[2]int64]*windowSet{},
 	}
+	pr.entry = measure.ReplayEntry(pr.measured, pr.spans, ppr)
+	return pr
 }
 
 // full is the range of the whole recording: the first to the last sample.
@@ -199,11 +203,14 @@ func (pr *problem) replayed(p model.Params) estimate.Counts {
 	return pr.replayedTo(p, to)
 }
 
-// replayedTo replays p (a clone with the fit's ppr and no noise) from the first command to device time to.
+// replayedTo replays p (a clone with the fit's ppr and no noise) from the first command to device time to. A
+// recording entered running is replayed from the hold at EntryDuty (measure.ReplayEntry), the same entry verify
+// and report use; a recording from rest is replayed from rest.
 func (pr *problem) replayedTo(p model.Params, to int64) estimate.Counts {
 	p.Tach = model.TachParams{PPR: pr.ppr}
 	tr := replay.Run(p, pr.script, replay.Options{
 		Port: pr.port, Tick: pr.tick, End: time.Duration(to-pr.origin) * time.Microsecond, CountsOnly: true,
+		Entry: pr.entry,
 	})
 	return estimate.FromPulses(tr.Pulses, tr.Tick, pr.origin).Resample(pr.measured.T)
 }
@@ -212,7 +219,8 @@ func (pr *problem) replayedTo(p model.Params, to int64) estimate.Counts {
 // with the fit's ppr and no noise, never the recording's seed) from the first command to `to`, at the
 // problem's replay tick. That tick is the integration step of the replay and not a sample period: the
 // replayed cumulative counts are resampled at the recording's own sample times (D-05) and both series are
-// read at the same 0.5 s windows, so a recording of any sample period goes through the same code.
+// read at the same 0.5 s windows, so a recording of any sample period goes through the same code. A recording
+// entered running starts that replay from the hold at EntryDuty (replayedTo).
 func (pr *problem) sse(p model.Params, from, to int64) float64 {
 	pr.evals.Add(1)
 	replayed := pr.replayedTo(p, to)

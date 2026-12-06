@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
@@ -178,4 +179,81 @@ func unobservableReasonOf(res Result, path string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// JudgedPaths are the nine paths a recovery of a known fan judges, in the order of RecoveryRows: the stop and start
+// duty, the start delay, the three taus, both curves and the tach noise. Their provenance paths are the ones fit.go
+// writes (curve.up and curve.down are one provenance path each, not one per point).
+var JudgedPaths = []string{
+	"stop.duty", "start.duty", "start.delay_s",
+	"dynamics.tau_up_s", "dynamics.tau_down_s", "dynamics.coast_tau_s",
+	"curve.up", "curve.down", "tach.noise_rpm",
+}
+
+// ProvenanceRows is the honesty check of a fit judged against a truth that is also its base (the offline twin and
+// the host leg of ANLZ-07): an unobservable path keeps the base's value, which here is the truth, and passes any band
+// (CONTEXT D-05, P-13). It returns one row per JudgedPaths entry, in that order, with Path "provenance:" plus the
+// path and NaN truth and fitted values, missed unless the fit wrote the path measured. A missed row's Why starts
+// `provenance "<kind>", want measured:` and ends with the fit's reason when it gave one. It is never applied to a
+// real recording, whose thresholds stay pinned unobservable (F-02 residual).
+func ProvenanceRows(fitted model.Params, res Result) []Row {
+	rows := make([]Row, 0, len(JudgedPaths))
+	for _, path := range JudgedPaths {
+		r := Row{Miss: Miss{Path: "provenance:" + path, Truth: math.NaN(), Fitted: math.NaN()}}
+		if k := provKindOf(fitted, path); k != model.KindMeasured {
+			reason, _ := unobservableReasonOf(res, path)
+			r.Missed = true
+			r.Why = fmt.Sprintf("provenance %q, want measured: %s", k, reason)
+		}
+		rows = append(rows, r)
+	}
+	return rows
+}
+
+// KnownMiss is a miss a leg carries as a named item. Fitted is the value the recorded run wrote for the path.
+// WhyPrefix is the kind of the miss, the start of the row's Why (for example `provenance "unobservable", want
+// measured:`); a listed miss whose Why no longer starts with it has changed kind. An empty WhyPrefix is any kind.
+type KnownMiss struct {
+	Path      string
+	Fitted    float64
+	WhyPrefix string
+}
+
+// ClassifyRecovery sorts the missed rows of a recovery table (RecoveryRows and ProvenanceRows). knownLines: the
+// misses the list carries, of the listed kind and at no worse than the recorded error plus the row's band.
+// unexpected: every other miss, a known one that has got worse (its error exceeds the recorded error plus its
+// band) and a known one whose Why does not start with its WhyPrefix (" (known miss changed kind)", WR-02).
+// cleared: a known path whose row is within its band now. It is shared by the offline twin and the e2e host leg;
+// the lists end empty when nothing is carried, and the mechanism stays for future carried items.
+func ClassifyRecovery(rows []Row, known []KnownMiss) (knownLines, unexpected, cleared []string) {
+	byPath := make(map[string]KnownMiss, len(known))
+	for _, k := range known {
+		byPath[k.Path] = k
+	}
+	for _, r := range rows {
+		k, isKnown := byPath[r.Path]
+		if !r.Missed {
+			if isKnown {
+				cleared = append(cleared, r.Path)
+			}
+			continue
+		}
+		line := fmt.Sprintf("%s: truth %g, fitted %g, band %g: %s", r.Path, r.Truth, r.Fitted, r.Band, r.Why)
+		if !isKnown {
+			unexpected = append(unexpected, line)
+			continue
+		}
+		if !strings.HasPrefix(r.Why, k.WhyPrefix) {
+			unexpected = append(unexpected, line+" (known miss changed kind)")
+			continue
+		}
+		recorded := math.Abs(k.Fitted - r.Truth)
+		if math.Abs(r.Fitted-r.Truth) > recorded+r.Band {
+			unexpected = append(unexpected, fmt.Sprintf("%s (known miss got worse: recorded fitted %g, error %g, allowed up to %g)",
+				line, k.Fitted, recorded, recorded+r.Band))
+			continue
+		}
+		knownLines = append(knownLines, line)
+	}
+	return knownLines, unexpected, cleared
 }

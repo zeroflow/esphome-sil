@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zeroflow/esphome-sil/internal/analyze/estimate"
 	"github.com/zeroflow/esphome-sil/internal/analyze/measure"
 	"github.com/zeroflow/esphome-sil/internal/analyze/recording"
 	"github.com/zeroflow/esphome-sil/internal/model"
@@ -377,17 +378,13 @@ func TestRecoveryHoldFan(t *testing.T) {
 	}
 }
 
-// hostLegOpen is the open 07-15 diagnosis item: the reason TestRecoveryBandsHostConditions skips instead of
-// failing while the twin is red under the host leg's conditions. It is empty whenever the twin passes.
-const hostLegOpen = "twin red under host conditions (Side fit-under-host-conditions, branch C or D decided at the 07-15 Task 2 checkpoint; evidence in 07-FINDINGS.md Host leg diagnosis (07-15))"
+// twinKnown are the twin's carried misses, empty since 07.1 (the shared replay entry made stop.duty measured). An
+// entry (with its WhyPrefix, the kind of the miss) is added only by a maintainer decision.
+var twinKnown = []KnownMiss{}
 
-// hostTwinEnv re-runs TestRecoveryBandsHostConditions while hostLegOpen is set.
-const hostTwinEnv = "SIL_HOST_TWIN"
-
-// hostTwin records the default plan on a FakeBoard of the given sample period and duty depth, optionally
-// entering segment 0 from a settled 100 % hold (what the host leg's boot fail-safe and preflight leave), and fits
-// it with the shipped Arctic as its base, like the e2e host leg does. It returns the rows of CheckRecovery.
-func hostTwin(t *testing.T, truth model.Params, seed uint64, period time.Duration, bits int, entryFull bool) (Result, []Row) {
+// hostTwinRecording records the default plan on a FakeBoard of the given sample period and duty depth, optionally
+// entering segment 0 from a settled 100 % hold (what the host leg's boot fail-safe and preflight leave).
+func hostTwinRecording(t *testing.T, truth model.Params, seed uint64, period time.Duration, bits int, entryFull bool) *recording.Recording {
 	t.Helper()
 	board, err := measure.NewFakeBoard(truth, 1, seed, period)
 	if err != nil {
@@ -414,44 +411,74 @@ func hostTwin(t *testing.T, truth model.Params, seed uint64, period time.Duratio
 	if err != nil {
 		t.Fatal(err)
 	}
+	return rec
+}
+
+// hostTwin records the default plan like hostTwinRecording and fits it with the shipped Arctic as its base, like
+// the e2e host leg does. It returns the recording, the fit and the rows of RecoveryRows.
+func hostTwin(t *testing.T, truth model.Params, seed uint64, period time.Duration, bits int, entryFull bool) (*recording.Recording, Result, []Row) {
+	t.Helper()
+	rec := hostTwinRecording(t, truth, seed, period, bits, entryFull)
 	res, err := Run(rec, Options{Base: &truth})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return res, RecoveryRows(truth, res.Params, res)
+	return rec, res, RecoveryRows(truth, res.Params, res)
 }
 
-// TestRecoveryBandsHostConditions is the offline twin of the host-firmware leg of ANLZ-07 (07-15): the FakeBoard
-// under every condition of the host leg except its count path (the sim-bus frames, the host loop): the shipped
-// Arctic, seed 21 (meterRecoverySeed in e2e/meter_recovery_test.go), 50 ms samples (the run default), the 11-bit
-// duty of the board, and segment 0 entered from a settled 100 % hold. Same bands as every recovery leg
-// (CheckRecovery), nothing relaxed (P-09). Green means the fit recovers the fan under the host conditions and the
-// host leg's misses come from its data path; red means the fit itself misses under them, and the log says which
-// single condition reproduces the miss.
+// logProvenance logs every row of ProvenanceRows as `judged <path>: measured` or `judged <path>: MISS <why>`,
+// with prefix in front.
+func logProvenance(t *testing.T, prefix string, rows []Row) {
+	t.Helper()
+	for _, r := range rows {
+		if r.Missed {
+			t.Logf("%sjudged %s: MISS %s", prefix, r.Path, r.Why)
+		} else {
+			t.Logf("%sjudged %s: measured", prefix, r.Path)
+		}
+	}
+}
+
+// TestRecoveryBandsHostConditions is the offline twin of the host-firmware leg of ANLZ-07: the FakeBoard under
+// every condition of the host leg except its count path (the sim-bus frames, the host loop): the shipped Arctic,
+// seed 21 (meterRecoverySeed in e2e/meter_recovery_test.go), 50 ms samples (the run default), the 11-bit duty of
+// the board, and segment 0 entered from a settled 100 % hold. It runs in every make check since 07.1: the fit
+// replays that entry through measure.ReplayEntry, and every row of RecoveryRows and ProvenanceRows is judged
+// against twinKnown by ClassifyRecovery, so a miss, a miss of another kind and an unobservable stand-in all fail
+// it. Same bands as every recovery leg, nothing relaxed (P-09).
 func TestRecoveryBandsHostConditions(t *testing.T) {
 	t.Parallel()
-	// While the twin is known red (hostLegOpen set) it costs four fits (the full conditions and the three
-	// variants, about 3 min under -race) on top of a package that already runs close to the default 10 min test
-	// timeout, so it only re-runs on request. Empty hostLegOpen and it runs in every `make check`.
-	if hostLegOpen != "" && os.Getenv(hostTwinEnv) != "1" {
-		t.Skipf("%s (set %s=1 to re-run the twin and its single-condition variants, about 3 min under -race)", hostLegOpen, hostTwinEnv)
-	}
 	truth := loadFan(t, arcticFile)
 	const seed = 21 // meterRecoverySeed of e2e/meter_recovery_test.go
-	res, rows := hostTwin(t, truth, seed, 50*time.Millisecond, quantisedBits, true)
+	rec, res, rows := hostTwin(t, truth, seed, 50*time.Millisecond, quantisedBits, true)
 	p := res.Params
 	t.Logf("host twin: tau %.3f/%.3f/%.3f (true %g/%g/%g) delay %v (%v) start %g (%g) stop %g (%g) noise %g (%g) objective %.0f",
 		p.TauUp, p.TauDown, p.CoastTau, truth.TauUp, truth.TauDown, truth.CoastTau, p.StartDelay, truth.StartDelay,
 		p.StartDuty, truth.StartDuty, p.MinDuty, truth.MinDuty, p.Tach.NoiseRPM, truth.Tach.NoiseRPM, res.Objective)
-	misses := CheckRecovery(truth, p, res)
-	if len(misses) == 0 {
-		return
-	}
-	for _, r := range rows {
+	t.Logf("entered running: %v", measure.EnteredRunning(estimate.FromSamples(rec.Samples), rec.Spans(), truth.Tach.PPR))
+	prov := ProvenanceRows(p, res)
+	logProvenance(t, "", prov)
+	all := slices.Concat(rows, prov)
+	for _, r := range all {
 		if r.Missed {
 			t.Logf("full conditions MISS %s: truth %g, fitted %g, band %g: %s", r.Path, r.Truth, r.Fitted, r.Band, r.Why)
 		}
 	}
+	known, unexpected, cleared := ClassifyRecovery(all, twinKnown)
+	for _, l := range known {
+		t.Logf("known (twin): %s", l)
+	}
+	for _, c := range cleared {
+		t.Logf("CLEARED (twin): %s is within its band now, remove it from twinKnown", c)
+	}
+	for _, l := range unexpected {
+		t.Errorf("host conditions: %s", l)
+	}
+	if len(unexpected) == 0 {
+		return
+	}
+	// Diagnosis aid: which single condition reproduces the miss. Only run when the full conditions are red, so a
+	// green twin costs one fit.
 	for _, v := range []struct {
 		name      string
 		period    time.Duration
@@ -462,7 +489,7 @@ func TestRecoveryBandsHostConditions(t *testing.T) {
 		{"11-bit at 50 ms, from rest", 50 * time.Millisecond, quantisedBits, false},
 		{"100 ms, exact duty, entry from 100 %", 100 * time.Millisecond, 0, true},
 	} {
-		_, vrows := hostTwin(t, truth, seed, v.period, v.bits, v.entryFull)
+		_, vres, vrows := hostTwin(t, truth, seed, v.period, v.bits, v.entryFull)
 		n := 0
 		for _, r := range vrows {
 			if r.Missed {
@@ -473,14 +500,122 @@ func TestRecoveryBandsHostConditions(t *testing.T) {
 		if n == 0 {
 			t.Logf("variant %q: no miss", v.name)
 		}
+		logProvenance(t, fmt.Sprintf("variant %q ", v.name), ProvenanceRows(vres.Params, vres))
 	}
-	for _, m := range misses {
-		if hostLegOpen != "" {
-			continue
+}
+
+// TestProvenanceRows: one row per judged path, in order, missed unless the path is written measured.
+func TestProvenanceRows(t *testing.T) {
+	var p model.Params
+	for _, path := range JudgedPaths {
+		p.Provenance = append(p.Provenance, model.ProvEntry{Path: path, Kind: model.KindMeasured})
+	}
+	rows := ProvenanceRows(p, Result{})
+	if len(rows) != 9 || len(JudgedPaths) != 9 {
+		t.Fatalf("%d rows for %d judged paths, want 9", len(rows), len(JudgedPaths))
+	}
+	for i, r := range rows {
+		if r.Path != "provenance:"+JudgedPaths[i] || r.Missed {
+			t.Errorf("row %d = %+v, want %q not missed", i, r, "provenance:"+JudgedPaths[i])
 		}
-		t.Errorf("host conditions: %s: fitted %g, true %g, band %g: %s", m.Path, m.Fitted, m.Truth, m.Band, m.Why)
 	}
-	if hostLegOpen != "" {
-		t.Skipf("%s (%d misses logged above)", hostLegOpen, len(misses))
+
+	// An unobservable path is a miss that carries the fit's reason.
+	p.Provenance[0].Kind = model.KindUnobservable
+	res := Result{Unobservable: []Finding{{Path: "stop.duty", Reason: "the recording bounds stop.duty from one side only"}}}
+	rows = ProvenanceRows(p, res)
+	r := rows[0]
+	if !r.Missed || !strings.HasPrefix(r.Why, `provenance "unobservable", want measured:`) || !strings.HasSuffix(r.Why, "from one side only") {
+		t.Errorf("unobservable row = %+v", r)
 	}
+	for _, o := range rows[1:] {
+		if o.Missed {
+			t.Errorf("row %s missed, only stop.duty is unobservable", o.Path)
+		}
+	}
+
+	// A path with no provenance entry at all is a miss of kind "".
+	rows = ProvenanceRows(model.Params{}, Result{})
+	for _, o := range rows {
+		if !o.Missed || !strings.HasPrefix(o.Why, `provenance "", want measured:`) {
+			t.Errorf("row %s without provenance = %+v, want a miss of kind %q", o.Path, o, "")
+		}
+	}
+}
+
+// TestClassifyRecovery pins how the twin and the host leg sort their misses against a list of carried items (no
+// fit, instant): a known miss at the recorded error is known, a worse one, another path, or one whose kind
+// changed is unexpected, a known one back inside its band is cleared, and an empty list makes every miss
+// unexpected. The e2e host leg classifies with the same function.
+func TestClassifyRecovery(t *testing.T) {
+	row := func(path string, truth, fitted, band float64, missed bool) Row {
+		r := Row{Missed: missed}
+		r.Path, r.Truth, r.Fitted, r.Band = path, truth, fitted, band
+		if missed {
+			r.Why = "outside"
+		}
+		return r
+	}
+	known := []KnownMiss{{Path: "dynamics.coast_tau_s", Fitted: 2.53}, {Path: "tach.noise_rpm", Fitted: 0}}
+
+	t.Run("recorded run", func(t *testing.T) {
+		rows := []Row{
+			row("dynamics.coast_tau_s", 6, 2.53, 0.9, true),
+			row("tach.noise_rpm", 20, 0, 6, true),
+			row("curve.up@0.5", 985, 960, 30, false),
+		}
+		k, u, c := ClassifyRecovery(rows, known)
+		if len(k) != 2 || len(u) != 0 || len(c) != 0 {
+			t.Fatalf("known %d, unexpected %v, cleared %v; want 2, none, none", len(k), u, c)
+		}
+	})
+	t.Run("another parameter misses", func(t *testing.T) {
+		rows := []Row{row("dynamics.coast_tau_s", 6, 2.53, 0.9, true), row("dynamics.tau_up_s", 1, 1.4, 0.15, true)}
+		_, u, _ := ClassifyRecovery(rows, known)
+		if len(u) != 1 || !strings.HasPrefix(u[0], "dynamics.tau_up_s") {
+			t.Fatalf("unexpected = %v, want the tau_up_s miss only", u)
+		}
+	})
+	t.Run("a known miss gets worse", func(t *testing.T) {
+		// recorded error 3.47, band 0.9: up to 4.37 is allowed, a fit of 1.5 (error 4.5) is not
+		_, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, 1.5, 0.9, true)}, known)
+		if len(u) != 1 {
+			t.Fatalf("unexpected = %v, want the worsened coast_tau_s", u)
+		}
+		k, u, _ := ClassifyRecovery([]Row{row("dynamics.coast_tau_s", 6, 1.7, 0.9, true)}, known)
+		if len(u) != 0 || len(k) != 1 {
+			t.Fatalf("a known miss within recorded error plus band: known %v, unexpected %v", k, u)
+		}
+	})
+	t.Run("a known miss clears", func(t *testing.T) {
+		k, u, c := ClassifyRecovery([]Row{row("tach.noise_rpm", 20, 19, 6, false)}, known)
+		if len(k) != 0 || len(u) != 0 || len(c) != 1 {
+			t.Fatalf("known %v, unexpected %v, cleared %v; want only cleared", k, u, c)
+		}
+	})
+	t.Run("a known miss changes kind", func(t *testing.T) {
+		const kind = `provenance "unobservable", want measured:`
+		list := []KnownMiss{{Path: "stop.duty", Fitted: 0.05, WhyPrefix: kind}}
+		same := row("stop.duty", 0.05, 0.05, 0.01, true)
+		same.Why = kind + " the recording bounds stop.duty from one side only"
+		k, u, _ := ClassifyRecovery([]Row{same}, list)
+		if len(k) != 1 || len(u) != 0 {
+			t.Fatalf("a miss of the listed kind: known %v, unexpected %v; want it known", k, u)
+		}
+		moved := row("stop.duty", 0.05, 0.05, 0.01, true)
+		moved.Why = "more than one ramp step (0.01) from the truth"
+		k, u, _ = ClassifyRecovery([]Row{moved}, list)
+		if len(k) != 0 || len(u) != 1 || !strings.HasSuffix(u[0], " (known miss changed kind)") {
+			t.Fatalf("a miss of another kind: known %v, unexpected %v; want it unexpected, ending with the changed-kind note", k, u)
+		}
+	})
+	t.Run("an empty list classifies every miss unexpected", func(t *testing.T) {
+		rows := []Row{row("dynamics.coast_tau_s", 6, 2.53, 0.9, true), row("curve.up@0.5", 985, 960, 30, false)}
+		for _, list := range [][]KnownMiss{nil, {}, twinKnown} {
+			k, u, c := ClassifyRecovery(rows, list)
+			if len(k) != 0 || len(u) != 1 || len(c) != 0 {
+				t.Fatalf("known %v, unexpected %v, cleared %v; want the one miss unexpected", k, u, c)
+			}
+		}
+	})
 }
