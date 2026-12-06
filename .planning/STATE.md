@@ -6,16 +6,16 @@ current_phase: 07
 current_phase_name: Measuring Firmware and Board Link
 status: executing
 stopped_at: Completed 07-18-PLAN.md
-last_updated: "2026-12-05T22:33:23.453Z"
+last_updated: "2026-12-06T10:45:08.883Z"
 last_activity: 2026-11-16
 last_activity_desc: Phase 07 execution started
-state_head: "0b400c6371bfa58dfb9d60c87b73c123886f5332"
+state_head: e086f5105835b9f79d267722b2902a3b09c30b99
 progress:
-  total_phases: 5
+  total_phases: 6
   completed_phases: 3
   total_plans: 50
   completed_plans: 50
-  percent: 60
+  percent: 50
 ---
 
 # Project State
@@ -34,7 +34,7 @@ Plan: 07-16 complete (decision: carry); next 07-18, 07-17 parked for Phase 7.1
 Status: Ready to execute
 Last activity: 2026-11-16 — Phase 07 execution started
 
-Progress: [██████░░░░] 60%
+Progress: [█████░░░░░] 50%
 
 ## Performance Metrics
 
@@ -392,6 +392,7 @@ Recent decisions affecting current work:
 - v0.2.0 Real Fans roadmap created 2026-11-10: Phases 4-8 (Fan Model v2, Fault Injection, fan-analyze Offline Core, Measuring Firmware and Board Link, Arctic P12 Calibration); 32/32 requirements mapped
 - 2026-11-13 scope correction after forensics (`.planning/forensics/report-20261113-2330.md`): the premise "bench time is scarce" was false. Phase 6 closes with 06-12 task 3 and no further synthetic tuning (D-33..D-35); Phase 7 edited to bench-first (new criterion 2: first real Arctic recording through fit/verify/report, ANLZ-07 demoted to a regression test); Phase 8 takes its tolerance from real repeatability
 - 2026-11-15 first real Arctic recordings (07-08, 07-FINDINGS.md), dispositions accepted by the maintainer: an F-01 gap plan (`/gsd-plan-phase 7 --gaps`) and a decimal phase 7.1 (model iteration, F-04/F-05) are to be created; 07-11 widened to `start.duty`; 07-09 gets the F-07 preflight settle. Neither the gap plan nor 7.1 exists yet; ROADMAP.md is not edited for them until they are created
+- Phase 07.1 inserted after Phase 7: Model iteration and host-leg follow-ups: F-01 replay entry (parked 07-17), carried stop.duty, host truth-verify misses (URGENT)
 
 ## Deferred Items
 

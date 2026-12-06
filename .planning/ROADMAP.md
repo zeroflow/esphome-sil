@@ -216,7 +216,7 @@ Plans:
 - [x] 07-07-PLAN.md — Spike S4 on the board: fail-safe on kill, abort, silent link and power cycle (human), flash-write audit, stray connection; 07-SPIKES.md decisions (done; the power-cycle boot test S4a and the second-boot audit are deferred by the maintainer, no hardware evidence for 100 % on boot)
 
 **Wave 5** *(blocked on Wave 4 completion; board + maintainer)*
-- [x] 07-08-PLAN.md — First real Arctic P12 recording (default + holdout, plans unchanged) through fit, verify and report; 07-FINDINGS.md; scrubbed fixtures in testdata/real/; maintainer decision on dispositions (done 2026-11-15: all accepted; the F-01 gap plan is 07-14; the decimal phase 7.1 for the model iteration is still to be inserted with `/gsd-phase`)
+- [x] 07-08-PLAN.md — First real Arctic P12 recording (default + holdout, plans unchanged) through fit, verify and report; 07-FINDINGS.md; scrubbed fixtures in testdata/real/; maintainer decision on dispositions (done 2026-11-15: all accepted; the F-01 gap plan is 07-14; the decimal phase 7.1 for the model iteration was inserted 2026-12-06 as Phase 07.1)
 
 **Wave 6** *(blocked on Wave 5 completion; hardening)*
 - [x] 07-09-PLAN.md — `run` hardening: abort to 100 % on every exit path, gap rule with `<out>.invalid`, stock cross-check report, preflight (D-19), bench check
@@ -242,6 +242,16 @@ Plans:
 - [x] 07-18-PLAN.md — ANLZ-07 close-out per the recorded decision (2 tasks): after close records only; after carry the rows the 07-16 run still missed become named, test-pinned known items; after fit-change-now the host leg is measured once more with provenance rows judged and an empty known-miss list; then REQUIREMENTS.md (ANLZ-07 ticked only as far as measured and decided), STATE.md, deferred-items.md, 07-FINDINGS.md and the README's known state, with the F-01 replay-entry half left open with an owner
 
 **UI hint**: no
+
+### Phase 07.1: Model iteration and host-leg follow-ups (INSERTED)
+
+**Goal:** Close the follow-ups Phase 7 handed over (inserted 2026-12-06 after the 07-16 decision `carry`): (1) the F-01 second half, the fit's replay entering a running-entry recording from `measure.EntryDuty`, starting from the parked 07-17-PLAN.md and judged on real recordings; (2) the carried known miss `stop.duty` of the ANLZ-07 host leg (fitted 0.05 is the base value, the stop gap is not observable), isolated and removed from `knownRecoveryMisses`; (3) the truth-verify failures on the host recording of the true Arctic (`start_duty` 0.08, `rms_windowed` 93.49) and the review warnings WR-01/WR-02 from 07-REVIEW.md.
+**Requirements**: TBD
+**Depends on:** Phase 7
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 07.1 to break down)
 
 ### Phase 8: Arctic P12 Calibration
 
