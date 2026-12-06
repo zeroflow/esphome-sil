@@ -248,7 +248,7 @@ Plans:
 **Goal:** Close the follow-ups Phase 7 handed over (inserted 2026-12-06 after the 07-16 decision `carry`): (1) the F-01 second half, the fit's replay entering a running-entry recording from `measure.EntryDuty`, starting from the parked 07-17-PLAN.md and judged on real recordings; (2) the carried known miss `stop.duty` of the ANLZ-07 host leg (fitted 0.05 is the base value, the stop gap is not observable), isolated and removed from `knownRecoveryMisses`; (3) the truth-verify failures on the host recording of the true Arctic (`start_duty` 0.08, `rms_windowed` 93.49) and the review warnings WR-01/WR-02 from 07-REVIEW.md.
 **Requirements**: ANLZ-07 (served; no new requirement)
 **Depends on:** Phase 7
-**Plans:** 3 plans (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
+**Plans:** 0/3 plans executed (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
 
 Plans:
 **Wave 1**

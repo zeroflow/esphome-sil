@@ -5,11 +5,11 @@ milestone_name: Real Fans
 current_phase: "07.1"
 current_phase_name: Model iteration and host-leg follow-ups
 status: executing
-stopped_at: Phase 07.1 context gathered
-last_updated: "2026-12-06T14:05:22.060Z"
+stopped_at: Completed 07.1-01-PLAN.md
+last_updated: "2026-12-06T15:59:49.066Z"
 last_activity: 2026-12-06
-last_activity_desc: Phase 7 complete, transitioned to Phase 07.1
-state_head: e0e42b8c56541417067cf5b1fec31d9885783f8f
+last_activity_desc: Phase 07.1 execution started
+state_head: dd7ca158c9a3003bcd3a6d399f7a0565707fb95a
 progress:
   total_phases: 6
   completed_phases: 4
@@ -29,10 +29,10 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 
 ## Current Position
 
-Phase: 07.1 (Model iteration and host-leg follow-ups) — READY TO EXECUTE
-Plan: Not started
+Phase: 07.1 (Model iteration and host-leg follow-ups) — EXECUTING
+Plan: 2 of 3
 Status: Ready to execute
-Last activity: 2026-12-06 — Phase 7 complete, transitioned to Phase 07.1
+Last activity: 2026-12-06 — Phase 07.1 execution started
 
 Progress: [███████░░░] 67%
 
@@ -150,6 +150,7 @@ Progress: [███████░░░] 67%
 | Phase 07 P15 | 87 min | 2 tasks | 4 files |
 | Phase 07 P16 | 57min | 3 tasks | 4 files |
 | Phase 07 P18 | 16 min | 2 tasks | 7 files |
+| Phase 07.1 P01 | 27 min | 3 tasks | 13 files |
 
 ## Accumulated Context
 
@@ -355,6 +356,8 @@ Recent decisions affecting current work:
 - [Phase 7]: 07-16 decision `carry` (2026-12-05): ANLZ-07 ticked with `stop.duty` as the one named known item; 07-17 fit change parked for Phase 07.1
 - [Phase 7]: 07-18 `depends_on` edge to the parked 07-17 removed (maintainer `fix-dep`, eaac3db) because the #4628 ready gate no longer drops it
 - [Phase 7]: Phase 07.1 inserted (fd6148f) to schedule the follow-ups; re-verification passed 6/6 with the S4a and carry overrides; security 66/66 closed (07-SECURITY.md)
+- [Phase 07.1]: 07.1-01: one shared replay entry (measure.ReplayEntry, replay.Options.Entry) for fit, verify and report; stage-2 stop seed Template.StopDuty for entered-running problems; twin in make check with empty twinKnown and -timeout 20m
+- [Phase 07.1]: 07.1-01: honesty gate held on the committed real recordings (G1a-d, G2-hard, G3a-b, line check exit 0); no G2-soft flip; rms_windowed entry share 0.7 percent in-sample, 0.3 percent hold-out, so the remainder is F-04 model form
 
 ### Pending Todos
 
@@ -412,9 +415,9 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T11:07:33.210Z
-Stopped at: Phase 07.1 context gathered
-Resume file: .planning/phases/07.1-model-iteration-and-host-leg-follow-ups/07.1-CONTEXT.md
+Last session: 2026-12-06T15:59:48.985Z
+Stopped at: Completed 07.1-01-PLAN.md
+Resume file: None
 
 ## Needs Human
 
