@@ -248,14 +248,14 @@ Plans:
 **Goal:** Close the follow-ups Phase 7 handed over (inserted 2026-12-06 after the 07-16 decision `carry`): (1) the F-01 second half, the fit's replay entering a running-entry recording from `measure.EntryDuty`, starting from the parked 07-17-PLAN.md and judged on real recordings; (2) the carried known miss `stop.duty` of the ANLZ-07 host leg (fitted 0.05 is the base value, the stop gap is not observable), isolated and removed from `knownRecoveryMisses`; (3) the truth-verify failures on the host recording of the true Arctic (`start_duty` 0.08, `rms_windowed` 93.49) and the review warnings WR-01/WR-02 from 07-REVIEW.md.
 **Requirements**: ANLZ-07 (served; no new requirement)
 **Depends on:** Phase 7
-**Plans:** 0/3 plans executed (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
+**Plans:** 2/3 plans executed (3 waves, sequential: 01 → 02 → 03; one maintainer checkpoint in 03)
 
 Plans:
 **Wave 1**
-- [ ] 07.1-01-PLAN.md — Shared replay entry (tracer, 3 tasks): `replay.Options.Entry` and one rule `measure.ReplayEntry` used by fit, verify and report, the entered-running stage-2 stop seed, `fit.ProvenanceRows` and the kind-aware `fit.ClassifyRecovery`; the offline twin runs in `make check` against an empty allowlist with `-timeout 20m`; committed only behind the D-04 gate on the real recordings (G1, G3, start/stop G2, line check), before/after and the rms_windowed attribution in 07.1-FINDINGS.md
+- [x] 07.1-01-PLAN.md — Shared replay entry (tracer, 3 tasks): `replay.Options.Entry` and one rule `measure.ReplayEntry` used by fit, verify and report, the entered-running stage-2 stop seed, `fit.ProvenanceRows` and the kind-aware `fit.ClassifyRecovery`; the offline twin runs in `make check` against an empty allowlist with `-timeout 20m`; committed only behind the D-04 gate on the real recordings (G1, G3, start/stop G2, line check), before/after and the rms_windowed attribution in 07.1-FINDINGS.md
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 07.1-02-PLAN.md — Host leg (tracer, 2 tasks): e2e switches to `fit.KnownMiss`/`fit.ClassifyRecovery` with provenance rows and an empty `knownRecoveryMisses`; one `make e2e-meter-recovery` run on that commit; truth verdict and refit provenance on the kept recording before/after; the D-03 F-04 necessity check; Outcome line; WR-01, WR-02, IN-01, IN-02 dispositioned fixed
+- [x] 07.1-02-PLAN.md — Host leg (tracer, 2 tasks): e2e switches to `fit.KnownMiss`/`fit.ClassifyRecovery` with provenance rows and an empty `knownRecoveryMisses`; one `make e2e-meter-recovery` run on that commit; truth verdict and refit provenance on the kept recording before/after; the D-03 F-04 necessity check; Outcome line; WR-01, WR-02, IN-01, IN-02 dispositioned fixed
 
 **Wave 3** *(blocked on Wave 2 completion)*
 - [ ] 07.1-03-PLAN.md — Close-out (3 tasks, one checkpoint): the maintainer decides on measured evidence the F-02 residual (`f02-phase8` or `f02-accept`), the D-01 start_duty skip (`start-ack` or `start-phase8`) and, only when the D-03 necessity check recorded in 07.1-02 is open, the residual (`residual-carry` to Phase 8 or `residual-accept` as a known limit; no option creates another plan); F-05 accept and F-04 to Phase 8 with the measured share when the check reads not necessary; ANLZ-07 Complete only on a clean host leg; deferred-items, 07-FINDINGS, STATE, REQUIREMENTS, ROADMAP and analyze README updated so nothing stays owned by 07.1

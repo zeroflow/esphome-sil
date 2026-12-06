@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: "07.1"
 current_phase_name: Model iteration and host-leg follow-ups
 status: executing
-stopped_at: Completed 07.1-01-PLAN.md
-last_updated: "2026-12-06T15:59:49.066Z"
+stopped_at: Completed 07.1-02-PLAN.md
+last_updated: "2026-12-06T16:24:39.367Z"
 last_activity: 2026-12-06
 last_activity_desc: Phase 07.1 execution started
-state_head: dd7ca158c9a3003bcd3a6d399f7a0565707fb95a
+state_head: f95d3190555e1eb819c913eceb57bcab325777b7
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 53
-  completed_plans: 50
+  completed_plans: 52
   percent: 67
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 07.1 (Model iteration and host-leg follow-ups) — EXECUTING
-Plan: 2 of 3
+Plan: 3 of 3
 Status: Ready to execute
 Last activity: 2026-12-06 — Phase 07.1 execution started
 
@@ -151,6 +151,7 @@ Progress: [███████░░░] 67%
 | Phase 07 P16 | 57min | 3 tasks | 4 files |
 | Phase 07 P18 | 16 min | 2 tasks | 7 files |
 | Phase 07.1 P01 | 27 min | 3 tasks | 13 files |
+| Phase 07.1 P02 | 23 min | 2 tasks | 4 files |
 
 ## Accumulated Context
 
@@ -358,6 +359,7 @@ Recent decisions affecting current work:
 - [Phase 7]: Phase 07.1 inserted (fd6148f) to schedule the follow-ups; re-verification passed 6/6 with the S4a and carry overrides; security 66/66 closed (07-SECURITY.md)
 - [Phase 07.1]: 07.1-01: one shared replay entry (measure.ReplayEntry, replay.Options.Entry) for fit, verify and report; stage-2 stop seed Template.StopDuty for entered-running problems; twin in make check with empty twinKnown and -timeout 20m
 - [Phase 07.1]: 07.1-01: honesty gate held on the committed real recordings (G1a-d, G2-hard, G3a-b, line check exit 0); no G2-soft flip; rms_windowed entry share 0.7 percent in-sample, 0.3 percent hold-out, so the remainder is F-04 model form
+- [Phase 07.1]: 07.1-02: host leg judges provenance of nine paths and miss kind with an empty known list; one measured run PASS (32/32 rows, stop.duty measured); Outcome green, F-04 not necessary
 
 ### Pending Todos
 
@@ -415,8 +417,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T15:59:48.985Z
-Stopped at: Completed 07.1-01-PLAN.md
+Last session: 2026-12-06T16:24:39.288Z
+Stopped at: Completed 07.1-02-PLAN.md
 Resume file: None
 
 ## Needs Human
