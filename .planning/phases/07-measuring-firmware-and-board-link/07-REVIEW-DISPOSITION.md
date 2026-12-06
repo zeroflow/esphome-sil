@@ -5,19 +5,19 @@ titles: json
 findings:
   - id: WR-01
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "`TestRecoveryBandsHostConditions` can never fail, and its skip reason is stale"
   - id: WR-02
     severity: warning
-    disposition: open
+    disposition: fixed
     title: "A known miss is matched by path only, so a changed cause on `stop.duty` stays \"known\""
   - id: IN-01
     severity: info
-    disposition: open
+    disposition: fixed
     title: "`meterRecovery` known-miss tests use hand-typed rows"
   - id: IN-02
     severity: info
-    disposition: open
+    disposition: fixed
     title: "Stale value comment on `knownMiss.Fitted`"
   - id: IN-03
     severity: info
@@ -43,7 +43,7 @@ findings:
     severity: info
     disposition: open
     title: "The host-leg known-miss tolerance accepts a swing to the other side of the truth"
-open: 10
+open: 6
 total: 10
 recorded: 2026-12-05T22:36:45.461Z
 ---
@@ -52,10 +52,10 @@ recorded: 2026-12-05T22:36:45.461Z
 
 | Finding | Severity | Disposition | Source |
 |---------|----------|-------------|--------|
-| WR-01 | warning | open | - |
-| WR-02 | warning | open | - |
-| IN-01 | info | open | - |
-| IN-02 | info | open | - |
+| WR-01 | warning | fixed | 3193cfc (07.1-01: twin judged against twinKnown, no skip path) |
+| WR-02 | warning | fixed | 3193cfc, 3483639 (fit.KnownMiss.WhyPrefix, fit.ClassifyRecovery in twin and host leg) |
+| IN-01 | info | fixed | 3483639 (hand-typed subtest replaced; the host-leg run asserts the rows) |
+| IN-02 | info | fixed | 3483639 (the type with the stale comment is gone; fit.KnownMiss.Fitted documents the recorded value) |
 | IN-03 | info | open | - |
 | IN-04 | info | open | - |
 | WR-03 | warning | open | - (not in the current review) |
