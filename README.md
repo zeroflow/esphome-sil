@@ -449,7 +449,7 @@ real fan is a finding, not a bug, and a fitted file is never promoted into
 
 **simulate** measures a fan file on a simulated board (the same plant, tach and
 noise as `sil up`) and writes a recording. The seed fixes the tach noise: the same
-fan, seed and plan write the same bytes. `--plan default` (1205 s, for fitting)
+fan, seed and plan write the same bytes. `--plan default` (1245 s, for fitting)
 and `--plan holdout` (1135 s, other duties, other steps, for verify) are built
 in; `--plan FILE` reads a plan of your own, a TOML file with a `name` and a list
 of `[[segment]]` tables with `role`, `duty`, `dwell_s` and, for `repeat`

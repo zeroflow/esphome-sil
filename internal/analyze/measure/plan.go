@@ -17,16 +17,18 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
-// DefaultPlan is the built-in measurement plan "default" (D-03): 102 segments, 1205 s. In order: a rest,
-// a ramp up in 1 % steps (6 s each), full duty, a sweep down and a rest, a sweep up, a duty step
-// sequence, a ramp down in 1 % steps, a rest, a start from rest, a stop, a lead-in and the repeat block:
-// three passes of 0.9 then 0.5 duty (D-32), whose pass-to-pass differences give the repeatability.
+// DefaultPlan is the built-in measurement plan "default" (D-03): 102 segments, 1245 s. In order: a rest of
+// 60 s (a fan that coasts for seconds is still turning at the end of a 20 s first rest, and the recording
+// then holds no start from rest; maintainer decision 07.1-04), a ramp up in 1 % steps (6 s each), full duty,
+// a sweep down and a rest, a sweep up, a duty step sequence, a ramp down in 1 % steps, a rest, a start from
+// rest, a stop, a lead-in and the repeat block: three passes of 0.9 then 0.5 duty (D-32), whose
+// pass-to-pass differences give the repeatability.
 func DefaultPlan() recording.Plan {
 	var s []recording.Segment
 	add := func(role string, duty, dwell float64, group string) {
 		s = append(s, recording.Segment{Role: role, Duty: duty, DwellS: dwell, Group: group})
 	}
-	add(recording.RoleRest, 0, 20, "")
+	add(recording.RoleRest, 0, 60, "")
 	for k := 2; k <= 30; k++ {
 		add(recording.RoleRampUp, float64(k)/100, 6, "")
 	}

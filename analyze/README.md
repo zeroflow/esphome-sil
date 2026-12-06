@@ -170,7 +170,7 @@ sil fan-analyze run --device <board-ip>:6053 --port 1 --plan default \
 |------|---------|
 | `--device HOST:PORT` | the board's native API address, usually `<board-ip>:6053` (required) |
 | `--port N` | the fan port to measure, 1 to 4 (default 1) |
-| `--plan default\|holdout\|FILE` | the built-in fitting plan (1205 s), the built-in hold-out plan (1135 s) or a plan `.toml` of your own (default `default`) |
+| `--plan default\|holdout\|FILE` | the built-in fitting plan (1245 s), the built-in hold-out plan (1135 s) or a plan `.toml` of your own (default `default`) |
 | `--sample-ms N` | the sample period in ms of device time, a multiple of 10 from 10 to 1000 (default 50) |
 | `--batch N` | sample records the board publishes at once, 1 to 10, at most 2000 ms of samples per publish (default 10) |
 | `--board-id ID` | the board id of the recording header: lower-case letters, digits, dots and dashes ending in `-revN.N` (default `wifi-fancontroller-rev4.0b`) |

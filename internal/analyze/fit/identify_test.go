@@ -175,15 +175,7 @@ func TestFitHoldFan(t *testing.T) {
 	if r, _ := unobservableReason(res, "start.duty"); !strings.Contains(r, "never stops") {
 		t.Errorf("start.duty reason %q does not say the fan never stops", r)
 	}
-	for name, c := range []struct {
-		path      string
-		got, want float64
-	}{{"tau_up", p.TauUp, truth.TauUp}, {"tau_down", p.TauDown, truth.TauDown}} {
-		_ = name
-		if rel := math.Abs(c.got-c.want) / c.want; rel > 0.15 {
-			t.Errorf("%s %g is %.1f %% from %g (band 15 %%)", c.path, c.got, rel*100, c.want)
-		}
-	}
+	checkHoldTaus(t, fitSeed, "noctua default plan", p, truth)
 	for _, path := range []string{"dynamics.tau_up_s", "dynamics.tau_down_s", "stop.duty"} {
 		if !slices.Contains(res.Measured, path) {
 			t.Errorf("%s is not measured: %v", path, res.Measured)

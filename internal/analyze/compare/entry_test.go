@@ -39,9 +39,11 @@ func hostTwinRecording(t *testing.T) *recording.Recording {
 
 // TestVerifyEnteredRunning: the true Arctic judged against its own host-twin recording passes. The recording
 // is entered from a 100 % hold, and verify replays it the same way (measure.ReplayEntry), so the first rest
-// starts at the speed the data starts at. A fan with a 6 s coast is still turning at the end of the 20 s first
-// rest, so the recording holds no start from rest: start_duty is skipped with its reason, not scored, and
-// rms_windowed and stop_duty are scored and pass.
+// starts at the speed the data starts at. Since 07.1-04 the default plan's first rest is 60 s, long enough
+// for a fan with a 6 s coast to stop before the ramp up: the recording holds a start from rest, so start_duty
+// is scored (not skipped) and passes, and rms_windowed and stop_duty are scored and pass. The skip of a fan
+// that is still running before the ramp up stays covered by TestStartDutyFailsafeEntry and the real
+// recordings (analyze_real_test.go, 20 s first rest).
 func TestVerifyEnteredRunning(t *testing.T) {
 	rec := hostTwinRecording(t)
 	v, err := Verify(rec, loadFan(t, arcticFile), "", DefaultTolerance)
@@ -56,19 +58,19 @@ func TestVerifyEnteredRunning(t *testing.T) {
 		}
 		t.Fatalf("the true fan fails its own host-twin recording (code %q)", v.Code)
 	}
-	for _, m := range v.Metrics {
-		if m.Name == "start_duty" {
-			t.Errorf("start_duty is scored (%g, limit %g), want it skipped: the fan is running before the ramp_up", m.Value, m.Limit)
+	var startDuty *Metric
+	for i := range v.Metrics {
+		if v.Metrics[i].Name == "start_duty" {
+			startDuty = &v.Metrics[i]
 		}
 	}
-	reason := ""
 	for _, s := range v.Skipped {
 		if s.Name == "start_duty" {
-			reason = s.Reason
+			t.Errorf("start_duty is skipped (%q), want it scored: the fan has stopped before the ramp_up", s.Reason)
 		}
 	}
-	if reason != "the fan is running before the ramp_up" {
-		t.Errorf("start_duty skip reason = %q, want %q", reason, "the fan is running before the ramp_up")
+	if startDuty == nil || !startDuty.Pass {
+		t.Errorf("start_duty %+v, want it scored and passing on the 60 s first rest", startDuty)
 	}
 	var rms, stop *Metric
 	failing := 0
@@ -90,6 +92,6 @@ func TestVerifyEnteredRunning(t *testing.T) {
 	if !rms.Pass || !stop.Pass {
 		t.Errorf("rms_windowed pass %v, stop_duty pass %v, want both to pass", rms.Pass, stop.Pass)
 	}
-	t.Logf("host twin verdict: pass %v, failing %d, rms_windowed %.2f (limit %.2f), stop_duty %g, start_duty skipped: %s",
-		v.Pass, failing, rms.Value, rms.Limit, stop.Value, reason)
+	t.Logf("host twin verdict: pass %v, failing %d, rms_windowed %.2f (limit %.2f), stop_duty %g, start_duty %g (limit %g)",
+		v.Pass, failing, rms.Value, rms.Limit, stop.Value, startDuty.Value, startDuty.Limit)
 }

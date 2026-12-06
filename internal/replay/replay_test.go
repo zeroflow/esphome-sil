@@ -61,18 +61,18 @@ func TestReplayDeterministic(t *testing.T) {
 	}
 }
 
-// TestReplayTickIndependent (RESEARCH Finding 2): over the whole 1205 s default plan the cumulative pulse
+// TestReplayTickIndependent (RESEARCH Finding 2): over the whole 1245 s default plan the cumulative pulse
 // count at a 100 ms tick and at the 10 ms tick differ by at most one pulse at every common 100 ms point.
 func TestReplayTickIndependent(t *testing.T) {
 	p := arctic(t)
 	s, total := defaultPlanScript()
-	if total != 1205*time.Second {
-		t.Fatalf("default plan lasts %v, want 1205 s", total)
+	if total != 1245*time.Second {
+		t.Fatalf("default plan lasts %v, want 1245 s", total)
 	}
 	coarse := replay.Run(p, s, replay.Options{Port: 1, Seed: 3, Tick: 100 * time.Millisecond, End: total, CountsOnly: true})
 	fine := replay.Run(p, s, replay.Options{Port: 1, Seed: 3, Tick: model.Tick, End: total, CountsOnly: true})
-	if len(coarse.Pulses) != 12051 || len(fine.Pulses) != 120501 {
-		t.Fatalf("pulse series have %d and %d points, want 12051 and 120501", len(coarse.Pulses), len(fine.Pulses))
+	if len(coarse.Pulses) != 12451 || len(fine.Pulses) != 124501 {
+		t.Fatalf("pulse series have %d and %d points, want 12451 and 124501", len(coarse.Pulses), len(fine.Pulses))
 	}
 	if fine.Pulses[len(fine.Pulses)-1] < 10000 {
 		t.Fatalf("only %d pulses over the plan, the bound would prove little", fine.Pulses[len(fine.Pulses)-1])

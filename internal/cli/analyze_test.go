@@ -21,7 +21,7 @@ const (
 	idealFanV1  = "../../testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml"
 	tracerSeed  = "21"
 	otherSeed   = "22"
-	tracerLines = 12153
+	tracerLines = 12553
 )
 
 // readFile fails the test when the file cannot be read.
@@ -47,8 +47,8 @@ func TestFanAnalyzeTracer(t *testing.T) {
 		}
 		o := r.object(t)
 		for k, want := range map[string]any{
-			"out": a, "plan": "default", "segments": float64(102), "samples": float64(12050),
-			"duration_s": float64(1205), "seed": float64(21), "sample_ms": float64(100), "port": float64(1),
+			"out": a, "plan": "default", "segments": float64(102), "samples": float64(12450),
+			"duration_s": float64(1245), "seed": float64(21), "sample_ms": float64(100), "port": float64(1),
 		} {
 			if o[k] != want {
 				t.Errorf("%s = %v, want %v", k, o[k], want)
@@ -95,8 +95,8 @@ func TestFanAnalyzeTracer(t *testing.T) {
 				}
 			}
 		}
-		if kinds["hdr"] != 1 || kinds["cmd"] != 102 || kinds["s"] != 12050 {
-			t.Errorf("line kinds = %v, want 1 hdr, 102 cmd, 12050 s", kinds)
+		if kinds["hdr"] != 1 || kinds["cmd"] != 102 || kinds["s"] != 12450 {
+			t.Errorf("line kinds = %v, want 1 hdr, 102 cmd, 12450 s", kinds)
 		}
 		// One s line of a whole second after the first gate carries a reading, the 100 ms ones do not.
 		var withR int
@@ -107,8 +107,8 @@ func TestFanAnalyzeTracer(t *testing.T) {
 				withR++
 			}
 		}
-		if withR != 1205 {
-			t.Errorf("%d sample lines carry r, want 1205 (every whole second from the first gate on)", withR)
+		if withR != 1245 {
+			t.Errorf("%d sample lines carry r, want 1245 (every whole second from the first gate on)", withR)
 		}
 	})
 

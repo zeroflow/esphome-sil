@@ -357,14 +357,7 @@ func TestRecoveryHoldFan(t *testing.T) {
 			for _, path := range []string{"start.duty", "start.delay_s", "dynamics.coast_tau_s"} {
 				assertUnobservable(t, f.res, path)
 			}
-			for _, c := range []struct {
-				name      string
-				got, want float64
-			}{{"tau_up", p.TauUp, truth.TauUp}, {"tau_down", p.TauDown, truth.TauDown}} {
-				if rel := math.Abs(c.got-c.want) / c.want; rel > 0.15 {
-					t.Errorf("%s: %s %g is %.1f %% from %g (band 15 %%)", who, c.name, c.got, rel*100, c.want)
-				}
-			}
+			checkHoldTaus(t, seed, who, p, truth)
 			for dir, c := range map[string]model.Curve{"up": p.Curve.Up, "down": p.Curve.Down} {
 				if len(c) == 0 || c[0].Duty != 0 || !within(c[0].RPM, 450, 30) {
 					t.Errorf("%s: curve.%s starts %v, want duty 0 within 30 rpm of 450", who, dir, c)
@@ -375,6 +368,94 @@ func TestRecoveryHoldFan(t *testing.T) {
 			}
 			checkFlatNotMeasured(t, who, f.res)
 		})
+	}
+}
+
+// holdKnown are the hold-fan (Noctua) misses carried by a maintainer decision, by seed: Decision (07.1-04 Task 2
+// gate) plan-keep-carry. The default plan's first rest is 60 s since 07.1-04 and the Noctua's seed 21 fit puts
+// tau_up at 1.178 against 1 (17.8 %, band 15 %); the other seeds stay within band (0.91 to 1.00 on seeds 22 to
+// 26), so it is a noise realisation and not a bias. An entry names the path, the value the recorded fit wrote
+// and the kind of the miss (WhyPrefix): it carries that miss only, so another path, another seed, another
+// value or another kind still fails. The band (15 %), the seeds and every other value are as they were (P-09).
+// twinKnown and the Arctic's knownRecoveryMisses stay empty.
+var holdKnown = map[uint64][]KnownMiss{
+	21: {{Path: "dynamics.tau_up_s", Fitted: 1.178, WhyPrefix: "out of band: "}},
+}
+
+// holdVerdict classifies one hold-fan tau against truth for a seed: "ok" (within 15 %), "cleared" (within band
+// and listed in holdKnown), "known" (a listed miss: same path, same kind, the recorded value to its four printed
+// digits), "changed" (listed, but another value or kind) or "miss" (not listed). why describes an out-of-band
+// value.
+func holdVerdict(seed uint64, name, path string, got, want float64) (verdict, why string) {
+	var known *KnownMiss
+	for i, k := range holdKnown[seed] {
+		if k.Path == path {
+			known = &holdKnown[seed][i]
+		}
+	}
+	rel := math.Abs(got-want) / want
+	if rel <= 0.15 {
+		if known != nil {
+			return "cleared", fmt.Sprintf("%s %g is within band now (%.1f %%)", name, got, rel*100)
+		}
+		return "ok", ""
+	}
+	why = fmt.Sprintf("out of band: %s %g is %.1f %% from %g (band 15 %%)", name, got, rel*100, want)
+	switch {
+	case known == nil:
+		return "miss", why
+	case !strings.HasPrefix(why, known.WhyPrefix) || math.Abs(got-known.Fitted) > 0.0005:
+		return "changed", why
+	}
+	return "known", why
+}
+
+// checkHoldTaus judges tau_up and tau_down of a hold-fan fit against truth within 15 % on every seed; a miss
+// listed in holdKnown for the seed is logged as known and does not fail, a cleared one is logged.
+func checkHoldTaus(t *testing.T, seed uint64, who string, p, truth model.Params) {
+	t.Helper()
+	for _, c := range []struct {
+		name, path string
+		got, want  float64
+	}{
+		{"tau_up", "dynamics.tau_up_s", p.TauUp, truth.TauUp},
+		{"tau_down", "dynamics.tau_down_s", p.TauDown, truth.TauDown},
+	} {
+		switch v, why := holdVerdict(seed, c.name, c.path, c.got, c.want); v {
+		case "miss":
+			t.Errorf("%s: %s", who, why)
+		case "changed":
+			t.Errorf("%s: %s (the carried miss changed value or kind)", who, why)
+		case "known":
+			t.Logf("%s: known miss (D-06 deviation, 07.1-04 plan-keep-carry): %s", who, why)
+		case "cleared":
+			t.Logf("%s: known miss CLEARED: %s; remove its holdKnown entry", who, why)
+		}
+	}
+}
+
+// TestHoldKnownCarriesOnlyItsMiss: the carried Noctua miss (seed 21, tau_up 1.178) is carried and nothing else:
+// another seed, another path, a worse or different value and a different kind all still fail, and a value back
+// in band reads as cleared.
+func TestHoldKnownCarriesOnlyItsMiss(t *testing.T) {
+	for _, c := range []struct {
+		why        string
+		seed       uint64
+		name, path string
+		got, want  float64
+		verdict    string
+	}{
+		{"the carried miss", 21, "tau_up", "dynamics.tau_up_s", 1.178, 1, "known"},
+		{"the same miss on another seed", 22, "tau_up", "dynamics.tau_up_s", 1.178, 1, "miss"},
+		{"another path on the same seed", 21, "tau_down", "dynamics.tau_down_s", 2.9, 2.5, "miss"},
+		{"worse on the same seed", 21, "tau_up", "dynamics.tau_up_s", 1.25, 1, "changed"},
+		{"better but still out of band", 21, "tau_up", "dynamics.tau_up_s", 1.16, 1, "changed"},
+		{"back within band", 21, "tau_up", "dynamics.tau_up_s", 1.1, 1, "cleared"},
+		{"an ordinary seed within band", 22, "tau_up", "dynamics.tau_up_s", 1.0, 1, "ok"},
+	} {
+		if got, why := holdVerdict(c.seed, c.name, c.path, c.got, c.want); got != c.verdict {
+			t.Errorf("%s: verdict %q (%s), want %q", c.why, got, why, c.verdict)
+		}
 	}
 }
 

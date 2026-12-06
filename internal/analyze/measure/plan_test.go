@@ -49,7 +49,7 @@ func TestPlanBuiltins(t *testing.T) {
 		name string
 		segs int
 		secs float64
-	}{{d, "default", 102, 1205}, {h, "holdout", 97, 1135}} {
+	}{{d, "default", 102, 1245}, {h, "holdout", 97, 1135}} {
 		if c.p.Name != c.name || len(c.p.Segments) != c.segs || total(c.p) != c.secs {
 			t.Errorf("%s: %d segments, %g s; want %d, %g", c.p.Name, len(c.p.Segments), total(c.p), c.segs, c.secs)
 		}
