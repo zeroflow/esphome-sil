@@ -21,7 +21,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 ## 4. Plans and dry run
 
 - [x] 4.1 Write `CAL/gen-plan-rich.go` (`//go:build ignore`, no clock) that writes plan `cal-rich` for a seed, as design.md decision 1 describes. The seed and generator commit go in the plan's header comment. Generate `CAL/plan-rich-c1.toml` (seed 1) and `CAL/plan-rich-c2.toml` (seed 2). Verify: a test next to `TestCalibrationPlansDeriveFromBuiltins` loads both and checks the spec `fan-calibration` "Rich calibration plan" scenarios (structure, limits, identical non-random parts), and re-running the generator gives byte-identical files.
-- [ ] 4.2 Dry run each plan offline:
+- [x] 4.2 Dry run each plan offline:
 
   ```
   sil fan-analyze simulate --seed 1 --plan CAL/plan-rich-c1.toml CAL/fit-r1.toml --out reports/p12/sim-c1.ndjson
