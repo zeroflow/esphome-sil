@@ -57,6 +57,16 @@ commit `55caaa3`; the header says `+dirty`) and a quiet bench before the run (no
 0 holes, 1,507,193 B, 1385 s; the preflight read port 1 settled at about 2000 rpm and ports 2-4 at 0. Repeatability pass
 (PD-05): not a fit input (PD-06).
 
+### `arctic-p12-pro-cal-holdout-r1.ndjson` (Phase 8, plan 08-05)
+
+Held-out recording, plan `cal-holdout` (`analyze/calibration/arctic-p12-pro-pst-ln/plan-holdout.toml`: the built-in
+holdout plan with every `step` and `repeat` dwell at 25 s, PD-03), recorded on 2026-12-07 after the pre-registration commit
+`b528e10` (the tolerance file exists in git before this recording does, F-09); never fitted. Same board, measuring firmware
+(`fw=c6-2026.10.1`, not reflashed) and fan as r1..r3, taken with the frozen `sil` built at commit `3cf9b5d` (the header says
+`+dirty`: unrelated planning files were modified) and a quiet bench before the run (holder off, no other API client).
+97 segments, 1320 s, 26400 samples at 50 ms, 0 holes, 1,436,485 B; the preflight read port 1 settled at about 1985 rpm and
+ports 2-4 at 0. It is judged once, against `fit-r1.toml` and `tolerance.toml` (verdict in 08-FINDINGS.md `## Verdict (08-05)`).
+
 ## Files
 
 Each line is `sha256  file`; the plan, segment count and size are in the second column.
@@ -68,6 +78,7 @@ d6705e1a148d86945f6d1a29884a4a9bac9224aa7aa7064c374e3c6bc27e55b6  arctic-p12-hol
 d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4  arctic-p12-pro-cal-default-r1.ndjson
 f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7  arctic-p12-pro-cal-default-r2.ndjson
 6036e8c0fa7c86b3066a32b92589c962f7e7d7b8fa4b11b4c9189faec574f23d  arctic-p12-pro-cal-default-r3.ndjson
+6eda0941095ee68dd042a915a3dbe60d01c64e8584f1eca786ff83fc7b2adce7  arctic-p12-pro-cal-holdout-r1.ndjson
 ```
 
 | File | Plan | Segments | Samples | Holes | Duration | Size |
@@ -78,6 +89,7 @@ f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7  arctic-p12-pro
 | `arctic-p12-pro-cal-default-r1.ndjson` | cal-default | 102 | 27700 | 0 | 1385 s | 1,507,193 B |
 | `arctic-p12-pro-cal-default-r2.ndjson` | cal-default | 102 | 27700 | 0 | 1385 s | 1,507,193 B |
 | `arctic-p12-pro-cal-default-r3.ndjson` | cal-default | 102 | 27700 | 0 | 1385 s | 1,507,193 B |
+| `arctic-p12-pro-cal-holdout-r1.ndjson` | cal-holdout | 97 | 26400 | 0 | 1320 s | 1,436,485 B |
 
 ## Rules
 

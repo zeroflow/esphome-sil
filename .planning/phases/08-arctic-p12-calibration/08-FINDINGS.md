@@ -238,3 +238,134 @@ Derived values per family, beside the project default. The default columns are r
 In-sample verdict against this tolerance (`reports/08/verify-r1-registered.json`; labelled in-sample, `holdout: false`, information only, not the verdict of CAL-02): FAIL, 19 of 37 metrics, no metric skipped. Failing: `steady_down_0.9`, `steady_down_0.8`, `steady_down_0.7`, `steady_down_0.6`, `steady_down_0.5`, `steady_down_0.4`, `steady_up_0.1`, `steady_up_0.15` (66 rpm), `steady_up_0.3`, `steady_up_0.4`, `steady_up_0.5`, `steady_up_0.6`, `steady_up_0.7`, `steady_up_0.8`, `steady_up_0.9`, `steady_up_1`, `steady_bias_down` (0.00886 against 0.005), `start_duty_rms` (82.22 against 30.36) and `rms_windowed` (55.92 against 35.43). Against the provisional default the same recording fails 3 of 35 (see above; the two t90 steps that `min_step_rpm` 500 skipped are scored at 310, hence 37 metrics here): the derived steady floor of 13 rpm (limit 13.51) is far tighter than the default's 60 rpm, and the fit's in-sample steady residuals are 13.75 to 21 rpm over most of the sweep. That is recorded as measured; the tolerance is not touched (P-04).
 
 Committed before the hold-out recording exists (F-09).
+
+## Verdict (08-05)
+
+Pre-registration commit: `b528e100fb52eea4d0578fbf4b215ef14f3ec9df` (`feat(08-05): pre-registered tolerance of the P12 Pro from the repeatability pass (PD-05, F-09)`), commit time 2026-12-07T18:23:17Z, an ancestor of the commit that adds the hold-out fixture. Hold-out run started 2026-12-07T18:23:25Z (`reports/08/holdout.started`), eight seconds after it, and the run finished with exit 0 (1320 s, 97 segments, 26400 samples, 0 holes, gaps 0; preflight port 1 settled at 1984.8 rpm in band [1400, 2600], ports 2-4 at 0; stock-tach cross-check -0.64 %). No retry was needed; no `.invalid` file exists.
+
+Hold-out recording `testdata/real/arctic-p12-pro-cal-holdout-r1.ndjson`, sha256 `6eda0941095ee68dd042a915a3dbe60d01c64e8584f1eca786ff83fc7b2adce7`, plan `cal-holdout`. Judged once: `sil fan-analyze verify fit-r1.toml <hold-out> --tolerance tolerance.toml` with the frozen binary `reports/08/sil-0805` (commit `3cf9b5d7577b0f3919398e3975adce8703e9a77e`), exit 1. Verdict: `holdout: true`, `tolerance.provisional: false`, tolerance sha256 `403c2868ba3385a76ad737c72fc09d4577349ff7a8dacb0662bc0a18a488d8e9`, fit `fit-r1.toml` (recording_sha256 of r1, `d6f5f50d...`, which differs from the hold-out's). 36 metrics, 17 failing, 1 skipped. `TestCalibrationHoldoutVerdict` pins exactly this outcome.
+
+Repeat-block repeatability of the hold-out itself (from its own repeat block): steady 1.238 rpm, rms 7.360 rpm, t90 0.3028 s, 3 pairs. The registered limits are max(floor, k x repeatability): steady 13.62 rpm, t90 5.45 s, start_duty_rms and stop_duty_rms 30 rpm, rms_windowed 32 rpm (k x repeatability 25.76 rpm is below the floor).
+
+| Metric | Value | Limit | Floor | k | Repeatability | Pass |
+|--------|-------|-------|-------|---|---------------|------|
+| `steady_down_0.85` | 18 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.75` | 19.47 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.65` | 21.04 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.55` | 24 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.45` | 16.49 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.35` | 16.46 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_down_0.25` | 1.458 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `steady_down_0.18` | 6.548e-11 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `steady_down_0.12` | 1.419e-10 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `steady_up_0.12` | 42 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.18` | 17.99 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.25` | 6 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `steady_up_0.35` | 19.56 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.45` | 18 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.55` | 18 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.65` | 10.47 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `steady_up_0.75` | 15 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.85` | 19.53 rpm | 13.62 | 13 | 11 | 1.238 | **FAIL** |
+| `steady_up_0.95` | 4.509 rpm | 13.62 | 13 | 11 | 1.238 | pass |
+| `t90_step1_0.95_0.45` | 2.3 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step2_0.45_0.8` | 0.5 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step3_0.8_0.22` | 1.3 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step4_0.22_0.6` | 2.5 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step5_0.6_1` | 1.5 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step6_1_0.35` | 2.5 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step7_0.35_0.7` | 0.1 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step8_0.7_0.15` | 0.3 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `t90_step9_0.15_0.5` | 3.8 s | 5.45 | 3.2 | 18 | 0.3028 | pass |
+| `start_latency` | 0.2 s | 0.21 | 0.21 | 0 | 0 | pass |
+| `steady_bias_up` | 0.01405 fraction | 0.005 | 0.005 | 0 | 0.001105 | **FAIL** |
+| `steady_bias_down` | 0.009951 fraction | 0.005 | 0.005 | 0 | 0.001154 | **FAIL** |
+| `start_duty` | 0 duty | 0.01 | 0.01 | 0 | 0 | pass |
+| `stop_duty` | 0 duty | 0.01 | 0.01 | 0 | 0 | pass |
+| `start_duty_rms` | 87.64 rpm | 30 | 30 | 3 | 7.36 | **FAIL** |
+| `stop_duty_rms` | 14.11 rpm | 30 | 30 | 3 | 7.36 | pass |
+| `rms_windowed` | 60.54 rpm | 32 | 32 | 3.5 | 7.36 | **FAIL** |
+
+Skipped (1): `t90_step10_0.5_0.3`, "the replay moves 293 rpm, under t90.min_step_rpm 310".
+
+### Attribution of every failing metric
+
+Every failing metric is classified F-04 (model form: rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`), F-02 (thresholds the fit cannot observe) or new. The classification is a reading of the measured traces and of the sign pattern of the residuals, not a model experiment: no model iteration happens in this phase (maintainer decision 2026-12-07). Numbers below come from the hold-out and from the in-sample recording r1 (`reports/08/sweep-holdout.txt`, `sweep-r1.txt`, `attrib-holdout.json`, `attrib-r1.json`), computed with the scorer's own windows and replay by a throwaway test that was not committed; it reproduces the verdict's `rms_windowed` exactly (60.537 hold-out, 55.920 in-sample).
+
+- **`steady_down_0.85`, `0.75`, `0.65`, `0.55`, `0.45`, `0.35`** (16.5 to 24.0 rpm against 13.62): F-04. Signed residual (measured minus model) is -18.0, -19.5, -21.0, -24.0, -16.5, -16.5 rpm: the model's 5 s tail sits above the measured one at every failing point. The in-sample sweep shows the same sign and size at the fit's own knots (-13.1 to -16.1 rpm for duty 0.3 to 0.9), so this is not a day-to-day shift. It is consistent with the single first-order lag (tau 4.9 s fitted) not having settled in a 15 s sweep dwell, while the real fan has (about 170 rpm step x exp(-12.5 s / 4.9 s) = 13 rpm). Rate-limited acceleration, not a curve error.
+- **`steady_up_0.35`, `0.45`, `0.55`, `0.75`, `0.85`** (15.0 to 19.6 rpm): F-04, the mirror image. Residual +19.6, +18.0, +18.0, +15.0, +19.5 rpm (the model's tail is below the measured one); in-sample at the knots +13.8 to +18.0 rpm. Same cause.
+- **`steady_up_0.12`** (42.0 rpm, +42 residual) **and `steady_up_0.18`** (18.0 rpm, -18 residual): F-04, flat low end of `curve.up`. The fit's `curve.up` is flat at 589 rpm for duty 0.09 to 0.2, while the real sweep reads 582 and 567 rpm at 0.12 and 0.18 here and 561, 522 and 582 rpm at 0.10, 0.15 and 0.20 in r1: a non-monotonic plateau that a monotone knot table cannot follow (in-sample `steady_up_0.15` was already -66 rpm). Not F-02: 0.12 is 0.035 above the fitted `start.duty` 0.085, outside the 0.03 threshold margin, and the threshold metrics themselves pass (below).
+- **`steady_bias_up`** (0.01405 against 0.005) **and `steady_bias_down`** (0.009951): F-04, same cause as the steady points. The bias is the mean signed relative steady error of the points outside the threshold margin: +1.4 % going up, -1.0 % going down, which is the +15 to +20 rpm and -16 to -24 rpm pattern above expressed as a fraction. In-sample `steady_bias_down` was 0.008862 and failed as well.
+- **`start_duty_rms`** (87.64 rpm against 30): F-04, start from rest (start kick, rate-limited acceleration from rest, first-pulse latency). In-sample the same metric was 82.22 rpm. `start_latency` passes narrowly (0.2 s against 0.21 s), so the first-pulse time is not the main part; the rms is carried by the acceleration out of rest. This one is a reading, not a decomposition: `start_duty_rms` is the rms over the whole `start` segment (no after-step exclusion), a different slice from the `rms_windowed` roles below.
+- **`rms_windowed`** (60.54 rpm against 32): F-04. Squared error by segment role and by time since the command follows. Of the whole squared error, the roles F-04 names carry the larger part, see the `F-04 share` line.
+
+| Role | Windows | Share of squared error | rms (rpm) | Mean residual (measured minus model, rpm) |
+|------|---------|------------------------|-----------|--------------------------------------------|
+| `step` | 480 | 23.0 % | 65.5 | -14.6 |
+| `ramp_up` | 260 | 22.2 % | 87.5 | +2.4 |
+| `sweep_up` | 280 | 21.4 % | 82.7 | +19.8 |
+| `lead` | 38 | 14.3 % | 183.4 | +158.7 |
+| `top` | 38 | 7.8 % | 135.2 | -77.4 |
+| `repeat` | 288 | 7.0 % | 46.6 | -8.7 |
+| `start` | 48 | 1.9 % | 59.4 | +53.1 |
+| `sweep_down` | 312 | 1.4 % | 20.2 | +2.9 |
+| `ramp_down` | 290 | 0.9 % | 16.4 | +0.5 |
+| `rest` | 274 | 0.2 % | 7.5 | -0.9 |
+| `stop` | 138 | 0.1 % | 9.2 | -1.1 |
+
+By time since the command that opened the segment: up to 3 s 26.1 %, 3 to 8 s 57.9 %, over 8 s 16.0 %. (2446 windows; the windows within 1 s after a command are already excluded by the metric. The in-sample r1 split is similar: step 21.0 %, ramp_up 24.6 %, sweep_up 23.0 %, lead 9.3 %, top 7.9 %, repeat 9.1 %, start 1.9 %, down and rest roles 3.2 %.)
+
+- **Thresholds (F-02):** none of the failing metrics is a threshold metric. `start_duty` and `stop_duty` both pass with a difference of 0 against 0.01, and no failing point carries the near-threshold flag. `start.duty` stays the `unobservable` stand-in from the base (0.085) and `stop.duty` the fit's `measured` 0.08 (PD-02 as amended).
+- **New class:** none. No F-08-NN finding is opened.
+- **Passing, for the record:** all 9 scored t90 steps (0.1 to 3.8 s against 5.45 s), `start_latency`, `start_duty`, `stop_duty`, `stop_duty_rms` (14.11 rpm), and the steady points `steady_down_0.25`, `0.18`, `0.12` and `steady_up_0.25`, `0.65`, `0.95`.
+
+Outcome (08-05): fail: rms_windowed, start_duty_rms, steady_bias_down, steady_bias_up, steady_down_0.35, steady_down_0.45, steady_down_0.55, steady_down_0.65, steady_down_0.75, steady_down_0.85, steady_up_0.12, steady_up_0.18, steady_up_0.35, steady_up_0.45, steady_up_0.55, steady_up_0.75, steady_up_0.85
+
+Route (08-05): F-04 model form to decimal phase 8.1; this hold-out is spent; 8.1 judges a new hold-out against tolerance sha256 403c2868ba3385a76ad737c72fc09d4577349ff7a8dacb0662bc0a18a488d8e9; criterion 3 not met in Phase 8 (maintainer decision 2026-12-07, "Measure, 8.1 on fail")
+
+F-04 share (08-05): rms_windowed squared error by segment role on the hold-out: after-step acceleration (`step` 23.0 % + `repeat` 7.0 %) 30.0 %, start from rest (`start`) 1.9 %, the other upward-acceleration roles (`ramp_up` 22.2 %, `sweep_up` 21.4 %, `lead` 14.3 %, `top` 7.8 %) 65.7 %, downward and rest roles (`ramp_down`, `sweep_down`, `stop`, `rest`) 2.6 %; 84.0 % of the squared error lies in windows up to 8 s after a command (in-sample r1: 30.1 % step and repeat, 1.9 % start, 64.8 % other upward roles, 3.2 % downward and rest).
+
+### Observations for the review (not findings, no verdict)
+
+- The registered steady limit (13.62 rpm) is below what the fit reaches on its own recording: in-sample the fit already fails 16 of its 21 steady points, at its own knots, with 13.75 to 21.1 rpm (and `steady_up_0.15` at 66 rpm), see `## Tolerance (pre-registered, 08-05)`. The floor comes from the run-to-run pair values (6 rpm, one count of the 5 s tail), not from the model error of the lag form, so a fit of this model form cannot pass the steady family on any recording of this plan. That is stated, not acted on: the tolerance is frozen (P-04) and 8.1 judges against the same file.
+- Fitted values far from the priors, as 08-01 recorded them: tau_up 4.892 s and tau_down 4.952 s (priors 1.0 and 2.5), coast_tau 0.259 s (prior 5.0), start.delay 0.023 s (prior 0.3), tach.noise_rpm 4.9, `curve.up` flat at 589 rpm for duty 0.09 to 0.2. The large `lead` (+158.7 rpm) and `top` (-77.4 rpm) residuals of the attribution above are consistent with the same slow fitted lag; that is a reading, not a test (the `lead` windows say the model is slower than the fan on the way up; why `top` runs the other way is not examined here).
+- The in-sample verdict of the same fit against the same tolerance fails 19 of 37 metrics (information only), and against the provisional DefaultTolerance 3 of 35.
+
+### Holder lines (reports/08/holder-events.txt, naming 08-05, verbatim)
+
+```
+Holder (08-05, task 2): off (before the hold-out)
+Holder (08-05, task 2): on (after the hold-out run)
+```
+
+### Promotion preview
+
+`reports/08/promoted-preview.toml` is `fit-r1.toml` with the comment header, `measured.tolerance` and the provenance entry of `measured.tolerance` changed, nothing else (diff of `reports/08/promoted-preview.diff`, timestamps of the two file headers dropped); it loads (`sil fan-analyze verify` accepts it). `stop.duty` stays `measured` and `start.duty` `unobservable`, as fit-r1.toml has them (PD-02 as amended). 08-06 commits exactly this content as `fans/arctic-p12-pro-pst-ln.toml`, only if the review below allows it. The substitution under which it would be promoted is the `Substitution (PD-01, approved 2026-12-07)` line of `## Bench (gate items 1-3)`; it is not restated here.
+
+```diff
+@@ -1,5 +1,7 @@
+-# Written by sil fan-analyze fit; review it and its report before promoting it into the library (D-09).
+-# Every value carries a provenance entry in [provenance].
++# Fan: ARCTIC P12 Pro PST LN (5-pack ACFAN00350A, single-fan page ACFAN00343A), measured on the Rev 4.0 B-sample (ESP32-C6).
++# Campaign: Phase 8 (analyze/calibration/arctic-p12-pro-pst-ln): fitted from r1 of plan cal-default, tolerance pre-registered
++# from r1..r3, judged once on the held-out recording of plan cal-holdout. PD-01 (08-FINDINGS.md): it replaces the plain Arctic
++# P12 PWM PST as the library default. Written by sil fan-analyze fit; every value carries a provenance entry in [provenance].
+ schema = 2
+ name = "ARCTIC P12 Pro PST LN"
+ 
+@@ -41,7 +43,7 @@
+ board = "wifi-fancontroller-rev4.0b"
+ esphome = "2026.10.1"
+ recording_sha256 = "d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4"
+-tolerance = "unverified"  # assumed
++tolerance = "tolerance.toml sha256 403c2868ba3385a76ad737c72fc09d4577349ff7a8dacb0662bc0a18a488d8e9: fail on arctic-p12-pro-cal-holdout-r1.ndjson"  # measured
+ 
+ [provenance]
+ "stop.duty" = "measured"
+@@ -57,4 +59,4 @@
+ "datasheet.airflow_m3h" = "datasheet:arctic_page"
+ "datasheet.power_w" = "datasheet:arctic_page"
+ "datasheet.ref_rpm" = "datasheet:arctic_page"
+-"measured.tolerance" = "assumed"
++"measured.tolerance" = "measured"
+```
