@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 08
 current_phase_name: Arctic P12 Calibration
 status: executing
-stopped_at: Completed 08-01-PLAN.md
-last_updated: "2026-12-07T16:40:41.606Z"
+stopped_at: Completed 08-02-PLAN.md
+last_updated: "2026-12-07T17:16:44.337Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 08 execution started
-state_head: 37a9214d32d578e8c83110e21c79d459721ffd33
+state_head: 4d1c38fedd53ef3abecf42a041a28423260e6733
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 62
-  completed_plans: 55
+  completed_plans: 56
   percent: 67
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 08 (Arctic P12 Calibration) — EXECUTING
-Plan: 2 of 8
+Plan: 3 of 8
 Status: Ready to execute
 Last activity: 2026-12-07 — Phase 08 execution started
 
@@ -156,6 +156,7 @@ Progress: [███████░░░] 67%
 | Phase 07.1 P04 | 140min | 4 tasks | 13 files |
 | Phase 07.1 P03 | 25min | 3 tasks | 9 files |
 | Phase 08 P01 | 110min | 3 tasks | 14 files |
+| Phase 08 P02 | 35 min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -371,6 +372,7 @@ Recent decisions affecting current work:
 - [Phase 07.1]: 07.1-03: ANLZ-07 is Partial (host leg not clean on the final code: tach.noise_rpm and two t90 truth misses; stop.duty measured), owner Phase 8; 07.1 closes with nothing owned by it
 - [Phase 08]: PD-02 amended by the maintainer 2026-12-07: stop.duty is measured in fit-r1.toml, start.duty the only unobservable threshold; promoted file inherits start.duty unobservable and stop.duty measured unchanged (08-FINDINGS.md Decision amendments)
 - [Phase 08]: 08-01: r1, r2, r3 of cal-default recorded and committed (27700 samples, 0 holes each); fit-r1 in-sample FAIL 3/35 against provisional tolerance (information only)
+- [Phase 08]: 08-02: the synthetic Arctic is a byte copy in testdata/fans-synthetic (sha256 e33c9afc...), pinned by TestSyntheticArcticPinned; every analyze, replay, engine, CLI, fanlib and uitest reader re-pointed, so the PD-01 swap in 08-06 moves no synthetic number — Byte identity means no re-pointed test needed a changed number (P-13); proven by a worktree without fans/arctic-p12-pwm-pst.toml
 
 ### Pending Todos
 
@@ -434,8 +436,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-07T16:40:41.517Z
-Stopped at: Completed 08-01-PLAN.md
+Last session: 2026-12-07T17:16:44.253Z
+Stopped at: Completed 08-02-PLAN.md
 Resume file: None
 
 ## Needs Human
