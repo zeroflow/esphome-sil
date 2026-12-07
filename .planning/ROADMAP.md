@@ -278,14 +278,14 @@ Plans:
   3. `sil fan-analyze verify` on a held-out recording that was not used in the fit returns pass within the stated tolerance.
   4. The maintainer checks `report.html` (measured vs. model for sweep, step and start/stop, fitted parameters, verdict) and accepts it; the Noctua NF-A12x25 entry stays marked `assumed` (CAL-03 deferred to v0.3).
 
-**Plans**: 3/8 plans executed (4 waves: 01 ∥ 02 ∥ 04 ∥ 08 → 03 ∥ 05 → 06 → 07)
+**Plans**: 4/8 plans executed (4 waves: 01 ∥ 02 ∥ 04 ∥ 08 → 03 ∥ 05 → 06 → 07)
 
 Plans:
 **Wave 1**
 - [x] 08-01-PLAN.md — Tracer (bench): P12 Pro PST LN campaign inputs committed first, fan substitution (PD-01), the "Measure, 8.1 on fail" decision and the maintainer-accepted quiet bench (in-repo 0 % holder) recorded in 08-FINDINGS.md before r1, frozen `reports/08/sil` for r1..r3, gate 2 preflight probe (blocking, stops on mismatch), real r1 → fit → verify → report, repeatability pass r2/r3 committed as fixtures; decision register PD-01..PD-10
 - [x] 08-02-PLAN.md — Plain P12 kept byte for byte as synthetic truth in testdata/fans-synthetic; every analyze/replay/CLI/uitest test re-pointed
 - [x] 08-04-PLAN.md — `compare.Between`, the pre-registration rule (PD-05) and `sil fan-analyze repeat`
-- [ ] 08-08-PLAN.md — Page, plot, lifecycle and contract-comment tests take the default fan from `fanlib.DefaultFan`; every commit green on the branch (make check, make test-ui), swap side checked by 08-03's dry run
+- [x] 08-08-PLAN.md — Page, plot, lifecycle and contract-comment tests take the default fan from `fanlib.DefaultFan`; every commit green on the branch (make check, make test-ui), swap side checked by 08-03's dry run
 
 **Wave 2** *(blocked on Wave 1 completion)*
 - [ ] 08-03-PLAN.md — e2e pin, meter tests and contract bench name their fan; swap dry run hands the library-fact list to 08-06
@@ -310,4 +310,4 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | Complete    | 2026-12-06 |
-| 8. Arctic P12 Calibration | v0.2.0 | 3/8 | In Progress|  |
+| 8. Arctic P12 Calibration | v0.2.0 | 4/8 | In Progress|  |

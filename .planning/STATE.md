@@ -5,16 +5,16 @@ milestone_name: Real Fans
 current_phase: 08
 current_phase_name: Arctic P12 Calibration
 status: executing
-stopped_at: Completed 08-04-PLAN.md
-last_updated: "2026-12-07T17:45:01.480Z"
+stopped_at: Completed 08-08-PLAN.md
+last_updated: "2026-12-07T18:05:45.127Z"
 last_activity: 2026-12-07
 last_activity_desc: Phase 08 execution started
-state_head: 7c8053bb64bc1151095a3eb449bb04f5271e6e0a
+state_head: b982cc4f2ed26883463cd3f5dfbae45135b355ba
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 62
-  completed_plans: 57
+  completed_plans: 58
   percent: 67
 ---
 
@@ -30,7 +30,7 @@ See: .planning/PROJECT.md (updated 2026-12-06)
 ## Current Position
 
 Phase: 08 (Arctic P12 Calibration) — EXECUTING
-Plan: 4 of 8
+Plan: 5 of 8
 Status: Ready to execute
 Last activity: 2026-12-07 — Phase 08 execution started
 
@@ -158,6 +158,7 @@ Progress: [███████░░░] 67%
 | Phase 08 P01 | 110min | 3 tasks | 14 files |
 | Phase 08 P02 | 35 min | 3 tasks | 14 files |
 | Phase 08 P04 | 30min | 3 tasks | 8 files |
+| Phase 08 P08 | 20 min | 2 tasks | 6 files |
 
 ## Accumulated Context
 
@@ -376,6 +377,7 @@ Recent decisions affecting current work:
 - [Phase 08]: 08-02: the synthetic Arctic is a byte copy in testdata/fans-synthetic (sha256 e33c9afc...), pinned by TestSyntheticArcticPinned; every analyze, replay, engine, CLI, fanlib and uitest reader re-pointed, so the PD-01 swap in 08-06 moves no synthetic number — Byte identity means no re-pointed test needed a changed number (P-13); proven by a worktree without fans/arctic-p12-pwm-pst.toml
 - [Phase 08]: 08-04: Between and DeriveTolerance assemble their own Verdict; compare.go, metrics.go, tolerance.go stay byte-identical (P-09) — the rule only writes files; no scorer change
 - [Phase 08]: 08-04: a derived number a tolerance file cannot hold is ErrNotRepeats (invalid_argument), never clipped — repeat must not write a file that verify would refuse
+- [Phase 08]: 08-08: default-fan test expectations are library expressions (fanlib.DefaultFan, fanMax), every other expected number stays literal
 
 ### Pending Todos
 
@@ -439,8 +441,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-07T17:45:01.392Z
-Stopped at: Completed 08-04-PLAN.md
+Last session: 2026-12-07T18:05:45.042Z
+Stopped at: Completed 08-08-PLAN.md
 Resume file: None
 
 ## Needs Human
