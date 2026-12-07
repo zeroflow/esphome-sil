@@ -12,11 +12,11 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 3. Report graphs and table
 
-- [ ] 3.1 Add the steady-curve plot (spec `fan-report`, "Steady curve graph"), including the note for recordings without sweeps. Verify: a test checks the plot data (points per direction, both model curves) on the golden input; `go test ./internal/analyze/report/` passes after a reviewed `-update` of the golden file.
-- [ ] 3.2 Add the superimposed-step plot with the left-out rule (spec "Superimposed step graph"). Verify: a test checks the normalisation (start about 0, end about 1) and the left-out rule.
-- [ ] 3.3 Add the response-time plot from the same step set (spec "Response time graph"). Verify: a test on a synthetic recording of a one-lag fan shows t50 and t90 independent of step size within 0.3 s.
-- [ ] 3.4 Add the worst-segments table (spec "Worst segments table"). Verify: a test checks the ranking and the 10-row cap.
-- [ ] 3.5 Check offline rendering: generate a report from `testdata/real/arctic-p12-pro-cal-default-r1.ndjson` with `CAL/fit-r1.toml` and open it in headless Chrome as the UI tests do. Verify: all new sections render with data, the console has no errors, and no `http(s)://` resource reference is in the file.
+- [x] 3.1 Add the steady-curve plot (spec `fan-report`, "Steady curve graph"), including the note for recordings without sweeps. Verify: a test checks the plot data (points per direction, both model curves) on the golden input; `go test ./internal/analyze/report/` passes after a reviewed `-update` of the golden file.
+- [x] 3.2 Add the superimposed-step plot with the left-out rule (spec "Superimposed step graph"). Verify: a test checks the normalisation (start about 0, end about 1) and the left-out rule.
+- [x] 3.3 Add the response-time plot from the same step set (spec "Response time graph"). Verify: a test on a synthetic recording of a one-lag fan shows t50 and t90 independent of step size within 0.3 s.
+- [x] 3.4 Add the worst-segments table (spec "Worst segments table"). Verify: a test checks the ranking and the 10-row cap.
+- [x] 3.5 Check offline rendering: generate a report from `testdata/real/arctic-p12-pro-cal-default-r1.ndjson` with `CAL/fit-r1.toml` and open it in headless Chrome as the UI tests do. Verify: all new sections render with data, the console has no errors, and no `http(s)://` resource reference is in the file.
 
 ## 4. Plans and dry run
 

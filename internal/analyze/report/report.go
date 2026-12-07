@@ -111,7 +111,7 @@ func RenderWithVerdict(in Input) ([]byte, *compare.Verdict, error) {
 		v.HasBase, v.BaseVsFitted = true, baseVsFitted(*in.Base, in.Fan)
 	}
 
-	data := dataBlock{Plots: []plotJSON{}}
+	data := dataBlock{Plots: []plotJSON{}, Steady: []steadyJSON{}, Steps: []stepsJSON{}, Resp: []respJSON{}}
 	groups := []struct {
 		prefix, title string
 		rec           *recording.Recording
@@ -120,11 +120,31 @@ func RenderWithVerdict(in Input) ([]byte, *compare.Verdict, error) {
 		if g.rec == nil {
 			continue
 		}
-		grp := plotGroup{Title: fmt.Sprintf("%s (plan %s)", g.title, noLinkText(g.rec.Header.Plan.Name))}
-		for _, p := range buildPlots(g.rec, in.Fan, g.prefix, g.title) {
+		grp := plotGroup{Title: fmt.Sprintf("%s (plan %s)", g.title, noLinkText(g.rec.Header.Plan.Name)), Prefix: g.prefix}
+		s := newSide(g.rec, in.Fan)
+		for _, p := range buildPlots(s, in.Fan, g.prefix, g.title) {
 			data.Plots = append(data.Plots, p.json)
 			grp.Plots = append(grp.Plots, plotRef{ID: p.json.ID, Title: p.json.Title})
 		}
+		if st := s.steadyPlot(in.Fan); st != nil {
+			st.ID = g.prefix + "steady"
+			data.Steady = append(data.Steady, *st)
+			grp.SteadyID = st.ID
+		}
+		traces := s.stepTraces(in.Fan.Tach.NoiseRPM)
+		if st, rp := stepsPlot(traces); st != nil {
+			st.ID, rp.ID = g.prefix+"steps", g.prefix+"resp"
+			data.Steps, data.Resp = append(data.Steps, *st), append(data.Resp, *rp)
+			grp.StepsID, grp.RespID = st.ID, rp.ID
+		}
+		for _, t := range traces {
+			if t.leftOut == "" {
+				grp.StepsDrawn++
+				continue
+			}
+			grp.LeftOut = append(grp.LeftOut, kv3{fmt.Sprint(t.seg + 1), compact(t.fromDuty) + " -> " + compact(t.toDuty), t.because})
+		}
+		grp.Worst = s.worstSegments(g.prefix + "whole")
 		v.Groups = append(v.Groups, grp)
 	}
 	blob, err := json.Marshal(data) // escapes <, > and & so the block cannot end its script element
@@ -263,7 +283,10 @@ func jsonNums(vs []float64, dec int) json.RawMessage {
 // ---- plots ----------------------------------------------------------------------------------------
 
 type dataBlock struct {
-	Plots []plotJSON `json:"plots"`
+	Plots  []plotJSON   `json:"plots"`
+	Steady []steadyJSON `json:"steady"`
+	Steps  []stepsJSON  `json:"steps"`
+	Resp   []respJSON   `json:"resp"`
 }
 
 // plotJSON is one chart of the data block. X is shared by every series of the plot.
@@ -328,10 +351,10 @@ const (
 	winStride = 500 * time.Millisecond
 )
 
-// buildPlots builds the four plots of one recording, in the order sweep_up, sweep_down, step, startstop; a
-// plot whose roles the recording's plan does not have is left out.
-func buildPlots(rec *recording.Recording, fan model.Params, prefix, group string) []builtPlot {
-	s := newSide(rec, fan)
+// buildPlots builds the five plots of one recording, in the order sweep_up, sweep_down, step, startstop,
+// whole; a plot whose roles the recording's plan does not have is left out. whole is every span, the plot
+// the worst-segments table links into.
+func buildPlots(s side, fan model.Params, prefix, group string) []builtPlot {
 	var out []builtPlot
 	add := func(p *plotJSON) {
 		if p != nil {
@@ -348,6 +371,7 @@ func buildPlots(rec *recording.Recording, fan model.Params, prefix, group string
 	add(s.sweepPlot("sweep_down", recording.RoleSweepDown, "Sweep down, rate over the end of each dwell", down))
 	add(s.timePlot("step", "Duty steps, 1 s rate every 0.5 s", recording.RoleStep))
 	add(s.timePlot("startstop", "Start and stop, 1 s rate every 0.5 s", recording.RoleStart, recording.RoleStop))
+	add(s.timePlot("whole", "Whole recording, 1 s rate every 0.5 s"))
 	return out
 }
 
@@ -384,14 +408,15 @@ func (s side) sweepPlot(id, role, title string, curve model.Curve) *plotJSON {
 	return finish(&plotJSON{ID: id, Title: title, Kind: "sweep", XLabel: "duty", YLabel: "rpm"}, decDuty, x, meas, repl, cur)
 }
 
-// timePlot is the 1 s rate every 0.5 s over the spans of the roles, x = the window end in seconds from the
-// first command. Where the spans are not adjacent a gap point with null values breaks the line.
+// timePlot is the 1 s rate every 0.5 s over the spans of the roles (every span without roles), x = the window
+// end in seconds from the first command. Where the spans are not adjacent a gap point with null values breaks
+// the line.
 func (s side) timePlot(id, title string, roles ...string) *plotJSON {
 	var x, meas, repl []float64
 	origin := s.rec.Origin()
 	prevTo := int64(-1)
 	for _, sp := range s.rec.Spans() {
-		if !slices.Contains(roles, sp.Role) {
+		if len(roles) > 0 && !slices.Contains(roles, sp.Role) {
 			continue
 		}
 		if prevTo >= 0 && sp.From != prevTo {
@@ -454,8 +479,12 @@ type metricRow struct {
 type plotRef struct{ ID, Title string }
 
 type plotGroup struct {
-	Title string
-	Plots []plotRef
+	Title, Prefix             string
+	Plots                     []plotRef
+	SteadyID, StepsID, RespID string
+	StepsDrawn                int
+	LeftOut                   []kv3
+	Worst                     []worstRow
 }
 
 type view struct {

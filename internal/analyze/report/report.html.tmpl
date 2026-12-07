@@ -84,6 +84,42 @@
 
 {{end}}{{range .Groups}}<section class="group">
 <h2>{{.Title}}</h2>
+<section class="diag" id="steady-{{.Prefix}}section">
+<h3>Steady curve</h3>
+{{if .SteadyID}}<p class="note">The measured rate over the last 5 s of every top, sweep_up and sweep_down dwell, up and down apart, against the model's curve.up and curve.down. Where the points of the two directions part, the fan has hysteresis or the dwells were too short to settle.</p>
+<div class="chart" data-steady="{{.SteadyID}}"></div>
+{{else}}<p class="note">This recording has no top, sweep_up or sweep_down segment, so there is no steady curve to draw.</p>
+{{end}}</section>
+<section class="diag" id="steps-{{.Prefix}}section">
+<h3>Superimposed steps</h3>
+{{if .StepsID}}<p class="note">Every step segment of at least 10 s ({{.StepsDrawn}} drawn), measured and replayed, as (rpm - rpm0) / (rpm_end - rpm0) against seconds since the command; each point is the 2 s rate centred on it, rpm0 the 2 s rate before the command, rpm_end the 4 s rate at the end of the first 25 s. Red is measured, blue the model; faint lines are single steps, bold lines the means.</p>
+<div class="chart" data-steps="{{.StepsID}}"></div>
+{{else}}<p class="note">This recording has no step segment of at least 10 s with a change above the noise, so there are no steps to superimpose.</p>
+{{end}}<table class="leftout">
+<thead><tr><th scope="col">Left out: segment</th><th scope="col">Duty</th><th scope="col">Why</th></tr></thead>
+<tbody>
+{{range .LeftOut}}<tr><th scope="row">{{.A}}</th><td>{{.B}}</td><td>{{.C}}</td></tr>
+{{else}}<tr><td colspan="3">none</td></tr>
+{{end}}</tbody>
+</table>
+</section>
+{{if .RespID}}<section class="diag" id="resp-{{.Prefix}}section">
+<h3>Response time</h3>
+<p class="note">t50 and t90 of the same steps against the size of the step (measured rpm_end - rpm0), coloured by the start rpm. Filled points are measured, open points the model. A model without a rate limit gives a flat band; a measured trend with size or start speed stands out against it. Small steps scatter: one tach pulse in a 2 s window is 30/ppr rpm.</p>
+<div class="chart" data-resp="{{.RespID}}" data-level="t50"></div>
+<div class="chart" data-resp="{{.RespID}}" data-level="t90"></div>
+</section>
+{{end}}<section class="diag" id="worst-{{.Prefix}}section">
+<h3>Worst segments</h3>
+<p class="note">The segments with the highest rms of measured minus replayed 1 s rate (windows ending in the first 1 s after the command left out). Diagnosis only: the fit uses the whole recording. A link zooms the whole-recording plot to that segment; double-click the plot to zoom out.</p>
+<table class="worst">
+<thead><tr><th scope="col">Segment</th><th scope="col">Role</th><th scope="col">Duty</th><th scope="col">rms (rpm)</th><th scope="col">Time (s)</th></tr></thead>
+<tbody>
+{{range .Worst}}<tr><th scope="row">{{.Seg}}</th><td>{{.Role}}</td><td>{{.From}} -> {{.To}}</td><td>{{.RMS}}</td><td><a class="zoom" href="#plot-{{.Plot}}" data-plot="{{.Plot}}" data-t0="{{.T0s}}" data-t1="{{.T1s}}">{{.T0s}} - {{.T1s}}</a></td></tr>
+{{else}}<tr><td colspan="5">none: no segment holds a window to compare</td></tr>
+{{end}}</tbody>
+</table>
+</section>
 {{range .Plots}}<section class="plot" id="plot-{{.ID}}">
 <h3>{{.Title}}</h3>
 <div class="chart" data-plot="{{.ID}}"></div>

@@ -383,7 +383,7 @@ func TestReportStructure(t *testing.T) {
 	in := arcticInput(t, true)
 	out := mustRender(t, in)
 
-	want := []string{"sweep_up", "sweep_down", "step", "startstop", "holdout_sweep_up", "holdout_sweep_down", "holdout_step", "holdout_startstop"}
+	want := []string{"sweep_up", "sweep_down", "step", "startstop", "whole", "holdout_sweep_up", "holdout_sweep_down", "holdout_step", "holdout_startstop", "holdout_whole"}
 	plots := plotsOf(t, out)
 	if got := plotIDs(plots); !slices.Equal(got, want) {
 		t.Errorf("plot ids = %v, want %v", got, want)
@@ -508,8 +508,8 @@ func finite(p *float64) (float64, bool) {
 func TestReportResiduals(t *testing.T) {
 	out := mustRender(t, arcticInput(t, true))
 	plots := plotsOf(t, out)
-	if len(plots) != 8 {
-		t.Fatalf("%d plots, want 8", len(plots))
+	if len(plots) != 10 {
+		t.Fatalf("%d plots, want 10", len(plots))
 	}
 	for _, p := range plots {
 		if len(p.Residual) != len(p.X) || len(p.X) == 0 {
