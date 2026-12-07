@@ -28,10 +28,10 @@ const meterRecoverySeed = 21
 // meterRecoveryLong is the environment switch of the opt-in long test. `make e2e-meter-recovery` sets it.
 const meterRecoveryLong = "SIL_E2E_LONG"
 
-// TestMeterRecovery is the host-firmware leg of ANLZ-07 (SC6): a synthetic Arctic (the shipped fan, seed 21),
+// TestMeterRecovery is the host-firmware leg of ANLZ-07 (SC6): a synthetic Arctic (testdata/fans-synthetic, seed 21),
 // measured through the measuring firmware on the ESPHome host platform (meter-host.yaml under `sil up`, ports
 // 2 to 4 unplugged) by the real `sil fan-analyze run` with its preflight and gap rule on, is fitted with the
-// shipped Arctic as its base and must come back within the Phase 6 recovery bands. The judgement is
+// synthetic Arctic as its base and must come back within the Phase 6 recovery bands. The judgement is
 // fit.CheckRecovery's rows (fit.RecoveryRows), the function the fake-board legs of package fit use, so both legs
 // judge with identical bands. Every judged path must also be written measured (fit.ProvenanceRows): the truth is
 // the base here, so an unobservable path keeps the truth and would pass its band unmeasured (CONTEXT D-05). A
@@ -62,7 +62,7 @@ func TestMeterRecovery(t *testing.T) {
 	basePath := meterFanFile(t)
 	truth, _, err := fanlib.LoadFile(basePath)
 	if err != nil {
-		t.Fatalf("load the shipped Arctic: %v", err)
+		t.Fatalf("load the synthetic Arctic: %v", err)
 	}
 	recPath := filepath.Join(dir, "rec.ndjson")
 

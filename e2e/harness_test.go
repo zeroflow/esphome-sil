@@ -439,6 +439,24 @@ func (p *busPeer) Send(t testing.TB, line string) {
 	}
 }
 
+// pinnedFan is the default fan of every instance under the v0.1.0 pin of newEnv (SIL_FAN_DIR=testdata/fans-v0.1.0):
+// Env.Up names it with --fan, so the exact-rpm tests keep their v0.1.0 fan whatever fanlib.DefaultFan is. The two
+// go together: the id belongs to the pinned directory. It is no longer fanlib.DefaultFan once the measured P12 Pro
+// is shipped (PD-01).
+const pinnedFan = "arctic-p12-pwm-pst"
+
+// fanDirPinned reports whether the effective SIL_FAN_DIR of the Env (the last SIL_FAN_DIR= entry of Extra, as the
+// environment is built by environ) is the v0.1.0 pin of newEnv.
+func (e *Env) fanDirPinned() bool {
+	dir := ""
+	for _, kv := range e.Extra {
+		if v, ok := strings.CutPrefix(kv, "SIL_FAN_DIR="); ok {
+			dir = v
+		}
+	}
+	return dir != "" && dir == filepath.Join(e.Repo, "testdata", "fans-v0.1.0")
+}
+
 // Env is an isolated sil environment: its own XDG state, runtime and (per
 // worktree) cache directories, driving the real sil binary built by TestMain.
 type Env struct {
@@ -529,8 +547,8 @@ func (e *Env) Sil(t *testing.T, args ...string) (out map[string]any, exit int, s
 
 // Up runs `sil up name` with a free API port and a free web port picked once per name and reused
 // on later Ups of that name (down/up flows keep their build cache and HA entry), and with
-// `--listen 127.0.0.1` so the web listener stays on the test machine; extra may carry its own
-// --api-port, --web-port or --listen. It fails the test on a non-zero exit and registers a cleanup
+// `--listen 127.0.0.1` so the web listener stays on the test machine, and with `--fan pinnedFan` when the
+// SIL_FAN_DIR is the v0.1.0 pin; extra may carry its own --api-port, --web-port, --listen or --fan. It fails the test on a non-zero exit and registers a cleanup
 // `sil down`.
 func (e *Env) Up(t *testing.T, name string, extra ...string) map[string]any {
 	t.Helper()
@@ -562,6 +580,9 @@ func (e *Env) Up(t *testing.T, name string, extra ...string) map[string]any {
 	}
 	if !has("--listen") {
 		inject = append(inject, "--listen", "127.0.0.1")
+	}
+	if !has("--fan") && e.fanDirPinned() {
+		inject = append(inject, "--fan", pinnedFan)
 	}
 	return e.UpAutoPort(t, name, append(inject, extra...)...)
 }

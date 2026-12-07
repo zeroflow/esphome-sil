@@ -27,7 +27,7 @@ import (
 // them after its fix.
 
 // diagRecordingEnv names a recording file for TestMeterRecordingDiagnosis; diagFanEnv optionally the truth fan
-// (default: the shipped Arctic); diagEnv=1 switches TestMeterCountPathProbe on and diagSampleMSEnv asks it for a
+// (default: the synthetic Arctic, testdata/fans-synthetic); diagEnv=1 switches TestMeterCountPathProbe on and diagSampleMSEnv asks it for a
 // sample period other than the run default.
 const (
 	diagRecordingEnv = "SIL_E2E_DIAG_RECORDING"
@@ -49,12 +49,12 @@ func TestMeterRecordingDiagnosis(t *testing.T) {
 	diagTable(t, rec, diagTruth(t))
 }
 
-// diagTruth loads the truth fan of a diagnostic: SIL_E2E_DIAG_FAN, else the shipped Arctic.
+// diagTruth loads the truth fan of a diagnostic: SIL_E2E_DIAG_FAN, else the synthetic Arctic (testdata/fans-synthetic, PD-01).
 func diagTruth(t *testing.T) model.Params {
 	t.Helper()
 	fan := os.Getenv(diagFanEnv)
 	if fan == "" {
-		fan = filepath.Join(repoRoot(t), "fans", "arctic-p12-pwm-pst.toml")
+		fan = meterFanFile(t)
 	}
 	truth, _, err := fanlib.LoadFile(fan)
 	if err != nil {
@@ -88,7 +88,7 @@ dwell_s = 20.0
 `
 
 // TestMeterCountPathProbe records diagProbePlan through the real `sil fan-analyze run` on meter-host.yaml
-// (seed 21, ports 2 to 4 unplugged, the shipped Arctic as base and truth) and logs the residual table of that
+// (seed 21, ports 2 to 4 unplugged, the synthetic Arctic as base and truth) and logs the residual table of that
 // recording. The recording is kept as meter-probe.ndjson under SIL_E2E_KEEP_DIR when that is set. To probe a host
 // loop interval, edit loop_interval in meter-host.yaml temporarily and restore it; to probe a sample period set
 // SIL_E2E_DIAG_SAMPLE_MS.
@@ -110,7 +110,7 @@ func TestMeterCountPathProbe(t *testing.T) {
 	}
 	recPath := filepath.Join(dir, "probe.ndjson")
 	args := []string{"fan-analyze", "run", "--device", in.addr(), "--key-file", keyFile, "--port", "1", "--plan", planPath,
-		"--base", filepath.Join(repoRoot(t), "fans", "arctic-p12-pwm-pst.toml"), "--board-id", meterHostBoardID, "--out", recPath}
+		"--base", meterFanFile(t), "--board-id", meterHostBoardID, "--out", recPath}
 	if ms := os.Getenv(diagSampleMSEnv); ms != "" {
 		args = append(args, "--sample-ms", ms)
 	}
