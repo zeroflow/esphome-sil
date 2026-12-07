@@ -1,0 +1,60 @@
+# Written by sil fan-analyze fit; review it and its report before promoting it into the library (D-09).
+# Every value carries a provenance entry in [provenance].
+schema = 2
+name = "ARCTIC P12 Pro PST LN"
+
+[sources]
+arctic_page = "https://www.arctic.de/en/P12-Pro-PST-LN/ACFAN00343A"
+ramp_bracket = "testdata/real/arctic-p12-rest60-r1.ndjson, 07.1-FINDINGS.md F-02"
+
+[stop]
+duty = 0.08  # measured
+
+[start]
+duty = 0.085  # unobservable
+delay_s = 0.023  # measured
+
+[dynamics]
+tau_up_s = 4.892  # measured
+tau_down_s = 4.952  # measured
+coast_tau_s = 0.259  # measured
+
+[curve.up]
+duty = [0.09, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]  # measured
+rpm = [589, 589, 589, 589, 735, 918, 1104, 1278, 1452, 1620, 1788, 1998]  # measured
+
+[curve.down]
+duty = [0.09, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1]  # measured
+rpm = [457, 457, 531, 618, 804, 960, 1128, 1290, 1461, 1626, 1800, 1995]  # measured
+
+[tach]
+ppr = 2  # assumed
+noise_rpm = 4.9  # measured
+
+[datasheet]
+airflow_m3h = 83  # datasheet
+power_w = 1.32  # datasheet
+ref_rpm = 2000  # datasheet
+
+[measured]
+date = "2026-12-07"
+board = "wifi-fancontroller-rev4.0b"
+esphome = "2026.10.1"
+recording_sha256 = "d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4"
+tolerance = "unverified"  # assumed
+
+[provenance]
+"stop.duty" = "measured"
+"start.duty" = "unobservable"
+"start.delay_s" = "measured"
+"dynamics.tau_up_s" = "measured"
+"dynamics.tau_down_s" = "measured"
+"dynamics.coast_tau_s" = "measured"
+"curve.up" = "measured"
+"curve.down" = "measured"
+"tach.ppr" = "assumed"
+"tach.noise_rpm" = "measured"
+"datasheet.airflow_m3h" = "datasheet:arctic_page"
+"datasheet.power_w" = "datasheet:arctic_page"
+"datasheet.ref_rpm" = "datasheet:arctic_page"
+"measured.tolerance" = "assumed"

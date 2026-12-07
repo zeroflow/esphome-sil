@@ -33,6 +33,16 @@ applied 0.0801 (437 rpm) and is at 0 at 0.0699; on the ramp up it is at 0 at 0.0
 (671 rpm). The hysteresis is about 1 %, below the 0.03 probe step of `fit.Identify`, so both thresholds
 stay unobservable in the fit (07.1-FINDINGS.md, F-02).
 
+### `arctic-p12-pro-cal-default-r1.ndjson` (Phase 8, plan 08-01)
+
+Recorded on 2026-12-07 on the same board, measuring firmware (`fw=c6-2026.10.1`, not reflashed) and fan as the recordings
+above, with the campaign plan `cal-default` (`analyze/calibration/arctic-p12-pro-pst-ln/plan-default.toml`): the built-in
+default plan with every `step` and `repeat` dwell at 25 s (PD-03, F-08), 102 segments, 1385 s. 27700 samples at 50 ms,
+0 holes, 1,507,193 B; the preflight read port 1 settled at about 1970 rpm and ports 2-4 at 0. The header says `+dirty`:
+the tool was the frozen `sil` built at commit `55caaa3` with unrelated planning files modified. It is the fit input of
+the Phase 8 campaign (PD-06): `fit-r1.toml` is its fit with the campaign base. The fan is the ARCTIC P12 Pro PST LN
+(PD-01). r2 and r3 (plan 08-01 Task 2) are the repeatability pass.
+
 ## Files
 
 Each line is `sha256  file`; the plan, segment count and size are in the second column.
@@ -41,6 +51,7 @@ Each line is `sha256  file`; the plan, segment count and size are in the second 
 09c57e3b785e20714472b48300fbe580ab53be75d9d06ed8598131c3a20d6528  arctic-p12-default-r1.ndjson
 d6705e1a148d86945f6d1a29884a4a9bac9224aa7aa7064c374e3c6bc27e55b6  arctic-p12-holdout-r1.ndjson
 59711a45424e46dcb8de774a8b63092c13092d80b47c0fb4b68a7bf7863c9796  arctic-p12-rest60-r1.ndjson
+d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4  arctic-p12-pro-cal-default-r1.ndjson
 ```
 
 | File | Plan | Segments | Samples | Holes | Duration | Size |
@@ -48,6 +59,7 @@ d6705e1a148d86945f6d1a29884a4a9bac9224aa7aa7064c374e3c6bc27e55b6  arctic-p12-hol
 | `arctic-p12-default-r1.ndjson` | default | 102 | 24100 | 0 | 1205 s | 1,312,789 B |
 | `arctic-p12-holdout-r1.ndjson` | holdout | 97 | 22700 | 0 | 1135 s | 1,236,679 B |
 | `arctic-p12-rest60-r1.ndjson` | default-rest60 | 102 | 24900 | 0 | 1245 s | 1,221,616 B |
+| `arctic-p12-pro-cal-default-r1.ndjson` | cal-default | 102 | 27700 | 0 | 1385 s | 1,507,193 B |
 
 ## Rules
 

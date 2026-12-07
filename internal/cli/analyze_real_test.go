@@ -36,12 +36,23 @@ var (
 	reGridDecimals = regexp.MustCompile(`\.[0-9]{4,}`)
 )
 
-// realFixtures returns the committed recordings and fails when one is missing.
+// realFixtures returns the committed recordings and fails when one of the three Phase 7 recordings is
+// missing. The Phase 8 campaign recordings (arctic-p12-pro-cal-*, 08-01) sit next to them and are scanned and
+// pinned by the same tests; their own pins are in analyze_cal_test.go.
 func realFixtures(t *testing.T) []string {
 	t.Helper()
 	files, err := filepath.Glob(realDir + "/*.ndjson")
-	if err != nil || len(files) != 3 {
-		t.Fatalf("testdata/real holds %d recordings (%v), want the default, the holdout and the rest60 recording", len(files), err)
+	if err != nil {
+		t.Fatalf("testdata/real: %v", err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		have[f] = true
+	}
+	for _, f := range []string{realDefault, realHoldout, realRest60} {
+		if !have[filepath.ToSlash(f)] && !have[f] {
+			t.Fatalf("testdata/real lacks %s (holds %d recordings)", f, len(files))
+		}
 	}
 	return files
 }

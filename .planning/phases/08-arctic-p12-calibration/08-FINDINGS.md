@@ -30,3 +30,11 @@ Phase 8 keeps its scope: measure, fit, pre-register the tolerance, judge the hol
 Bench idle (accepted 2026-12-07): between runs the fan is held at 0 % by an in-repo holder (fan-analyze run on a 0 % rest plan); if the holder cannot start, the fan stays at the fail-safe 100 % and that is recorded.
 
 The pending todo `2026-12-06-meter-firmware-idle-at-0-percent.md` records that the maintainer wants the bench quiet outside measurements, and the maintainer guidance of 2026-12-07 on the plan check holds the quiet idle as the intended, accepted state. The firmware's own idle stays 100 % (P-11, PD-09).
+
+## Decision amendments
+
+PD-02 amendment (maintainer, 2026-12-07, via the orchestrator checkpoint at 08-01 Task 1 step 7): `stop.duty` is `measured` in `fit-r1.toml`; the fit's own kind is kept. `start.duty` stays the only `unobservable` threshold.
+
+Reason: on r1 (plan cal-default, 25 s dwells) the fit pinned `stop.duty` at 0.08 (kind `measured`; the base's 0.075 stand-in, `unobservable:ramp_bracket`, is overridden by the fit), while `start.duty` stayed 0.085, `unobservable`, bounded from one side only (moving it to 0.075 or 0.115 changes the objective by -63.7 and 6.06e+03 noise variances, below 20 on a side). The original PD-02 expected both thresholds to be unobservable (07.1 F-02); the longer dwells of PD-03 make the stop threshold observable. The maintainer chose to relabel rather than force the fit's kind back to `unobservable`, and no r1 is re-recorded. `base.toml` stays as committed.
+
+Consequences: `base.toml` declares both thresholds `unobservable:ramp_bracket` as committed; `fit-r1.toml` holds `"stop.duty" = "measured"` and `"start.duty" = "unobservable"`; TestCalibrationFitR1 pins exactly that. The downstream rule "the promoted file inherits both threshold lines unchanged" (08-05 preview, 08-06) becomes: the promoted file inherits the `start.duty` unobservable line unchanged and `stop.duty` as `measured` from the fit. Plan 08-05 and 08-06 read this amendment, not the PD-02 bullet of the plan.
