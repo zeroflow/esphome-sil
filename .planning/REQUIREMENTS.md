@@ -46,7 +46,7 @@
 - [x] **MEAS-03**: The measuring firmware runs step, start and stop sequences on the device and delivers fast, device-timestamped tach counts with sequence numbers; one stock `pulse_counter` channel stays as cross-check
 - [x] **MEAS-04**: `make analyze-firmware` builds it through the pinned ESPHome image; the one-time toolchain fetch is a documented locality exception, later builds work offline
 - [x] **MEAS-05**: A Go native API client (Noise only, answers keepalive pings, entities by name) talks to the board and is contract-tested against the host firmware `sil up` runs
-- [x] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; an aborted run leaves the fans at 100 %
+- [x] **MEAS-06**: `sil fan-analyze run` preflights the board (plausible RPM on the chosen port, 0 on the others), runs a sweep/step/start-stop campaign and writes a recording; on every exit, aborted runs included, it commands 100 % (`X`) and waits for the acknowledgement before it disconnects, after which the board idles at 0 % (amended 2026-12-07, change meter-idle-zero: was "an aborted run leaves the fans at 100 %")
 
 ### Calibration Campaign (CAL)
 
