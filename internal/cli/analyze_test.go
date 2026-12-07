@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	arcticFan   = "../../fans/arctic-p12-pwm-pst.toml"
+	arcticFan   = "../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 	idealFanV1  = "../../testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml"
 	tracerSeed  = "21"
 	otherSeed   = "22"

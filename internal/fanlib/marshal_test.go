@@ -10,7 +10,7 @@ import (
 
 // shippedAndFixtures are the schema 2 files whose round trip is pinned by explicit path.
 var shippedAndFixtures = []string{
-	"../../fans/arctic-p12-pwm-pst.toml",
+	"../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml",
 	"../../fans/noctua-nf-a12x25-pwm.toml",
 	"../../testdata/fans-v2/curve-test.toml",
 	"../../testdata/fans-v2/load-test.toml",
@@ -206,7 +206,7 @@ func TestMarshalRefuses(t *testing.T) {
 }
 
 func TestMarshalComments(t *testing.T) {
-	p, _, err := LoadFile("../../fans/arctic-p12-pwm-pst.toml")
+	p, _, err := LoadFile("../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml")
 	if err != nil {
 		t.Fatal(err)
 	}

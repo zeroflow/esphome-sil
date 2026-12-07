@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	arcticFan      = "../fans/arctic-p12-pwm-pst.toml"
+	arcticFan      = "../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 	reportPlanFile = "../internal/analyze/report/testdata/report-short-plan.toml"
 )
 

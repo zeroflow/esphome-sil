@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// arctic mirrors fans/arctic-p12-pwm-pst.toml (kept literal so the model
+// arctic mirrors testdata/fans-synthetic/arctic-p12-pwm-pst.toml (kept literal so the model
 // tests do not depend on the fan library).
 var arctic = Params{
 	Name: "Arctic P12 PWM PST", MinDuty: 0.05, StartDuty: 0.10, BelowMin: "stop",
