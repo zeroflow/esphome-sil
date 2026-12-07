@@ -1,0 +1,521 @@
+# Plan "cal-default" of the ARCTIC P12 Pro PST LN campaign (PD-03, F-08). It is the built-in plan "default" (measure.DefaultPlan)
+# segment for segment, except that every step and repeat segment dwells 25 s instead of its built-in dwell
+# (F-08: 15 s is marginal for this fan, the tail is still rising after big steps). Generated from the built-in
+# plan by a throwaway program, never retyped; TestCalibrationPlansDeriveFromBuiltins pins the derivation.
+name = "cal-default"
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 60.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.02
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.03
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.04
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.05
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.06
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.07
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.08
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.09
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.1
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.11
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.12
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.13
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.14
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.15
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.16
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.17
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.18
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.19
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.2
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.21
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.22
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.23
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.24
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.25
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.26
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.27
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.28
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.29
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_up"
+duty = 0.3
+dwell_s = 6.0
+
+[[segment]]
+role = "top"
+duty = 1.0
+dwell_s = 20.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.9
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.8
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.7
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.6
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.5
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.4
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.3
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.2
+dwell_s = 30.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.15
+dwell_s = 30.0
+
+[[segment]]
+role = "sweep_down"
+duty = 0.1
+dwell_s = 30.0
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 60.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.1
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.15
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.2
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.3
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.4
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.5
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.6
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.7
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.8
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 0.9
+dwell_s = 15.0
+
+[[segment]]
+role = "sweep_up"
+duty = 1.0
+dwell_s = 15.0
+
+[[segment]]
+role = "step"
+duty = 0.3
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.7
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.4
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.9
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.5
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.2
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.6
+dwell_s = 25.0
+
+[[segment]]
+role = "step"
+duty = 0.3
+dwell_s = 25.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.3
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.29
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.28
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.27
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.26
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.25
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.24
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.23
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.22
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.21
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.2
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.19
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.18
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.17
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.16
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.15
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.14
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.13
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.12
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.11
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.1
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.09
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.08
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.07
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.06
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.05
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.04
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.03
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.02
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.01
+dwell_s = 6.0
+
+[[segment]]
+role = "ramp_down"
+duty = 0.0
+dwell_s = 6.0
+
+[[segment]]
+role = "rest"
+duty = 0.0
+dwell_s = 60.0
+
+[[segment]]
+role = "start"
+duty = 1.0
+dwell_s = 25.0
+
+[[segment]]
+role = "stop"
+duty = 0.0
+dwell_s = 70.0
+
+[[segment]]
+role = "lead"
+duty = 0.5
+dwell_s = 20.0
+
+[[segment]]
+role = "repeat"
+duty = 0.9
+dwell_s = 25.0
+group = "pass1"
+
+[[segment]]
+role = "repeat"
+duty = 0.5
+dwell_s = 25.0
+group = "pass1"
+
+[[segment]]
+role = "repeat"
+duty = 0.9
+dwell_s = 25.0
+group = "pass2"
+
+[[segment]]
+role = "repeat"
+duty = 0.5
+dwell_s = 25.0
+group = "pass2"
+
+[[segment]]
+role = "repeat"
+duty = 0.9
+dwell_s = 25.0
+group = "pass3"
+
+[[segment]]
+role = "repeat"
+duty = 0.5
+dwell_s = 25.0
+group = "pass3"

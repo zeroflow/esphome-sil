@@ -1,0 +1,72 @@
+# Campaign base of the ARCTIC P12 Pro PST LN, the fan on port 1 of the Phase 8 bench (PD-01, PD-02).
+#
+# This is an INPUT of `sil fan-analyze run|fit|report --base`, not a library file. `fit` replaces every value it
+# can observe (provenance `measured`), marks every value it cannot pin `unobservable` and keeps this file's number
+# as the stand-in, and copies sources, datasheet and ppr. Nothing here comes from a plain-P12 page (P-07): the
+# plain P12 (ACFAN00120A / ACFAN00170A) is a different product with other numbers.
+#
+# Schema 2. Values are ASSUMED unless their provenance says otherwise.
+schema = 2
+name = "ARCTIC P12 Pro PST LN"
+
+[sources]
+# Single-fan page ACFAN00343A of the P12 Pro PST LN; the 5-pack the bench fan came in is ACFAN00350A. Read on
+# 2026-12-07: 450-2000 rpm (0 rpm below 5 % PWM), 83 m3/h | 49 cfm, 0.11 A at 12 V DC, start voltage 3.3 V DC,
+# fluid dynamic bearing. The page states no pulses per revolution.
+arctic_page = "https://www.arctic.de/en/P12-Pro-PST-LN/ACFAN00343A"
+# The real ramp of testdata/real/arctic-p12-rest60-r1.ndjson (07.1-FINDINGS.md F-02): going down the fan still
+# turns at the applied duty 0.0801 and is stopped at 0.0699; going up it is stopped at 0.0801 and turns at 0.0899.
+ramp_bracket = "testdata/real/arctic-p12-rest60-r1.ndjson, 07.1-FINDINGS.md F-02"
+
+[stop]
+# Midpoint of the down bracket (0.0699 stopped, 0.0801 turning) = 0.075. The datasheet's "0 rpm below 5 %" is NOT
+# where this fan stops on this board (F-03) and is kept as a source note only. `fit` cannot observe the threshold
+# (the hysteresis is about 1 %, below the 0.03 probe step of fit.Identify, F-02) and writes it `unobservable`,
+# keeping this number as the stand-in.
+duty = 0.075
+
+[start]
+# Midpoint of the up bracket (0.0801 stopped, 0.0899 turning) = 0.085; unobservable for the fit, as stop.duty.
+duty = 0.085
+delay_s = 0.3          # assumed: the fit.Template prior
+
+[dynamics]
+tau_up_s = 1.0         # assumed: the fit.Template prior
+tau_down_s = 2.5       # assumed: the fit.Template prior
+coast_tau_s = 5.0      # assumed: the fit.Template prior
+
+# End points (450 rpm at the stop duty, 2000 rpm at 100 %) are the datasheet's minimum and maximum speed; the
+# interior points are the straight line between them on the duty grid, assumed.
+[curve.up]
+duty = [0.075, 0.10, 0.20, 0.40, 0.60, 0.80, 1.00]
+rpm = [450, 492, 659, 995, 1330, 1665, 2000]
+
+# Equal to the up curve at the ends and 2 % below it at the interior points (D-03), assumed.
+[curve.down]
+duty = [0.075, 0.10, 0.20, 0.40, 0.60, 0.80, 1.00]
+rpm = [450, 482, 646, 975, 1303, 1632, 2000]
+
+[tach]
+ppr = 2                # assumed: the page is silent on pulses per revolution; the Intel 4-wire spec gives 2, and the bench preflight reads about 2018 rpm at 100 % against the 2000 rpm datasheet maximum at 2 PPR
+noise_rpm = 12.6       # assumed: the real tach noise of 07.1 (12.4-12.8 rpm)
+
+[datasheet]
+airflow_m3h = 83.0     # page: "83 m3/h | 49 cfm"
+# 0.11 A x 12 V = 1.32 W, both figures on arctic_page; the page states no watts.
+power_w = 1.32
+ref_rpm = 2000
+
+[provenance]
+"stop.duty" = "unobservable:ramp_bracket"
+"start.duty" = "unobservable:ramp_bracket"
+"start.delay_s" = "assumed"
+"dynamics.tau_up_s" = "assumed"
+"dynamics.tau_down_s" = "assumed"
+"dynamics.coast_tau_s" = "assumed"
+"curve.up" = "assumed:arctic_page"
+"curve.down" = "assumed"
+"tach.ppr" = "assumed"
+"tach.noise_rpm" = "assumed"
+"datasheet.airflow_m3h" = "datasheet:arctic_page"
+"datasheet.power_w" = "datasheet:arctic_page"
+"datasheet.ref_rpm" = "datasheet:arctic_page"
