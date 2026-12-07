@@ -28,7 +28,7 @@ import (
 // Tuning of DefaultTolerance looks at the "tuning" subtest only; "acceptance" is run once after it.
 
 const (
-	calArctic = "../../../fans/arctic-p12-pwm-pst.toml"
+	calArctic = "../../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 	calFan2   = "../../../testdata/fans-v2/analyze-fan2.toml"
 )
 
