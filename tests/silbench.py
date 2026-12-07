@@ -161,7 +161,9 @@ class Bench:
         return obj, proc.returncode
 
     def up(self, name):
-        args = ["up", name, "--config", str(CONFIG), "--quiet"]
+        # The session library is the v0.1.0 pair plus S7b, so its fan is named; the shipped default is the
+        # measured P12 Pro from 08-06 (PD-01).
+        args = ["up", name, "--config", str(CONFIG), "--fan", "arctic-p12-pwm-pst", "--quiet"]
         obj, code = self.sil(*args, expect_exit=None)
         err = obj.get("error") if isinstance(obj, dict) else None
         if err and err.get("code") == "port_in_use":

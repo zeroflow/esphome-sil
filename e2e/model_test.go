@@ -156,7 +156,7 @@ func TestModelThreshold(t *testing.T) {
 }
 
 // TestFanTomlUnknownKey proves criterion 5: a typo in a fan file stops `sil up` with a located
-// message before any firmware build starts, in the shipped schema 2 library and in a schema 1 file.
+// message before any firmware build starts, in the schema 2 synthetic Arctic and in a schema 1 file.
 func TestFanTomlUnknownKey(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -165,7 +165,7 @@ func TestFanTomlUnknownKey(t *testing.T) {
 		typo  string // the misspelt key
 		name2 string // instance name
 	}{
-		{"schema2_shipped", "fans/arctic-p12-pwm-pst.toml", "noise_rpm", "noise_rmp", "e2e-badfan2"},
+		{"schema2_synthetic", "testdata/fans-synthetic/arctic-p12-pwm-pst.toml", "noise_rpm", "noise_rmp", "e2e-badfan2"},
 		{"schema1_fixture", "testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml", "max_rpm", "max_rmp", "e2e-badfan1"},
 	}
 	for _, c := range cases {
@@ -193,7 +193,7 @@ func TestFanTomlUnknownKey(t *testing.T) {
 			}
 			env.Extra = append(env.Extra, "SIL_FAN_DIR="+dir)
 
-			out, exit, stderr := env.Sil(t, "up", c.name2)
+			out, exit, stderr := env.Sil(t, "up", c.name2, "--fan", pinnedFan)
 			if exit != 1 {
 				t.Fatalf("sil up with a typo in the fan file: exit %d, want 1: %v", exit, out)
 			}
