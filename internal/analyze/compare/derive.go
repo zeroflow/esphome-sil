@@ -216,7 +216,11 @@ func roundUp(x, step float64) float64 {
 
 // minStepRPM is t90.min_step_rpm for a repeat-block r_rms.
 func (r Rule) minStepRPM(rrms float64) float64 {
-	return r.MinStepRound * math.Ceil(r.MinStepSigmas*rrms/r.MinStepRound-1e-9)
+	n := math.Ceil(r.MinStepSigmas*rrms/r.MinStepRound - 1e-9)
+	if n <= 0 {
+		return 0 // not -0: a negative zero would be written as "-0"
+	}
+	return r.MinStepRound * n
 }
 
 // ErrNotRepeats is returned when the derived numbers do not fit a tolerance file: the recordings lie so far
