@@ -1,0 +1,302 @@
+diff --git a/e2e/harness_test.go b/e2e/harness_test.go
+index 4468815..ebfad11 100644
+--- a/e2e/harness_test.go
++++ b/e2e/harness_test.go
+@@ -457,6 +457,22 @@ func (e *Env) fanDirPinned() bool {
+ 	return dir != "" && dir == filepath.Join(e.Repo, "testdata", "fans-v0.1.0")
+ }
+ 
++// withPinnedFan returns args with `--fan pinnedFan` appended when they are a `sil up` without its own --fan and
++// the effective SIL_FAN_DIR is the v0.1.0 pin. Env.run applies it to every call, so tests that start an instance
++// through Env.Sil, UpAutoPort or a helper that builds the args themselves get the same fan as Env.Up; isoRun
++// runs sil outside Env.run and applies it by hand.
++func (e *Env) withPinnedFan(args []string) []string {
++	if len(args) == 0 || args[0] != "up" || !e.fanDirPinned() {
++		return args
++	}
++	for _, a := range args[1:] {
++		if a == "--fan" || strings.HasPrefix(a, "--fan=") {
++			return args
++		}
++	}
++	return append(append([]string{}, args...), "--fan", pinnedFan)
++}
++
+ // Env is an isolated sil environment: its own XDG state, runtime and (per
+ // worktree) cache directories, driving the real sil binary built by TestMain.
+ type Env struct {
+@@ -514,6 +530,7 @@ func (e *Env) environ() []string {
+ // run executes sil and returns its raw stdout, stderr and exit code.
+ func (e *Env) run(t *testing.T, args ...string) (stdout, stderr string, exit int) {
+ 	t.Helper()
++	args = e.withPinnedFan(args)
+ 	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 25*time.Minute)
+ 	defer cancel()
+ 	cmd := exec.CommandContext(ctx, e.Bin, args...)
+diff --git a/e2e/isolation_test.go b/e2e/isolation_test.go
+index 37c1cf1..3202ef5 100644
+--- a/e2e/isolation_test.go
++++ b/e2e/isolation_test.go
+@@ -119,7 +119,7 @@ func isoExpectError(t *testing.T, env *Env, wantExit int, wantCode string, args
+ func isoRun(env *Env, args ...string) (stdout string, exit int, err error) {
+ 	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 25*time.Minute)
+ 	defer cancel()
+-	cmd := exec.CommandContext(ctx, env.Bin, args...)
++	cmd := exec.CommandContext(ctx, env.Bin, env.withPinnedFan(args)...)
+ 	cmd.Env = env.environ()
+ 	var so bytes.Buffer
+ 	cmd.Stdout = &so
+diff --git a/e2e/loop_test.go b/e2e/loop_test.go
+index a306d8f..95792b8 100644
+--- a/e2e/loop_test.go
++++ b/e2e/loop_test.go
+@@ -19,13 +19,13 @@ func loopPorts(t testing.TB) []engine.PortConfig {
+ 	t.Helper()
+ 	// The in-process engine runs the exact v0.1.0 numbers (D-02): pin the library to the fixtures.
+ 	t.Setenv(fanlib.EnvFanDir, filepath.Join(repoRoot(t), "testdata", "fans-v0.1.0"))
+-	fan, err := fanlib.Load(fanlib.DefaultFan)
++	fan, err := fanlib.Load(pinnedFan)
+ 	if err != nil {
+-		t.Fatalf("load default fan: %v", err)
++		t.Fatalf("load pinned fan: %v", err)
+ 	}
+ 	var ports []engine.PortConfig
+ 	for n := 1; n <= 4; n++ {
+-		ports = append(ports, engine.PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
++		ports = append(ports, engine.PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
+ 	}
+ 	return ports
+ }
+diff --git a/internal/engine/engine_test.go b/internal/engine/engine_test.go
+index 68f1ba6..6604bdd 100644
+--- a/internal/engine/engine_test.go
++++ b/internal/engine/engine_test.go
+@@ -28,10 +28,15 @@ import (
+ // the Manual clock, so this is purely a "do not hang the suite" limit.
+ const guard = 5 * time.Second
+ 
++// pinnedFan is the fan every test port runs: the plain Arctic P12 of the v0.1.0 fixtures that TestMain pins the
++// library to. It is deliberately not fanlib.DefaultFan, which becomes the measured P12 Pro (PD-01) and is not in
++// the pinned directory.
++const pinnedFan = "arctic-p12-pwm-pst"
++
+ // fanParams is the Arctic P12 model every test port uses.
+ func fanParams(t testing.TB) model.Params {
+ 	t.Helper()
+-	p, err := fanlib.Load(fanlib.DefaultFan)
++	p, err := fanlib.Load(pinnedFan)
+ 	if err != nil {
+ 		t.Fatalf("load default fan: %v", err)
+ 	}
+@@ -172,7 +177,7 @@ func startEngine(t *testing.T) *harness {
+ 	fan := fanParams(t)
+ 	var ports []PortConfig
+ 	for n := 1; n <= 4; n++ {
+-		ports = append(ports, PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
++		ports = append(ports, PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
+ 	}
+ 	clk := clock.NewManual()
+ 	rec := &recorder{}
+@@ -1329,7 +1334,7 @@ func TestEngineReplugSwapsFanAndResetsToRest(t *testing.T) {
+ 	h.setDuty(1, 1.0)
+ 	h.setDuty(2, 1.0)
+ 	h.advanceTo(8 * time.Second)
+-	if s := h.eng.Snapshot(); s.Ports[0].RPM < 1700 || s.Ports[0].Fan != fanlib.DefaultFan {
++	if s := h.eng.Snapshot(); s.Ports[0].RPM < 1700 || s.Ports[0].Fan != pinnedFan {
+ 		t.Fatalf("before the swap port1 = %+v, want a running Arctic", s.Ports[0])
+ 	}
+ 
+@@ -1341,7 +1346,7 @@ func TestEngineReplugSwapsFanAndResetsToRest(t *testing.T) {
+ 	if s.Ports[0].Duty != 1.0 || s.Ports[0].Port != 1 {
+ 		t.Fatalf("port1 = %+v: the duty and the port number must survive a replug", s.Ports[0])
+ 	}
+-	if s.Ports[1].Fan != fanlib.DefaultFan || s.Ports[1].RPM < 1700 {
++	if s.Ports[1].Fan != pinnedFan || s.Ports[1].RPM < 1700 {
+ 		t.Fatalf("port2 = %+v changed by a replug of port1", s.Ports[1])
+ 	}
+ 	h.advanceTo(8 * time.Second)
+@@ -1397,7 +1402,7 @@ func TestEngineReplugStopFanBelowStartDutyStaysStopped(t *testing.T) {
+ 	if s := h.eng.Snapshot().Ports[0]; s.State != "running" || s.RPM < 150 {
+ 		t.Fatalf("port1 = %+v, want an Arctic still running in its dead band", s)
+ 	}
+-	replug(t, h, 1, fanlib.DefaultFan)
++	replug(t, h, 1, pinnedFan)
+ 	if s := h.eng.Snapshot().Ports[0]; s.RPM != 0 || s.State != "stopped" {
+ 		t.Fatalf("same-fan replug: port1 = %+v, want rpm 0 and stopped", s)
+ 	}
+@@ -1409,8 +1414,8 @@ func TestEngineReplugStopFanBelowStartDutyStaysStopped(t *testing.T) {
+ 	if got := h.eng.Snapshot().Ports[1].RPM; got < 430 || got > 470 {
+ 		t.Fatalf("Noctua at duty 0.08 holds %v rpm, want 430..470", got)
+ 	}
+-	replug(t, h, 2, fanlib.DefaultFan)
+-	if s := h.eng.Snapshot().Ports[1]; s.Fan != fanlib.DefaultFan || s.RPM != 0 || s.State != "stopped" {
++	replug(t, h, 2, pinnedFan)
++	if s := h.eng.Snapshot().Ports[1]; s.Fan != pinnedFan || s.RPM != 0 || s.State != "stopped" {
+ 		t.Fatalf("Arctic over the Noctua: port2 = %+v, want rpm 0 and stopped", s)
+ 	}
+ 
+@@ -1455,7 +1460,7 @@ func TestEngineApplyEnvAndFansInOneEvent(t *testing.T) {
+ 		if err := applyChange(t, h.eng, Change{Temperature: fp(31), Fans: map[int]PortConfig{1: noctua}}); err != nil {
+ 			t.Fatal(err)
+ 		}
+-		if err := applyChange(t, h.eng, Change{Temperature: fp(5), Fans: map[int]PortConfig{1: fanConfig(t, fanlib.DefaultFan)}}); err != nil {
++		if err := applyChange(t, h.eng, Change{Temperature: fp(5), Fans: map[int]PortConfig{1: fanConfig(t, pinnedFan)}}); err != nil {
+ 			t.Fatal(err)
+ 		}
+ 	}
+@@ -1464,7 +1469,7 @@ func TestEngineApplyEnvAndFansInOneEvent(t *testing.T) {
+ 	if v := bad.Load(); v != nil {
+ 		t.Fatal(v)
+ 	}
+-	if s := h.eng.Snapshot(); s.Env.Temperature != 5 || s.Ports[0].Fan != fanlib.DefaultFan {
++	if s := h.eng.Snapshot(); s.Env.Temperature != 5 || s.Ports[0].Fan != pinnedFan {
+ 		t.Fatalf("final snapshot %+v / %+v, want temperature 5 and the Arctic", s.Env, s.Ports[0])
+ 	}
+ }
+@@ -1480,7 +1485,7 @@ func TestEngineReplugUnknownPortIsIgnored(t *testing.T) {
+ 		t.Fatalf("snapshot %+v, want temperature 26 and four ports", s)
+ 	}
+ 	for _, p := range s.Ports {
+-		if p.Fan != fanlib.DefaultFan {
++		if p.Fan != pinnedFan {
+ 			t.Fatalf("port%d fan %q after a replug of port 9", p.Port, p.Fan)
+ 		}
+ 	}
+@@ -1838,7 +1843,7 @@ func startOn(t *testing.T, clk *clock.Manual, emit func(events.Event) uint64) (*
+ 	}
+ 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+ 	fan := fanParams(t)
+-	ports := []PortConfig{{Port: 1, FanID: fanlib.DefaultFan, Fan: fan}, {Port: 2, FanID: fanlib.DefaultFan, Fan: fan}}
++	ports := []PortConfig{{Port: 1, FanID: pinnedFan, Fan: fan}, {Port: 2, FanID: pinnedFan, Fan: fan}}
+ 	eng := New(Config{Clock: clk, BusPath: filepath.Join(dir, "bus.sock"), Ports: ports, Emit: emit})
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	done := make(chan error, 1)
+diff --git a/internal/engine/faults_test.go b/internal/engine/faults_test.go
+index a3f9e42..67a156c 100644
+--- a/internal/engine/faults_test.go
++++ b/internal/engine/faults_test.go
+@@ -11,7 +11,6 @@ import (
+ 	"github.com/zeroflow/esphome-sil/internal/apperr"
+ 	"github.com/zeroflow/esphome-sil/internal/clock"
+ 	"github.com/zeroflow/esphome-sil/internal/events"
+-	"github.com/zeroflow/esphome-sil/internal/fanlib"
+ 	"github.com/zeroflow/esphome-sil/internal/model"
+ )
+ 
+@@ -273,7 +272,7 @@ func TestEngineFaultLoadFollows(t *testing.T) {
+ func TestEngineFaultFanSwapClears(t *testing.T) {
+ 	h := newHarness(t)
+ 	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(1, model.FaultStuck), efSet(1, model.FaultIntermittent), efSet(2, model.FaultDegraded)}})
+-	replug(t, h, 1, fanlib.DefaultFan)
++	replug(t, h, 1, pinnedFan)
+ 
+ 	want := []string{"stuck:set", "intermittent:set", "stuck:clear:fan_swap", "intermittent:clear:fan_swap"}
+ 	if got := efFaultEvents(h, 1); !slices.Equal(got, want) {
+@@ -555,7 +554,7 @@ func TestEngineFaultHistoryFullRefusesSet(t *testing.T) {
+ 	room.set(true)
+ 	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(2, model.FaultStuck), efSet(3, model.FaultDegraded)}})
+ 	room.set(false)
+-	replug(t, h, 2, fanlib.DefaultFan)
++	replug(t, h, 2, pinnedFan)
+ 	if got := efFaultEvents(h, 2); !slices.Equal(got, []string{"stuck:set", "stuck:clear:fan_swap"}) {
+ 		t.Errorf("port 2 fault events %v, want the fan_swap clear", got)
+ 	}
+diff --git a/internal/engine/surfaces_test.go b/internal/engine/surfaces_test.go
+index 6fc8a08..d84e346 100644
+--- a/internal/engine/surfaces_test.go
++++ b/internal/engine/surfaces_test.go
+@@ -59,7 +59,7 @@ func newSeededHarness(t *testing.T, seed uint64) *harness {
+ 	fan := fanParams(t)
+ 	var ports []PortConfig
+ 	for n := 1; n <= 4; n++ {
+-		ports = append(ports, PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
++		ports = append(ports, PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
+ 	}
+ 	clk := clock.NewManual()
+ 	rec := &recorder{}
+@@ -224,7 +224,7 @@ func TestEngineIdealTachEvents(t *testing.T) {
+ 	}
+ 
+ 	n := len(evs)
+-	replug(t, h, 2, fanlib.DefaultFan)
++	replug(t, h, 2, pinnedFan)
+ 	h.advanceTo(1500 * time.Millisecond)
+ 	evs = tachOf(h.rec, 2)[n:]
+ 	if len(evs) < 2 {
+diff --git a/internal/supervisor/lifecycle_test.go b/internal/supervisor/lifecycle_test.go
+index 1bca078..aba1b29 100644
+--- a/internal/supervisor/lifecycle_test.go
++++ b/internal/supervisor/lifecycle_test.go
+@@ -13,7 +13,6 @@ import (
+ 	"github.com/zeroflow/esphome-sil/internal/control"
+ 	"github.com/zeroflow/esphome-sil/internal/engine"
+ 	"github.com/zeroflow/esphome-sil/internal/events"
+-	"github.com/zeroflow/esphome-sil/internal/fanlib"
+ )
+ 
+ // lcStuck sets stuck on port 1 and fails the test when it does not apply.
+@@ -280,7 +279,7 @@ func TestFaultLifecycleFanSwapClears(t *testing.T) {
+ 		t.Fatalf("snapshot faults %v, want [stuck]", fs)
+ 	}
+ 	res, err := s.Set(context.Background(), control.SetRequest{Values: map[string]json.RawMessage{
+-		"port1.fan": json.RawMessage(`"` + fanlib.DefaultFan + `"`),
++		"port1.fan": json.RawMessage(`"` + pinnedFan + `"`),
+ 	}})
+ 	if err != nil {
+ 		t.Fatalf("set port1.fan to the same id: %v", err)
+diff --git a/internal/supervisor/surfaces_test.go b/internal/supervisor/surfaces_test.go
+index acb8cab..c6e6641 100644
+--- a/internal/supervisor/surfaces_test.go
++++ b/internal/supervisor/surfaces_test.go
+@@ -21,7 +21,7 @@ func tachFanSup(t *testing.T) *supervisor { return tachFanSupWith(t, nil) }
+ func tachFanSupWith(t *testing.T, ds *model.Datasheet) *supervisor {
+ 	t.Helper()
+ 	s := watchSup(t)
+-	def, err := fanlib.Load(fanlib.DefaultFan)
++	def, err := fanlib.Load(pinnedFan)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -34,7 +34,7 @@ func tachFanSupWith(t *testing.T, ds *model.Datasheet) *supervisor {
+ 			MinRPM: 1100, MaxRPM: 1100,
+ 			Tach: model.TachParams{PPR: 2}, Datasheet: ds,
+ 		}},
+-		{Port: 2, FanID: fanlib.DefaultFan, Fan: def},
++		{Port: 2, FanID: pinnedFan, Fan: def},
+ 	}
+ 	s.inMu.Unlock()
+ 	s.stopEngine(s.slot)
+diff --git a/internal/supervisor/watch_test.go b/internal/supervisor/watch_test.go
+index aa1347b..e324cbe 100644
+--- a/internal/supervisor/watch_test.go
++++ b/internal/supervisor/watch_test.go
+@@ -20,6 +20,11 @@ import (
+ 	"github.com/zeroflow/esphome-sil/internal/fanlib"
+ )
+ 
++// pinnedFan is the fan every test port runs: the plain Arctic P12 of the v0.1.0 fixtures that TestMain pins the
++// library to. It is deliberately not fanlib.DefaultFan, which becomes the measured P12 Pro (PD-01) and is not in
++// the pinned directory.
++const pinnedFan = "arctic-p12-pwm-pst"
++
+ // watchSup is a supervisor with a running engine publishing into a broker, and no firmware.
+ func watchSup(t *testing.T) *supervisor {
+ 	t.Helper()
+@@ -28,7 +33,7 @@ func watchSup(t *testing.T) *supervisor {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+-	fan, err := fanlib.Load(fanlib.DefaultFan)
++	fan, err := fanlib.Load(pinnedFan)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -42,7 +47,7 @@ func watchSup(t *testing.T) *supervisor {
+ 		engDied: make(chan error, 1),
+ 		downReq: make(chan struct{}),
+ 		stopped: make(chan struct{}),
+-		fans:    []engine.PortConfig{{Port: 1, FanID: fanlib.DefaultFan, Fan: fan}},
++		fans:    []engine.PortConfig{{Port: 1, FanID: pinnedFan, Fan: fan}},
+ 	}
+ 	sl, err := s.startEngine()
+ 	if err != nil {
