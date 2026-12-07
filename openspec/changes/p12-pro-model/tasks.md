@@ -31,9 +31,9 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 5. Round 0: baseline
 
-- [ ] 5.1 Build the campaign tool: `make build && mkdir -p reports/p12 && cp bin/sil reports/p12/sil && git rev-parse HEAD > reports/p12/sil.commit`. Rebuild only when a round changes model or fit code, and note the commit in `ROUNDS.md`. Verify: `reports/p12/sil fan-analyze --help` runs.
-- [ ] 5.2 Create `CAL/ROUNDS.md`: the rules from design.md decisions 3 and 4, and a table with the columns round, change, fit recording, in-sample rms, c2 rms, hold-out rms, score, r1–r3 rms, kept?, tool commit. Score `fit-r1.toml` on the hold-out now and on c2 once it exists (task 6.2). Verify: the hold-out value is 60.5 rpm (± rounding), matching 08-FINDINGS.
-- [ ] 5.3 Generate the round 0 report on r1 into `reports/p12/round0/`. Verify: the steady graph shows the up/down gap, and the step and response-time graphs show the model's response starting faster and ending slower than measured.
+- [x] 5.1 Build the campaign tool: `make build && mkdir -p reports/p12 && cp bin/sil reports/p12/sil && git rev-parse HEAD > reports/p12/sil.commit`. Rebuild only when a round changes model or fit code, and note the commit in `ROUNDS.md`. Verify: `reports/p12/sil fan-analyze --help` runs.
+- [x] 5.2 Create `CAL/ROUNDS.md`: the rules from design.md decisions 3 and 4, and a table with the columns round, change, fit recording, in-sample rms, c2 rms, hold-out rms, score, r1–r3 rms, kept?, tool commit. Score `fit-r1.toml` on the hold-out now and on c2 once it exists (task 6.2). Verify: the hold-out value is 60.5 rpm (± rounding), matching 08-FINDINGS.
+- [x] 5.3 Generate the round 0 report on r1 into `reports/p12/round0/`. Verify: the steady graph shows the up/down gap, and the step and response-time graphs show the model's response starting faster and ending slower than measured.
 
 ## 6. Round 1: rich data
 
