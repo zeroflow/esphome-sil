@@ -28,7 +28,7 @@ import (
 )
 
 const (
-	arcticFile = "../../../fans/arctic-p12-pwm-pst.toml"
+	arcticFile = "../../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 	noctuaFile = "../../../testdata/fans-v2/analyze-noctua.toml"
 	shortPlan  = "testdata/report-short-plan.toml"
 )

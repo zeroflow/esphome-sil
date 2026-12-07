@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	arcticPath   = "../../../fans/arctic-p12-pwm-pst.toml"
+	arcticPath   = "../../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 	idealV1Path  = "../../../testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml"
 	fixtureSeed  = 21
 	otherFixSeed = 22

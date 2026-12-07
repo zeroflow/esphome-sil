@@ -18,7 +18,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
-const arcticFile = "../../../fans/arctic-p12-pwm-pst.toml"
+const arcticFile = "../../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml"
 
 // Seeds of this file are 21 and up (D-30): DefaultTolerance is tuned on 1..20.
 const fitSeed = 21

@@ -71,7 +71,7 @@ func TestReplayMatchesEngine(t *testing.T) {
 		{0, 0}, {2 * time.Second, 0.5}, {8 * time.Second, 0.2}, {14 * time.Second, 1.0},
 		{20 * time.Second, 0.0}, {26 * time.Second, 0.7},
 	}
-	pulse, _, err := fanlib.LoadFile("../../fans/arctic-p12-pwm-pst.toml")
+	pulse, _, err := fanlib.LoadFile("../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml")
 	if err != nil {
 		t.Fatalf("load schema 2 Arctic: %v", err)
 	}

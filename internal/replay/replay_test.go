@@ -14,7 +14,7 @@ import (
 // arctic is the shipped schema 2 Arctic P12 (pulse tach, ppr 2, noise_rpm 20).
 func arctic(t *testing.T) model.Params {
 	t.Helper()
-	p, _, err := fanlib.LoadFile("../../fans/arctic-p12-pwm-pst.toml")
+	p, _, err := fanlib.LoadFile("../../testdata/fans-synthetic/arctic-p12-pwm-pst.toml")
 	if err != nil {
 		t.Fatalf("load the Arctic: %v", err)
 	}
