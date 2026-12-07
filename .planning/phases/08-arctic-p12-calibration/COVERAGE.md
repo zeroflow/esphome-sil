@@ -1,0 +1,1 @@
+No external API integration: Phase 8 only drives the bench board's ESPHome native API through the existing Phase 7 client (`sil fan-analyze run`, unchanged), reads one vendor datasheet page once for three numbers, and otherwise changes local analysis code, fixtures, tests and the fan library.

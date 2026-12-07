@@ -271,13 +271,28 @@ Plans:
 **Gate**: hardware + human checkpoints: (1) bench setup, with the fan SKU recorded (repo cites ACFAN00120A, research fetched ACFAN00170A; both pages are identical, so Phase 4 deferred the SKU here, D-04 amendment) and a single fan on the chosen port; (2) preflight; (3) device-side run including the repeatability pass; (4) maintainer review of the report
 **Research**: none beyond Phases 6 and 7. First contact with real fan behaviour happens in Phase 7 (criterion 2), so a model iteration is scheduled there; this phase keeps a budget of one more decimal phase in case the campaign still shows behaviour the v2 model cannot express
 **Carried from 07.1**: F-04 (rate-limited acceleration, start kick, first-pulse latency, flat low end of `curve.up`; evidence in 07.1-FINDINGS.md "rms_windowed attribution" and "F-04 necessity check (D-03)": the entry explains 0.7 % (in-sample) and 0.3 % (hold-out) of a real `rms_windowed` about 2.7 times its limit, so the remainder is model form and the F-09 limit); the host-leg miss `tach.noise_rpm` (truth 20, fitted 26.7, band 6, carried in `knownRecoveryMisses` with its kind, decision `residual-carry`, 07.1-FINDINGS.md "Task 4: the host leg once on the final code"); the two t90 truth misses on the host recording (`t90_step5_0.9_0.5` 2.9, `t90_step8_0.6_0.3` 2.7 against 2.5) with F-09 (tolerance pre-registration); and, as context for the repeatability pass only, the Noctua seed 21 `tau_up` 1.178 carried in the offline test. Not carried: the F-02 residual (accepted known limit), F-05 (closed), the start-from-rest scoring (resolved by the 60 s default first rest). Decision (07.1): f02-accept start-resolved-plan-changed residual-carry (2026-12-06).
+**Decision (2026-12-07, maintainer, binding): "Measure, 8.1 on fail".** Phase 8 keeps its scope: measure, fit, pre-register the tolerance, judge the held-out recording once, with no in-phase model iteration. This re-scopes how criterion 3 may be met: in Phase 8 on a PASS of that hold-out, otherwise in decimal phase 8.1. On a FAIL, CAL-02 stays open and F-04 goes to 8.1, while CAL-01 and A1 still close. The phase may then close with CAL-02 open, and its verification reports criterion 3 as not met in Phase 8 and routed to 8.1. Recorded before the hold-out (here at planning, and in 08-FINDINGS.md before r1).
 **Success Criteria** (what must be TRUE):
   1. The Arctic P12 is measured on the real Rev 4.0 (ESP32-C6) board with a repeatability pass, and the tolerance (`floor` and `k` in `max(floor, k × repeatability)`) is set from that real repeatability, not carried over from the provisional synthetic `DefaultTolerance`, and recorded before the held-out recording is taken.
   2. `fans/arctic-p12-pwm-pst.toml` is replaced by the measured schema 2 file through a reviewed change (never auto-promoted). `sil fans` shows every value the campaign could observe as `measured` and the rest as `datasheet` or `unobservable`. The test suite and `make test-contract` pass with the new file, and A1 is closed in STATE.md.
   3. `sil fan-analyze verify` on a held-out recording that was not used in the fit returns pass within the stated tolerance.
   4. The maintainer checks `report.html` (measured vs. model for sweep, step and start/stop, fitted parameters, verdict) and accepts it; the Noctua NF-A12x25 entry stays marked `assumed` (CAL-03 deferred to v0.3).
 
-**Plans**: TBD
+**Plans**: 8 plans (4 waves: 01 ∥ 02 ∥ 04 ∥ 08 → 03 ∥ 05 → 06 → 07)
+
+Plans:
+**Wave 1**
+- [ ] 08-01-PLAN.md — Tracer (bench): P12 Pro PST LN campaign inputs committed first, fan substitution (PD-01), the "Measure, 8.1 on fail" decision and the maintainer-accepted quiet bench (in-repo 0 % holder) recorded in 08-FINDINGS.md before r1, frozen `reports/08/sil` for r1..r3, gate 2 preflight probe (blocking, stops on mismatch), real r1 → fit → verify → report, repeatability pass r2/r3 committed as fixtures; decision register PD-01..PD-10
+- [ ] 08-02-PLAN.md — Plain P12 kept byte for byte as synthetic truth in testdata/fans-synthetic; every analyze/replay/CLI/uitest test re-pointed
+- [ ] 08-04-PLAN.md — `compare.Between`, the pre-registration rule (PD-05) and `sil fan-analyze repeat`
+- [ ] 08-08-PLAN.md — Page, plot, lifecycle and contract-comment tests take the default fan from `fanlib.DefaultFan`; every commit green on the branch (make check, make test-ui), swap side checked by 08-03's dry run
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 08-03-PLAN.md — e2e pin, meter tests and contract bench name their fan; swap dry run hands the library-fact list to 08-06
+- [ ] 08-05-PLAN.md — Tolerance from r1..r3 committed before the hold-out (F-09), shown beside DefaultTolerance; hold-out recorded and judged once; maintainer review of report.html (checkpoint), with a separate promote-or-hold decision on a fail
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 08-06-PLAN.md — Reviewed promotion: fans/arctic-p12-pro-pst-ln.toml replaces the plain P12 as default; shipped-fact tests, invariant test, all gates, one commit of nine files
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 08-07-PLAN.md — Host leg once on the final code, dispositions, A1 closed, CAL-01/CAL-02 set by the verdict; one substitution sentence in ROADMAP, REQUIREMENTS and STATE
 **UI hint**: no
 
 ## Progress
@@ -291,4 +306,4 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | Complete    | 2026-12-06 |
-| 8. Arctic P12 Calibration | v0.2.0 | 0/TBD | Not started | - |
+| 8. Arctic P12 Calibration | v0.2.0 | 0/8 | Not started | - |
