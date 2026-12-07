@@ -7,11 +7,11 @@ Defines how a real fan on the bench becomes a library fan file: what is measured
 ## ADDED Requirements
 
 ### Requirement: Rich calibration plan
-The calibration plan SHALL be generated from a seed by a committed script, and SHALL contain in order: a rest, a settled staircase up and then down, a designed jump set, a seeded random part and a closing repeat block. The staircase uses 1 % levels from 0.02 to 0.20 and 2 % levels above, at least 20 s per level.
+The calibration plan SHALL be generated from a seed by a committed script, and SHALL contain in order: a rest, the threshold ramp of plan `cal-default` (`ramp_up` and `ramp_down`, which `fit` needs), a settled staircase up and then down, a designed jump set, a seeded random part and a closing repeat block. The staircase uses 1 % levels from 0.02 to 0.20 and 2 % levels above, at least 20 s per level.
 
 #### Scenario: Plan structure
 - **WHEN** `plan-rich-c1.toml` is loaded by `sil fan-analyze run --plan`
-- **THEN** it has 59 `sweep_up` levels followed by 59 `sweep_down` levels of at least 20 s, then the jump set, then the random part, then the repeat block, and the whole plan is at most 7200 s and 2000 segments
+- **THEN** it has the threshold ramp, then 59 `sweep_up` levels followed by 59 `sweep_down` levels of at least 20 s, then the jump set, then the random part, then the repeat block, and the whole plan is at most 7200 s and 2000 segments
 
 #### Scenario: Reproducible generation
 - **WHEN** the generator script is run again with the seed recorded in the plan's header comment
@@ -19,7 +19,7 @@ The calibration plan SHALL be generated from a seed by a committed script, and S
 
 #### Scenario: Seeds differ only in the random part
 - **WHEN** `plan-rich-c1.toml` and `plan-rich-c2.toml` are compared
-- **THEN** their staircase, jump and repeat parts are identical and their random parts differ
+- **THEN** their ramp, staircase, jump and repeat parts are identical and their random parts differ
 
 #### Scenario: Offline dry run
 - **WHEN** a plan is measured with `sil fan-analyze simulate` on the current best fan file

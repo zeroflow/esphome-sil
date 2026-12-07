@@ -13,7 +13,8 @@ The aim is now simpler: recreate the fan in software as closely as possible, fro
 
 ## What Changes
 
-- **New measurement plan `cal-rich`, about 95 min per recording:**
+- **New measurement plan `cal-rich`, about 100 min per recording:**
+  0. The threshold ramp of `cal-default`, which `fit` needs for the start and stop duties (added after the first dry run).
   1. A settled staircase up and then down: 1 % levels from 2 % to 20 % (the 0 dB and start/stop band), 2 % levels up to 100 %, 20 s per level.
   2. A designed jump set, 30 s each:
      - a step-size ladder from one start level;
