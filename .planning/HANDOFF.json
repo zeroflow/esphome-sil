@@ -1,0 +1,58 @@
+{
+  "version": "1.0",
+  "timestamp": "2026-12-07T20:50:18.831Z",
+  "phase": "08",
+  "phase_name": "Arctic P12 Calibration",
+  "phase_dir": ".planning/phases/08-arctic-p12-calibration",
+  "plan": 5,
+  "task": 3,
+  "total_tasks": 3,
+  "status": "paused",
+  "completed_tasks": [
+    {"id": "08-01", "name": "Real campaign: inputs, gates, r1..r3, fit-r1, FINDINGS", "status": "done", "commit": "c3581d1"},
+    {"id": "08-02", "name": "Synthetic plain-P12 truth under testdata/fans-synthetic", "status": "done", "commit": "d896422"},
+    {"id": "08-04", "name": "compare.Between, DeriveTolerance, sil fan-analyze repeat", "status": "done", "commit": "106937a"},
+    {"id": "08-08", "name": "UI/lifecycle/contract tests take the default from fanlib.DefaultFan", "status": "done", "commit": "3cf9b5d"},
+    {"id": "08-05", "name": "Tolerance pre-registration + hold-out verdict", "status": "in_progress", "progress": "Tasks 1-2 committed (b528e10, 3abb623); hold-out FAIL 17/36; stopped at Task 3 blocking-human review; review not recorded, no SUMMARY"},
+    {"id": "08-03", "name": "e2e/contract/engine/supervisor tests independent of DefaultFan", "status": "in_progress", "progress": "Stopped by orchestrator mid Task 2; commits be8bdcd, 1284e75; 9 test files uncommitted (copy in 08-03-WIP.patch); executor's last words: 'Both exit 0. Verify and commit Task 2.'"}
+  ],
+  "remaining_tasks": [
+    {"id": "08-05", "name": "Task 3 review: record maintainer decision, SUMMARY", "status": "not_started"},
+    {"id": "08-03", "name": "Finish Task 2 verify/commit, remaining tasks, SUMMARY", "status": "not_started"},
+    {"id": "08-06", "name": "Promote measured fan into fans/, make it default", "status": "not_started"},
+    {"id": "08-07", "name": "Host leg on promotion commit, close-out", "status": "not_started"}
+  ],
+  "blockers": [
+    {"description": "Phase run aborted by maintainer ('Stop the tasks. Abort.' / 'Abort the whole phase run'). Phase needs a decision on how to proceed before any further execution.", "type": "human_action", "workaround": "none"},
+    {"description": "fit-r1 lag tau ~4.9 s contradicts measured t90 0.18-0.37 s; coast_tau 0.259 s vs prior 5.0; 84% of hold-out squared error within 8 s after commands. Suspected fit/identifiability problem, not verified.", "type": "technical", "workaround": "investigate (e.g. /gsd-debug) before re-planning"},
+    {"description": "Pre-registered steady limit 13.62 rpm is below what this model form reaches in-sample (16/21 steady points 13.75-21 rpm): the steady family cannot pass on any recording of this plan with the frozen tolerance.", "type": "technical", "workaround": "re-plan decision"}
+  ],
+  "async_jobs": [],
+  "human_actions_pending": [
+    {"action": "Decide how Phase 8 continues: investigate fit, re-plan, or resume plans; and what to do with the 08-03 WIP diff", "context": "Run aborted; 08-05 review answers ('accept', 'promote') were given then superseded by the abort and are NOT recorded", "blocking": true}
+  ],
+  "decisions": [
+    {"decision": "PD-02 amended: stop.duty is 'measured' in fit-r1, start.duty the only 'unobservable' threshold", "rationale": "Fit pinned stop.duty at 0.08; maintainer chose relabel over re-record (2026-12-07); recorded in 08-FINDINGS.md ## Decision amendments", "phase": "08"},
+    {"decision": "Execution ran sequentially on claude/main (ISOLATION=none)", "rationale": "worktree.base-check degraded: origin/HEAD unresolved", "phase": "08"},
+    {"decision": "Abort phase run; keep everything; record what was produced (08-ABORT-NOTES.md); leave bench idle holder running", "rationale": "Maintainer instruction 2026-12-07", "phase": "08"}
+  ],
+  "uncommitted_files": [
+    " M .planning/config.json",
+    " M e2e/harness_test.go",
+    " M e2e/isolation_test.go",
+    " M e2e/loop_test.go",
+    " M internal/engine/engine_test.go",
+    " M internal/engine/faults_test.go",
+    " M internal/engine/surfaces_test.go",
+    " M internal/supervisor/lifecycle_test.go",
+    " M internal/supervisor/surfaces_test.go",
+    " M internal/supervisor/watch_test.go",
+    "?? .gsd/",
+    "?? .planning/forensics/report-20261116-2330.md",
+    "?? .planning/milestone.lock",
+    "?? .planning/state.json",
+    "?? .playwright-mcp/"
+  ],
+  "next_action": "Read 08-ABORT-NOTES.md and .continue-here.md, then ask the maintainer how to proceed; recommended first step is investigating the fit-r1 lag (4.9 s vs t90 ~0.3 s) before any re-plan or new hold-out.",
+  "context_notes": "All real measurements (r1..r3, hold-out) are committed with sha256s; nothing needs re-measuring. Bench idle holder still running (pid 4021646, reports/08/holder.pid). STATE.md still says Phase 8 executing, 4/8 plans."
+}
