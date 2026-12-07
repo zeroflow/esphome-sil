@@ -143,7 +143,7 @@ func (c *RunCmd) Run(env *runEnv) error {
 		return c.failure(env, err, meter, nil, "")
 	}
 	// From here on every way out of Run, a finished plan included, commands 100 % on all ports before the
-	// client disconnects (D-18). The context of the run may be the very reason for leaving, so Abort works on a
+	// client disconnects (D-18); the board then idles at 0 % (its disconnect fail-safe). The context of the run may be the very reason for leaving, so Abort works on a
 	// context of its own; when the board does not acknowledge, its disconnect fail-safe is the second layer.
 	defer func() {
 		if err := board.Abort("run ended"); err != nil {

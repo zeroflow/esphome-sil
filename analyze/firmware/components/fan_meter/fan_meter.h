@@ -35,11 +35,11 @@ struct PortBinding {
 
 /// A core::Backend that can be built before any hardware is touched. Everything the boot fail-safe
 /// needs (now_us, set_level, lock, cancel_switch) works before start(); start() allocates the counters
-/// and the timers and is called only after core.boot() has put every port at 100 %.
+/// and the timers and is called only after core.boot() has put every port at 0 %.
 class MeterBackend : public core::Backend {
  public:
   /// Allocate counters, create and start the timers. Logs the failing step (naming the port) and
-  /// returns false on the first failure; the ports are then already at 100 %.
+  /// returns false on the first failure; the ports are then already at 0 %.
   virtual bool start(core::MeterCore *core, int sample_ms) = 0;
   /// Restart the periodic sampler at a new period (the idle-only C command).
   virtual void retime(int sample_ms) = 0;
@@ -77,7 +77,8 @@ class FanMeter : public Component, public core::Sink {
 
   /// Text entity 'Meter Command' (lambda target of the YAML).
   void command(const std::string &text);
-  /// Fail-safe: every port to 100 %. Reasons: "boot", "abort", "disconnect" (lambda target of the YAML).
+  /// Fail-safe. Reasons "boot" and "disconnect" idle every port at 0 %; "abort" (the host's X) holds 100 %
+  /// (lambda target of the YAML).
   void failsafe(const char *reason);
 
   // core::Sink

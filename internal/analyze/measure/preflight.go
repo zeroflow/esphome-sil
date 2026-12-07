@@ -102,9 +102,10 @@ const PreflightSeg = meterline.PreflightSeg
 // Preflight checks the port before the plan runs (D-19, SC5). It queues a hold at 100 % on the chosen port
 // (every other port is at 100 % as well), polls the port's 1 s readings until two consecutive ones agree (and at
 // least Settle has passed), reads Window more and judges that reading against the band, then ends the hold with
-// Abort, so the board is idle at 100 % when the plan starts. It uses the board's own link, not a plan: its
-// records are not the run's (no stats, no recording). It returns an error only when the board or the link fails;
-// a port that does not look right is a result with Pass false.
+// Abort, whose X holds 100 %, so the board is still at 100 % when the plan starts (a board left alone idles at
+// 0 %). It uses the board's own link, not a plan: its records are not the run's (no stats, no recording). It
+// returns an error only when the board or the link fails; a port that does not look right is a result with Pass
+// false.
 func Preflight(ctx context.Context, b *NativeBoard, o PreflightOptions) (PreflightResult, error) {
 	o = o.withDefaults()
 	res := PreflightResult{Port: o.Port, Band: o.Band()}
@@ -168,7 +169,7 @@ func Preflight(ctx context.Context, b *NativeBoard, o PreflightOptions) (Preflig
 				return res, b.invalid(-1, "the board ran its fail-safe (%s) during the preflight", ev.Reason)
 			case "err":
 				if ev.Code == "busy" {
-					return res, b.invalid(-1, "the board is running a plan; it falls back to 100 %% on its own when the old client is gone")
+					return res, b.invalid(-1, "the board is running a plan; it falls back to 0 %% on its own when the old client is gone")
 				}
 				return res, b.invalid(-1, "the board refused a command during the preflight: %s", ev.Code)
 			}
@@ -228,7 +229,7 @@ func Preflight(ctx context.Context, b *NativeBoard, o PreflightOptions) (Preflig
 		}
 	}
 
-	// End the hold: the board is idle at 100 % before the plan is queued, or the preflight fails.
+	// End the hold with X, which holds 100 % until the plan is queued, or the preflight fails.
 	if err := b.Abort("preflight done"); err != nil {
 		return res, b.invalid(-1, "the preflight hold could not be ended: %v", err)
 	}

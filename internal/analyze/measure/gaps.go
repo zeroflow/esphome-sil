@@ -29,10 +29,11 @@ type GapLimits struct {
 // they are guard rails for a worse link, not tuned numbers).
 var DefaultGapLimits = GapLimits{MaxFraction: 0.02, MaxHole: time.Second, TransientStep: 0.05, TransientAfter: 2 * time.Second}
 
-// EntryDuty is the duty a board holds before segment 0: the preflight's 100 % hold (queued under PreflightSeg)
-// and the fail-safe level of an idle board (D-18, MEAS-02). A recording enters its first segment from it, so
-// the first segment is a step from EntryDuty for the gap rule and a first rest is entered from full speed
-// (F-01). Any rule about how a recording is entered must read this constant, not add another.
+// EntryDuty is the duty a board holds before segment 0: the preflight's 100 % hold (queued under PreflightSeg),
+// which the preflight ends with X, the host's stop that holds 100 % (MEAS-02). It is not the idle level of a board
+// on its own: boot, disconnect and end of plan idle at 0 % (change meter-idle-zero). A recording enters its
+// first segment from it, so the first segment is a step from EntryDuty for the gap rule and a first rest is
+// entered from full speed (F-01). Any rule about how a recording is entered must read this constant, not add another.
 const EntryDuty = 1.0
 
 // Gap rules, the Rule of a GapViolation.

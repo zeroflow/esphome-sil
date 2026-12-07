@@ -26,7 +26,7 @@ api:
   # An idle board must not reboot mid-session (the default is 15 min).
   reboot_timeout: 0s
   # MEAS-02 / D-18: when the last client holding a state subscription goes away, every port goes to
-  # 100 %. The condition keeps an unauthenticated stray connection from triggering it. No other native
+  # 0 % (idle; the board cools nothing). The condition keeps an unauthenticated stray connection from triggering it. No other native
   # API client (Home Assistant) may stay attached to the board while measuring, or a host crash would
   # not fail safe.
   on_client_disconnected:

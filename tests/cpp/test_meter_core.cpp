@@ -311,17 +311,17 @@ bool no_err(const Rig &r) {
   return true;
 }
 
-// Never-commanded core: 100 % on every port, sample records with seg -1 and k = max.
+// Never-commanded core: 0 % on every port, sample records with seg -1 and k = 0.
 void test_never_commanded() {
   Rig r(100, 1);
-  bool all_max = r.be.sets.size() == 4;
+  bool all_zero = r.be.sets.size() == 4;
   for (size_t i = 0; i < r.be.sets.size() && i < 4; i++)
-    if (r.be.sets[i].port != static_cast<int>(i) + 1 || r.be.sets[i].k != MAXD) all_max = false;
-  check(all_max, "empty_core_holds_100", "boot writes: " + last_sets(r, 8) + ", want 1:2047 2:2047 3:2047 4:2047");
+    if (r.be.sets[i].port != static_cast<int>(i) + 1 || r.be.sets[i].k != 0) all_zero = false;
+  check(all_zero, "empty_core_holds_0", "boot writes: " + last_sets(r, 8) + ", want 1:0 2:0 3:0 4:0");
   r.be.now = 100000;
   r.core.sample_tick();
   r.core.loop();
-  check(r.sink.samples.size() == 1 && r.sink.samples[0] == "S|1,100000,-1,2047,0,0,0,0", "empty_core_records_seg_minus_one",
+  check(r.sink.samples.size() == 1 && r.sink.samples[0] == "S|1,100000,-1,0,0,0,0,0", "empty_core_records_seg_minus_one",
         "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples[0]));
   check_lock(r, "empty_core");
 }
@@ -379,23 +379,33 @@ void test_late_switch_and_end() {
   r.core.loop();
   check(!r.sink.samples.empty() && r.sink.samples.back() == "S|1,1100000,1,512,0,0,0,0", "record_applied_k",
         "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples.back()));
-  // End of queue: end event, all four ports to max in order, later records seg -1 / k max.
+  // End of queue: end event, all four ports to 0 in order, later records seg -1 / k 0.
   r.sink.events.clear();
   r.be.now = 1500000;
   r.core.switch_due();
   r.core.loop();
   check(r.sink.events.size() == 1 && r.sink.events[0] == row_line("event_end"), "end_of_queue",
         "events = " + join_events(r.sink.events));
-  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047", "end_of_queue_100_percent", "last sets = " + last_sets(r, 4));
+  check(last_sets(r, 4) == "1:0 2:0 3:0 4:0", "end_of_queue_0_percent", "last sets = " + last_sets(r, 4));
   r.be.now = 1600000;
   r.core.sample_tick();
   r.core.loop();
-  check(!r.sink.samples.empty() && r.sink.samples.back() == "S|2,1600000,-1,2047,0,0,0,0", "end_of_queue_records",
+  check(!r.sink.samples.empty() && r.sink.samples.back() == "S|2,1600000,-1,0,0,0,0,0", "end_of_queue_records",
         "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples.back()));
   size_t arms = r.be.arms.size();
   r.core.switch_due();  // a stray switch on an idle core
   r.core.loop();
   check(r.be.arms.size() == arms && r.sink.events.size() == 1, "idle_switch_is_silent", "arms or events changed");
+  // X after the plan ran out: the host's stop holds 100 % on all four, and idle records carry k max.
+  r.be.now = 1700000;
+  r.core.command("X");
+  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047", "abort_after_plan_100_percent",
+        "last sets = " + last_sets(r, 4));
+  r.be.now = 1800000;
+  r.core.sample_tick();
+  r.core.loop();
+  check(!r.sink.samples.empty() && r.sink.samples.back() == "S|3,1800000,-1,2047,0,0,0,0", "abort_after_plan_records",
+        "S line = " + (r.sink.samples.empty() ? std::string("none") : r.sink.samples.back()));
   check_lock(r, "late_switch");
 }
 
@@ -462,7 +472,7 @@ void test_disconnect_and_boot() {
   check(r.sink.events.back() == row_line("event_fs_disconnect"), "disconnect",
         "events = " + join_events(r.sink.events));
   check(std::string(r.core.info()) == row_line("info_disconnect"), "disconnect_info", std::string("info = ") + r.core.info());
-  check(last_sets(r, 4) == "1:2047 2:2047 3:2047 4:2047" && r.be.cancels == 2, "disconnect_100_percent",
+  check(last_sets(r, 4) == "1:0 2:0 3:0 4:0" && r.be.cancels == 2, "disconnect_0_percent",
         "last sets = " + last_sets(r, 4) + ", cancels " + std::to_string(r.be.cancels));
   size_t sets = r.be.sets.size();
   r.be.now = 1000000;
@@ -583,7 +593,7 @@ void test_line_cap_and_order() {
   o.core.loop();
   std::vector<std::string> got;
   got.insert(got.end(), o.sink.samples.begin(), o.sink.samples.end());
-  bool order = o.sink.samples.size() == 1 && o.sink.events.size() == 1 && o.sink.samples[0] == "S|1,100000,-1,2047,0,0,0,0";
+  bool order = o.sink.samples.size() == 1 && o.sink.events.size() == 1 && o.sink.samples[0] == "S|1,100000,-1,0,0,0,0,0";
   check(order, "device_time_order", "samples " + std::to_string(o.sink.samples.size()) + " events " + join_events(o.sink.events));
   o.core.loop();
   o.core.sample_tick();

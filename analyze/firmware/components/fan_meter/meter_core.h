@@ -128,10 +128,10 @@ class MeterCore {
       this->sample_ms_ = sample_ms;
       this->batch_n_ = batch;
     }
-    for (int i = 0; i < PORTS; i++) this->levels_[i] = this->max_;
+    for (int i = 0; i < PORTS; i++) this->levels_[i] = 0;
   }
 
-  // Startup fail-safe (MEAS-02): all four ports to 100 %, `E|fs,boot,<t>` queued, info text published.
+  // Startup fail-safe (MEAS-02): all four ports to 0 %, `E|fs,boot,<t>` queued, info text published.
   void boot() {
     this->failsafe("boot");
     this->s_.publish_info(this->info());
@@ -204,7 +204,7 @@ class MeterCore {
     this->b_.read_counts(r.n);
     r.seq = this->seq_++;
     r.seg = this->running_ ? this->cur_seg_ : -1;
-    r.k = this->running_ ? this->cur_k_ : this->max_;
+    r.k = this->running_ ? this->cur_k_ : this->idle_k_;
     uint32_t w = this->ring_w_.load(std::memory_order_relaxed);
     uint32_t rd = this->ring_r_.load(std::memory_order_acquire);
     if (w - rd >= static_cast<uint32_t>(RING)) {
@@ -216,7 +216,7 @@ class MeterCore {
   }
 
   // Dwell end, from the timer task. The next segment takes effect at the planned time effect_previous +
-  // dwell_previous, whenever this runs; an empty queue is the end-of-queue fail-safe (100 % on every
+  // dwell_previous, whenever this runs; an empty queue is the end-of-queue fail-safe (0 % on every
   // port, `E|end`). On an idle core (a fail-safe ran first) it does nothing at all.
   void switch_due() {
     Guard g(this->b_);
@@ -227,7 +227,8 @@ class MeterCore {
       return;
     }
     if (this->fifo_n_ == 0) {
-      for (int p = 1; p <= PORTS; p++) this->write_level(p, this->max_);
+      this->idle_k_ = 0;
+      for (int p = 1; p <= PORTS; p++) this->write_level(p, 0);
       int64_t t = this->b_.now_us();
       this->emit(t, "end,%d,%" PRId64, this->cur_seg_, t);
       this->running_ = false;
@@ -261,7 +262,10 @@ class MeterCore {
     }
   }
 
-  // Fail-safe: cancel the switch, all four ports to 100 % in order 1..4, then stamp the event.
+  // Fail-safe: cancel the switch, all four ports to the idle level in order 1..4, then stamp the event.
+  // The level follows who asked: the board's own fail-safes (boot, disconnect) idle at 0 %; the host's
+  // stop `X` (reason abort, also used when the backend never started) holds 100 %, so the preflight
+  // hold carries on into segment 0 (measure.EntryDuty).
   void failsafe(const char *reason) {
     const char *r = "abort";
     if (reason != nullptr && std::strcmp(reason, "boot") == 0) r = "boot";
@@ -272,7 +276,8 @@ class MeterCore {
     this->fifo_head_ = 0;
     this->running_ = false;
     this->cur_seg_ = -1;
-    for (int p = 1; p <= PORTS; p++) this->write_level(p, this->max_);
+    this->idle_k_ = std::strcmp(r, "abort") == 0 ? this->max_ : 0;
+    for (int p = 1; p <= PORTS; p++) this->write_level(p, this->idle_k_);
     int64_t t = this->b_.now_us();
     this->fs_reason_ = r;
     this->fs_t_ = t;
@@ -515,6 +520,7 @@ class MeterCore {
   Sink &s_;
   char fw_[33] = {0};
   uint32_t max_ = 1;
+  uint32_t idle_k_ = 0;  // level of every port while no segment runs (k of seg -1 records); lock held
   int sample_ms_ = 100;
   int batch_n_ = 5;
 

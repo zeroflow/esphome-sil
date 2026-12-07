@@ -30,3 +30,7 @@ The default outside a measurement is 0 % (idle, fan off). During a measurement t
   firmware's idle level and the fake device (`meterfake`) must stay in step, and the offline golden tests of
   the fail-safe must be updated.
 - Reflash the bench board by hand (Phase 7 D-03/D-08: manual flashing).
+
+## Done
+
+2026-12-07, OpenSpec change `meter-idle-zero`: boot, disconnect and end of queue idle at 0 %; `X` still holds 100 % so the preflight hands over to segment 0 as before. Not configurable (design decision 1). MEAS-02 amended. Bench board reflashed over the air; the holder loop and `fanoff` are retired.

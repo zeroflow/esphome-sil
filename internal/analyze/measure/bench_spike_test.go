@@ -81,7 +81,8 @@ type bench struct {
 }
 
 // benchMeter dials the board of the environment, or skips the test when SIL_BENCH_DEVICE is unset. The
-// cleanup closes the load clients, sends X, then disconnects, so the board is left at 100 %.
+// cleanup closes the load clients, sends X, then disconnects, so the board is left idle at 0 % (its
+// disconnect fail-safe).
 func benchMeter(t *testing.T) *bench {
 	t.Helper()
 	addr := os.Getenv(benchDeviceEnv)

@@ -477,14 +477,7 @@ func TestFanAnalyzeRunBoardFailures(t *testing.T) {
 		if fileExists(out) {
 			t.Error("a file was written")
 		}
-		for {
-			if dev.Duties() == [4]float64{1, 1, 1, 1} {
-				break
-			}
-			if real.Sleep(ctx, 5*time.Millisecond) != nil {
-				t.Fatalf("duties %v after the client was gone, want all 1.0", dev.Duties())
-			}
-		}
+		idleAfterDisconnect(t, dev)
 		noSecrets(t, addrSecrets(dev.Addr()), r.stdout, r.stderr)
 	})
 }
@@ -495,10 +488,13 @@ func countKind(data []byte, k string) int {
 }
 
 // leftAtFullSpeed checks the command log of the fake: the last command of the run client was an X that
-// arrived while the client was connected, and the fans were all at 100 % at the moment the client went away
-// (so the fail-safe of the disconnect had nothing left to do).
+// arrived while the client was connected, and the fans were all at 100 % at the moment the client went away.
+// The disconnect fail-safe then idles the board at 0 %.
 func leftAtFullSpeed(t *testing.T, dev *meterfake.Device) {
 	t.Helper()
+	// The fake logs the disconnect and then runs its fail-safe, both after the run has returned: wait for the
+	// 0 % first, so the disconnect entry is in the log when it is read.
+	idleAfterDisconnect(t, dev)
 	log := dev.CommandLog()
 	if len(log) < 2 {
 		t.Fatalf("command log %v is too short", log)
@@ -514,8 +510,18 @@ func leftAtFullSpeed(t *testing.T, dev *meterfake.Device) {
 	if x.Text != "X" || !x.Connected {
 		t.Errorf("the command before the disconnect is %+v, want X while connected", x)
 	}
-	if got := dev.Duties(); got != [4]float64{1, 1, 1, 1} {
-		t.Errorf("duties %v at the end, want all 1.0", got)
+}
+
+// idleAfterDisconnect waits up to 3 s for the fake's disconnect fail-safe to set every port to 0 %.
+func idleAfterDisconnect(t *testing.T, dev *meterfake.Device) {
+	t.Helper()
+	real := clock.NewReal()
+	ctx, cancel := clock.WithTimeout(context.Background(), real, 3*time.Second)
+	defer cancel()
+	for dev.Duties() != [4]float64{} {
+		if real.Sleep(ctx, 5*time.Millisecond) != nil {
+			t.Fatalf("duties %v after the client was gone, want all 0", dev.Duties())
+		}
 	}
 }
 
@@ -842,14 +848,7 @@ func TestFanAnalyzeRunDeadLink(t *testing.T) {
 		t.Errorf("stderr %q does not say the stop was not acknowledged", r.stderr)
 	}
 	// The connection is closed by the run, and the fake then runs its own fail-safe.
-	real := clock.NewReal()
-	ctx, cancel := clock.WithTimeout(context.Background(), real, 10*time.Second)
-	defer cancel()
-	for dev.Duties() != [4]float64{1, 1, 1, 1} {
-		if real.Sleep(ctx, 5*time.Millisecond) != nil {
-			t.Fatalf("duties %v after the client was gone, want all 1.0", dev.Duties())
-		}
-	}
+	idleAfterDisconnect(t, dev)
 	noLeak(t, dev, r.stdout, r.stderr, string(readFile(t, out+".invalid")))
 }
 

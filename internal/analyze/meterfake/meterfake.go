@@ -6,7 +6,7 @@
 // segment runs, as fast as the host takes the data. A real board runs in real time, so the double has one
 // artefact of its own: at the end of a dwell with an empty queue it flushes its partial batch and waits up to
 // Options.QueueWait of host time (the injected clock) for another Q command before it ends the queue
-// (the end event, 100 %). Message order is then what a real board gives a timely host: the go event of a
+// (the end event, 0 %). Message order is then what a real board gives a timely host: the go event of a
 // segment before the sample record that carries the stamp of the switch, records tagged with the segment
 // in force, batches flushed before an event.
 package meterfake
@@ -56,10 +56,10 @@ type Options struct {
 	// meterline.PreflightSeg) are neither counted nor dropped, so a test can name the publishes of its plan.
 	DropPublishes []int
 	// EndEarlyAt, when above 0, makes the device end its queue at the end of that plan segment index (the end
-	// event, 100 %) whatever has been queued, without waiting for another Q.
+	// event, 0 %) whatever has been queued, without waiting for another Q.
 	EndEarlyAt int
 	// RebootAt, when above 0, reboots the device once at that device time: time and seq restart, the queue is
-	// gone, everything is 100 % and an fs boot event is published.
+	// gone, everything is 0 % and an fs boot event is published.
 	RebootAt time.Duration
 	// Silent makes the device stop publishing anything at device time SilentAfter (the connection stays up);
 	// Silenced closes at that moment.
@@ -166,6 +166,7 @@ type Device struct {
 	now        time.Duration // virtual device time
 	seq        uint32
 	levels     [4]uint32
+	idleK      uint32 // level of every port while no segment runs: 0, or max after an X
 	running    bool
 	curSeg     int
 	curK       uint32
@@ -190,10 +191,6 @@ func New(t testing.TB, p model.Params, seed uint64, key []byte, o Options) *Devi
 	d := &Device{
 		o: o, clk: o.Clock, plant: model.NewPlant(p, o.Port, seed), quit: make(chan struct{}), silenced: make(chan struct{}),
 		seq: 1, curSeg: -1, sampleMS: o.SampleMS, batch: o.Batch, fsReason: "boot",
-	}
-	for i := range d.levels {
-		d.levels[i] = o.MaxDuty
-		d.duties[i] = 1
 	}
 	d.srv = apitest.NewServer(t, key, apitest.ServerOptions{
 		Name: o.Name, MAC: o.MAC, Entities: d.entities(),
@@ -234,8 +231,8 @@ func (d *Device) Addr() string { return d.srv.Addr() }
 // Silenced is closed once the device has gone silent (Options.Silent).
 func (d *Device) Silenced() <-chan struct{} { return d.silenced }
 
-// Duties are the duties on the four ports now: 1.0 at boot, after an X command, after the end of the queue
-// and once the client is gone (the firmware's fail-safe).
+// Duties are the duties on the four ports now: 0 at boot, after the end of the queue and once the client is
+// gone (the firmware's own fail-safes); 1.0 after an X command (the host's stop holds 100 %).
 func (d *Device) Duties() [4]float64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -473,21 +470,32 @@ func (d *Device) start(sc *apitest.ServerConn, q qseg) {
 	d.event(sc, meterline.Event{Kind: "go", Seg: q.seg, T: d.now.Microseconds(), Port: q.port, K: q.k, Max: d.o.MaxDuty})
 }
 
-// failsafe puts every port to 100 %, clears the queue and stops the plan; sc is nil once the client is gone,
-// and then nothing is published.
+// failsafe clears the queue, stops the plan and sets every port to the level the firmware's rule gives the
+// reason: 100 % for the host's X (abort), 0 % for boot and disconnect. sc is nil once the client is gone, and
+// then nothing is published.
 func (d *Device) failsafe(sc *apitest.ServerConn, reason string) {
-	d.mu.Lock()
-	for i := range d.levels {
-		d.levels[i] = d.o.MaxDuty
-		d.duties[i] = 1
+	if reason == "abort" {
+		d.idle(d.o.MaxDuty)
+	} else {
+		d.idle(0)
 	}
-	d.mu.Unlock()
 	d.queue, d.running, d.curSeg = nil, false, -1
 	d.fsReason, d.fsT = reason, d.now.Microseconds()
 	if sc != nil {
 		d.event(sc, meterline.Event{Kind: "fs", Reason: reason, T: d.fsT})
 		d.publishInfo(sc)
 	}
+}
+
+// idle sets every port to level k, the level of the idle records (seg -1) until the next segment starts.
+func (d *Device) idle(k uint32) {
+	d.mu.Lock()
+	for i := range d.levels {
+		d.levels[i] = k
+		d.duties[i] = meterline.Applied(k, d.o.MaxDuty)
+	}
+	d.mu.Unlock()
+	d.idleK = k
 }
 
 // plantDuty is the duty the simulated port is driven with.
@@ -499,7 +507,7 @@ func (d *Device) period() time.Duration { return time.Duration(d.sampleMS) * tim
 
 // record is the sample record of the current device time.
 func (d *Device) record() meterline.Record {
-	r := meterline.Record{Seq: d.seq, T: d.now.Microseconds(), Seg: -1, K: d.o.MaxDuty}
+	r := meterline.Record{Seq: d.seq, T: d.now.Microseconds(), Seg: -1, K: d.idleK}
 	if d.running {
 		r.Seg, r.K = d.curSeg, d.curK
 		if d.o.SkewRecordK {
@@ -655,12 +663,7 @@ func (d *Device) dwellEnd(sc *apitest.ServerConn, rec *meterline.Record) bool {
 		return false
 	}
 	ended := d.curSeg
-	d.mu.Lock()
-	for i := range d.levels {
-		d.levels[i] = d.o.MaxDuty
-		d.duties[i] = 1
-	}
-	d.mu.Unlock()
+	d.idle(0)
 	d.running = false
 	d.event(sc, meterline.Event{Kind: "end", Seg: ended, T: d.now.Microseconds()})
 	d.curSeg = -1
@@ -714,15 +717,10 @@ func (d *Device) hold(sc *apitest.ServerConn) bool {
 }
 
 // reboot restarts the device: a new boot with time and seq at the start, nothing queued, every port at
-// 100 %, the plant at rest, and the fs boot event.
+// 0 %, the plant at rest, and the fs boot event.
 func (d *Device) reboot(sc *apitest.ServerConn) {
 	d.rebooted = true
-	d.mu.Lock()
-	for i := range d.levels {
-		d.levels[i] = d.o.MaxDuty
-		d.duties[i] = 1
-	}
-	d.mu.Unlock()
+	d.idle(0)
 	d.queue, d.running, d.curSeg, d.batchBuf = nil, false, -1, nil
 	d.now, d.seq = 0, 1
 	d.plant = model.NewPlant(d.plant.Params(), d.o.Port, 1)

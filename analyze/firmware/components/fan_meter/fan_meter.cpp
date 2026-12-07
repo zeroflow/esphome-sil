@@ -27,12 +27,12 @@ void FanMeter::setup() {
   this->core_ = std::make_unique<core::MeterCore>(*this->backend_, *this, FAN_METER_FW, this->max_duty_,
                                                   this->sample_ms_, this->batch_);
 
-  // MEAS-02: all four ports to 100 % first. Nothing below may run before this line, so a failed
-  // allocation still leaves every port at full speed.
+  // MEAS-02: all four ports to 0 % first. Nothing below may run before this line, so a failed
+  // allocation still leaves every port in the defined idle state.
   this->core_->boot();
 
   if (!this->backend_->start(this->core_.get(), this->core_->sample_ms())) {
-    ESP_LOGE(TAG, "Backend start failed; ports stay at 100 %% and no samples are taken");
+    ESP_LOGE(TAG, "Backend start failed; ports stay at 0 %% and no samples are taken");
     this->mark_failed();
     return;
   }

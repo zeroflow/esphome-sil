@@ -244,7 +244,32 @@ func TestMeterHostRun(t *testing.T) {
 		_ = meter.Close()
 		t.Fatalf("NewNativeBoard: %v", err)
 	}
-	defer board.Close()
+	closed := false
+	defer func() {
+		if !closed {
+			_ = board.Close()
+		}
+	}()
+
+	// The preflight, as `fan-analyze run` does it: a 100 % hold that ends with X. The host's stop holds
+	// 100 % (change meter-idle-zero), so every port is still at full duty before segment 0. Had X set 0, the
+	// sim would show it well within the second waited here.
+	pf, err := measure.Preflight(ctx, board, measure.PreflightOptions{Port: 1, MinRPM: 300, MaxRPM: 5000})
+	if err != nil {
+		t.Fatalf("measure.Preflight: %v", err)
+	}
+	if !pf.Pass {
+		t.Fatalf("preflight refused the host twin's port 1: %+v", pf)
+	}
+	if err := sysClock.Sleep(ctx, time.Second); err != nil {
+		t.Fatalf("sleep: %v", err)
+	}
+	st := in.env.Status(t, in.name)
+	for i := 0; i < 4; i++ {
+		if d := meterDuty(st, i); math.Abs(d-1) > 1e-3 {
+			t.Errorf("after the preflight's X port %d is at %.3f, want 1 (X holds 100 %%)", i+1, d)
+		}
+	}
 
 	var buf bytes.Buffer
 	sum, err := measure.Run(ctx, board, plan, "sil-e2e", &buf)
@@ -254,6 +279,10 @@ func TestMeterHostRun(t *testing.T) {
 	if err := board.Abort("test end"); err != nil {
 		t.Errorf("abort: %v", err)
 	}
+	// The client goes away: the disconnect fail-safe idles every port at 0 % within 3 s.
+	closed = true
+	_ = board.Close()
+	meterWaitAllAt(t, in, 0, 3*time.Second)
 	t.Logf("recorded %d segments, %d samples, %s of plan", sum.Segments, sum.Samples, sum.Duration)
 
 	rec, err := recording.Read(bytes.NewReader(buf.Bytes()), "meter-run")
@@ -469,8 +498,23 @@ func TestMeterContract(t *testing.T) {
 	}
 }
 
+// meterWaitAllAt waits up to timeout for all four ports of the instance to show duty d.
+func meterWaitAllAt(t *testing.T, in *meterInst, d float64, timeout time.Duration) {
+	t.Helper()
+	from := sysClock.Now()
+	in.env.WaitStatus(t, in.name, timeout, func(st map[string]any) bool {
+		for i := 0; i < 4; i++ {
+			if math.Abs(meterDuty(st, i)-d) > 1e-3 {
+				return false
+			}
+		}
+		return true
+	})
+	t.Logf("all four ports at %.0f %% %s after the client went away", d*100, sysClock.Now()-from)
+}
+
 // TestMeterHostFailsafe: a `sil fan-analyze run` killed with SIGKILL in the middle of a plan leaves all four
-// ports at 100 % within 3 s, by the firmware's own disconnect fail-safe (the killed client cannot send X).
+// ports at 0 % within 3 s, by the firmware's own disconnect fail-safe (the killed client cannot send X).
 func TestMeterHostFailsafe(t *testing.T) {
 	in := meterUp(t, "e2e-meter-failsafe")
 	dir := t.TempDir()
@@ -515,6 +559,12 @@ func TestMeterHostFailsafe(t *testing.T) {
 	if d := meterDuty(st, 0); d > 0.5 {
 		t.Fatalf("10 s into the plan port 1 is at %.3f, want the rest segment's 0", d)
 	}
+	// Ports 2..4 are at 100 % while a segment runs, so their drop to 0 is what shows the fail-safe.
+	for i := 1; i < 4; i++ {
+		if d := meterDuty(st, i); math.Abs(d-1) > 1e-3 {
+			t.Fatalf("10 s into the plan port %d is at %.3f, want 1", i+1, d)
+		}
+	}
 	select {
 	case <-exited:
 		t.Fatalf("run ended before it was killed:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
@@ -523,16 +573,7 @@ func TestMeterHostFailsafe(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatalf("kill run: %v", err)
 	}
-	killed := sysClock.Now()
-	in.env.WaitStatus(t, in.name, 3*time.Second, func(st map[string]any) bool {
-		for i := 0; i < 4; i++ {
-			if math.Abs(meterDuty(st, i)-1) > 1e-3 {
-				return false
-			}
-		}
-		return true
-	})
-	t.Logf("all four ports at 100 %% %s after the kill", sysClock.Now()-killed)
+	meterWaitAllAt(t, in, 0, 3*time.Second)
 }
 
 // TestMeterStrayConnection (T-07-30): an unauthenticated stray connection that sends garbage and closes does

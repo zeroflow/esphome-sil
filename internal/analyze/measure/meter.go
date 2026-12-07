@@ -238,7 +238,7 @@ func (m *Meter) Send(ctx context.Context, line string) error {
 	return nil
 }
 
-// Close tells the board the client is leaving; the board then runs its fail-safe (all fans to 100 %).
+// Close tells the board the client is leaving; the board then runs its fail-safe (all fans to 0 %).
 func (m *Meter) Close() error { return m.conn.Close() }
 
 // Next returns the next item the board sent, in the order it sent them. A missing or empty text state is

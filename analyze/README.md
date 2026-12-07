@@ -4,7 +4,8 @@ This directory holds the firmware that turns one Rev 4.0 board (ESP32-C6, B-samp
 measuring instrument, and the notes to build, flash and run it. The firmware drives four fan ports
 through the stock `ledc` outputs, counts the four tach inputs with four PCNT units, stamps every
 sample with the device clock and sends everything over the ESPHome native API (Noise only). Every
-port goes to 100 % on boot and whenever the host disconnects. The host side is `sil fan-analyze run`.
+port goes to 0 % on boot, whenever the host disconnects and when a plan runs out; the host's stop command
+`X` holds 100 %. The host side is `sil fan-analyze run`.
 
 ```
 analyze/firmware/
@@ -136,7 +137,8 @@ from its `secrets.yaml`. Bench-gated tests skip when `SIL_BENCH_DEVICE` is unset
 - No Home Assistant and no other native API client may be attached to the board while measuring. The
   disconnect fail-safe fires only when no client with a state subscription is left; a second client
   keeps the board from failing safe when the measuring host crashes.
-- The board cools nothing: 100 % is its idle state, not thermal protection (D-18). There is no
+- The board cools nothing: 0 % is its idle state, so an unattended bench is quiet (D-18; full speed
+  until `meter-idle-zero`, 2026-12-07). Neither level is thermal protection. There is no
   heartbeat or lease watchdog. A host that dies without closing the connection is noticed by the API
   keepalive, up to about 3.5 minutes later.
 - The firmware writes nothing to flash by configuration (no `fan:` platform, no restored values, no
@@ -205,10 +207,10 @@ of the same format for inspection, and the error names it (`invalid_out`); a ref
 `<out>.invalid` is never read as a measurement by any verb of the chain.
 
 **Aborting.** Ctrl-C (SIGINT), SIGTERM, SIGHUP and every error after the board is configured end the same way:
-`run` commands 100 % on all four ports, waits up to 2 s for the board to acknowledge, and disconnects. Every fan is
-left at full speed. If the board does not acknowledge, `run` says so on stderr and the board's disconnect fail-safe
-applies once no other client with a state subscription is left. A host that is killed (SIGKILL) or loses power is
-covered by that fail-safe alone.
+`run` sends `X` (100 % on all four ports), waits up to 2 s for the board to acknowledge, and disconnects; the
+board's disconnect fail-safe then idles every fan at 0 %. If the board does not acknowledge, `run` says so on
+stderr, and the disconnect fail-safe applies once no other client with a state subscription is left. A host that
+is killed (SIGKILL) or loses power is covered by that fail-safe alone.
 
 **Result.** On success `run` prints one JSON object on stdout and exits 0:
 
@@ -348,7 +350,7 @@ This section states the rules the command enforces.
   already at speed is read after about 2 s; one that does not settle inside the bound is refused with its
   readings. A port with no fan reads 0 and 0, which agree, so it is refused after the minimum settle and does
   not wait for the bound.
-- **After the preflight** the board is idle at 100 %, so the plan's first rest is entered from full speed.
+- **After the preflight** the board is held at 100 % by `X`, so the plan's first rest is entered from full speed.
 - **Gap rule (D-15).** The finished recording is read back and refused as `measurement_invalid` when more than
   `--gap-max-fraction` (default 2 %) of the expected samples are missing, one hole is longer than
   `--gap-max-hole` (default 1 s), a hole lies within 2 s after a plan duty change of at least
@@ -358,9 +360,9 @@ This section states the rules the command enforces.
   recorded goes to `<out>.invalid` (a recording of the same format, for inspection) and the error names it as
   `invalid_out`. A refused preflight writes nothing: there is no recording yet.
 - **Abort.** On every exit after the board is configured (finished, refused, failed, SIGINT, SIGTERM, SIGHUP) the
-  command sends X (100 % on all ports), waits up to 2 s for the board's `fs abort` event, then disconnects. If the
-  board does not acknowledge, the command says so on stderr and the board's disconnect fail-safe applies once no other
-  state-subscribed client is left (see the bench rules above).
+  command sends X (100 % on all ports), waits up to 2 s for the board's `fs abort` event, then disconnects, and the
+  board idles at 0 %. If the board does not acknowledge, the command says so on stderr and the board's disconnect
+  fail-safe applies once no other state-subscribed client is left (see the bench rules above).
 - **Dead link.** A board that stops talking without closing the connection (a cut cable, a power loss) ends the run
   as `board_unreachable` (reason `stale`, exit 2) after 5 s without a sample or event line; the partial recording
   is kept as `<out>.invalid`.

@@ -183,7 +183,7 @@ func (b *NativeBoard) Abort(reason string) error {
 		case "abort":
 			return nil
 		case "boot":
-			return fmt.Errorf("abort (%s): the board restarted, which is 100 %% as well", reason)
+			return fmt.Errorf("abort (%s): the board restarted and idles at 0 %%", reason)
 		}
 	}
 }
@@ -331,7 +331,7 @@ func (b *NativeBoard) absorbEvent(ev meterline.Event) error {
 		}
 	case "err":
 		if b.cfg == nil && ev.Code == "busy" {
-			return b.invalid(-1, "the board is running a plan; it falls back to 100 %% on its own when the old client is gone")
+			return b.invalid(-1, "the board is running a plan; it falls back to 0 %% on its own when the old client is gone")
 		}
 		return b.invalid(b.cur, "the board refused a command: %s", ev.Code)
 	}
