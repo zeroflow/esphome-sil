@@ -271,6 +271,66 @@ rest60 recording, the host twin and the host leg of 07.1-04 pass it (0.01 or 0 a
 rest of the older real recordings holds no start from rest. Keep the recording with
 `SIL_E2E_KEEP_DIR=<dir> make e2e-meter-recovery` to look at a miss without another 25 minutes.
 
+### Pre-registered tolerance (sil fan-analyze repeat)
+
+The built-in tolerance is provisional. A tolerance for a real fan is derived from the fan's own repeatability by a
+rule that is stated before any hold-out is recorded, and written to a file that `verify` and `report` take with
+`--tolerance`. `repeat` applies the rule (PD-04, PD-05; the constants are `compare.CalibrationRule`) and nothing else:
+
+```sh
+sil fan-analyze repeat fit.toml r1.ndjson r2.ndjson r3.ndjson --out tolerance.toml
+sil fan-analyze verify fit.toml holdout.ndjson --tolerance tolerance.toml
+sil fan-analyze report fit.toml --fit r1.ndjson --holdout holdout.ndjson --tolerance tolerance.toml --out report.html
+```
+
+The recordings must be repeated runs of one plan on one fan (two or more; three are the pre-registered number).
+Their plans must match segment by segment: the same role and group, a duty within one 11-bit step and a dwell within
+one sample period; otherwise `repeat` refuses with `invalid_argument` and names the first segment that differs. The
+fan file supplies the tach (a fan without `[tach]` is `invalid_argument`) and the thresholds that classify the sweep
+points as near-threshold or not.
+
+**What it does.** Every ordered pair (reference, other) of the recordings goes through `compare.Between`: the verify
+scorer with the reference's counts as the measurement and the other recording's counts, re-timed onto the
+reference's segments, as the replay. The value of every metric is then how far two runs of the same fan lie apart,
+in the unit and on the windows a model is judged in. Per metric family:
+
+- floor = max(resolution, 2 x the largest value of the family over all pairs), rounded up (rpm to 1, s to 0.01,
+  fraction to 0.001);
+- k = 2 x the largest value / repeatability of the family (over metrics that have a repeatability), rounded up to 0.5;
+  k is 0 for `start_latency`, `duty` and `steady_bias`, which have no repeatability;
+- relative floors (`steady.floor_rel`, `steady.near_floor_rel`, `t90.floor_rel`) are 0; `steady_bias.floor_rel` is the
+  floor of a relative quantity.
+
+| Family (tolerance keys) | Resolution | Floor | k |
+|-------------------------|-----------|-------|---|
+| `steady` (`steady.floor_rpm`, `steady.k`) | 6 rpm (one count in the 5 s tail at 2 PPR) | max(6, 2 x max) rpm | derived |
+| near-threshold steady (`steady.near_floor_rpm`, `steady.near_k`) | 6 rpm | max(6, 2 x max) rpm | derived |
+| `steady_bias` (`steady_bias.floor_rel`) | 0.005 | max(0.005, 2 x max) | 0 |
+| `t90` (`t90.floor_s`, `t90.k`) | 0.5 s (the window stride) | max(0.5, 2 x max) s | derived |
+| `start_latency` (`start_latency.floor_s`) | 0.05 s (one sample period) | max(0.05, 2 x max) s | 0 |
+| `duty` (`duty.floor`) | 0.01 (one ramp step) | max(0.01, 2 x max) | 0 |
+| `duty_rms` (`duty_rms.floor_rpm`, `duty_rms.k`) | 30 rpm (one count in a 1 s window) | max(30, 2 x max) rpm | derived |
+| `rms` (`rms.floor_rpm`, `rms.k`) | 30 rpm | max(30, 2 x max) rpm | derived |
+
+A family with no metric in any pair (for example `t90` when no step is large enough) gets its resolution as the floor
+and k 0; `repeat` lists it on stderr and in `derivation.empty_families`.
+
+**The minimum t90 step.** `t90.min_step_rpm` = 10 x ceil(30 x r_rms / 10), where r_rms is the largest repeat-block
+repeatability (the `rms` class of the verdict's `repeatability`) of the recordings, so the last 10 % of a scored step
+is at least 3 noise standard deviations. A step the replay moves by less than it is not scored but listed in the
+verdict's `skipped` with `the replay moves N rpm, under t90.min_step_rpm M` (as since 07-14), so no step disappears
+silently. `steady.threshold_margin` is 0.03, the probe step of `fit.Identify`. The file has `provisional = false`.
+
+**Output.** `repeat` writes the schema 1 tolerance file (`compare.LoadTolerance` reads it back) with the rule, the
+result per family and the sha256 of the fan file and of every recording as `#` comment lines at the top, and prints
+`{tolerance, rule, derivation}` on stdout; `derivation.pairs` holds every pair's metric values. It writes only after
+everything has succeeded, and refuses `--out` equal to the fan or a recording (`input_write_refused`) and `--out`
+inside a fan library (`library_write_refused`).
+
+**When.** Commit the file before the hold-out is recorded (F-09): a tolerance that was set after the verdict is not a
+pre-registration. Pin the committed file with a test that re-derives it from the committed recordings, so the file cannot
+drift from its rule unnoticed.
+
 ## What `sil fan-analyze run` checks before and after a plan (07-09)
 
 This section states the rules the command enforces.
