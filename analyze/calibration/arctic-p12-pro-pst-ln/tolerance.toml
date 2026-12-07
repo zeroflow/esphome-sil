@@ -1,0 +1,53 @@
+# Pre-registered tolerance, derived by `sil fan-analyze repeat` (rule PD-05); commit it before the hold-out is recorded (F-09).
+# Rule: floor = max(resolution, 2 x the largest value of the family over every ordered pair of the recordings), rounded up (rpm to 1, s to 0.01, fraction to 0.001).
+#       k = 2 x the largest value/repeatability of the family, rounded up to 0.5; 0 for start_latency, duty and steady_bias.
+#       t90.min_step_rpm = 10 x ceil(30 x the largest repeat-block r_rms / 10) = 310 (r_rms 10.12 of recording 1); steady.threshold_margin = 0.03.
+#   steady        resolution 6, largest value 6.002 over 114 metrics -> floor 13, k 11
+#   near          resolution 6, largest value 6 over 12 metrics -> floor 13, k 11
+#   steady_bias   resolution 0.005, largest value 0.001922 over 12 metrics -> floor 0.005, k 0
+#   t90           resolution 0.5, largest value 1.6 over 48 metrics -> floor 3.2, k 18
+#   start_latency resolution 0.05, largest value 0.1 over 6 metrics -> floor 0.21, k 0
+#   duty          resolution 0.01, largest value 0 over 12 metrics -> floor 0.01, k 0
+#   duty_rms      resolution 30, largest value 14.36 over 12 metrics -> floor 30, k 3
+#   rms           resolution 30, largest value 15.57 over 6 metrics -> floor 32, k 3.5
+# fan sha256: 8047b773225dcdbca91e79f77f0b9a37dc24d8a11d1eead06fc13930bed8f08a
+# recording 1 sha256: d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4
+# recording 2 sha256: f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7
+# recording 3 sha256: 6036e8c0fa7c86b3066a32b92589c962f7e7d7b8fa4b11b4c9189faec574f23d
+schema = 1
+provisional = false
+
+[steady]
+floor_rpm = 13
+floor_rel = 0
+k = 11
+threshold_margin = 0.03
+near_floor_rpm = 13
+near_floor_rel = 0
+near_k = 11
+
+[steady_bias]
+floor_rel = 0.005
+k = 0
+
+[t90]
+floor_s = 3.2
+floor_rel = 0
+k = 18
+min_step_rpm = 310
+
+[start_latency]
+floor_s = 0.21
+k = 0
+
+[duty]
+floor = 0.01
+k = 0
+
+[duty_rms]
+floor_rpm = 30
+k = 3
+
+[rms]
+floor_rpm = 32
+k = 3.5

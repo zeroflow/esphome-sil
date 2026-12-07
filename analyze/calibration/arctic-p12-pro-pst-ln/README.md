@@ -11,9 +11,12 @@ The inputs and the fit candidate of the calibration of the fan that is really on
 | `plan-default.toml` | plan `cal-default`: the built-in `default` plan with every `step` and `repeat` dwell at 25 s (1385 s) | PD-03 |
 | `plan-holdout.toml` | plan `cal-holdout`: the built-in `holdout` plan with every `step` and `repeat` dwell at 25 s | PD-03 |
 | `fit-r1.toml` | the fit of recording r1 with `base.toml` (the promotion candidate, plan 08-01) | PD-06 |
+| `tolerance.toml` | the pre-registered tolerance (`provisional = false`): the output of `sil fan-analyze repeat fit-r1.toml r1 r2 r3` under the rule PD-05 (`compare.CalibrationRule`; see "Pre-registered tolerance" in `analyze/README.md`). Committed before the hold-out is recorded; never edited by hand | PD-05, F-09 |
 
 `TestCalibrationPlansDeriveFromBuiltins` (internal/analyze/measure) pins that both plans are the built-ins plus the
-25 s dwells; `TestCalibrationRecordings` and `TestCalibrationFitR1` (internal/cli) pin the recordings and the fit.
+25 s dwells; `TestCalibrationRecordings` and `TestCalibrationFitR1` (internal/cli) pin the recordings and the fit;
+`TestCalibrationTolerancePinned` (internal/cli) re-derives `tolerance.toml` byte for byte from `fit-r1.toml` and
+r1..r3.
 
 ## Order
 

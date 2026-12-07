@@ -201,3 +201,40 @@ In-sample verdict of fit-r1 against the provisional DefaultTolerance: FAIL, 3 of
 | rms_windowed | 55.92 rpm | 32 |
 
 The same three metrics fail on r2 (66, 82.98, 56.63) and r3 (66, 83.32, 56.70) in the same way,, although the fit never saw r2 and r3. That is not a hold-out verdict either: it is the same plan on the same day. Two t90 steps are skipped on r1 (`t90_step3_0.7_0.4` 485 rpm and `t90_step8_0.6_0.3` 460 rpm, under the provisional `t90.min_step_rpm` 500); PD-04 sets that bound from the repeatability above.
+
+## Tolerance (pre-registered, 08-05)
+
+The rule is PD-05 (`compare.CalibrationRule`, plan 08-04): per family, floor = max(resolution, 2 x the largest `compare.Between` value over every ordered pair of r1, r2, r3), k = 2 x the largest value/repeatability rounded up to 0.5, k 0 for start_latency, duty and steady_bias, `t90.min_step_rpm` = 10 x ceil(30 x max r_rms / 10), `steady.threshold_margin` 0.03. It was applied mechanically by `sil fan-analyze repeat` (frozen binary `reports/08/sil-0805`, built at commit `3cf9b5d7577b0f3919398e3975adce8703e9a77e`); the written file was not edited. This tolerance is planner-derived under PD-05 from the real repeatability pass; it is not DefaultTolerance, which stays the provisional synthetic default (P-09).
+
+Inputs, by sha256:
+
+| Input | sha256 |
+|-------|--------|
+| `fit-r1.toml` (tach and threshold classification) | `8047b773225dcdbca91e79f77f0b9a37dc24d8a11d1eead06fc13930bed8f08a` |
+| r1 `testdata/real/arctic-p12-pro-cal-default-r1.ndjson` | `d6f5f50d7c7cee1dd6666a92cedad36638daeb00e9629fe8fac1a3bc29da44b4` |
+| r2 `testdata/real/arctic-p12-pro-cal-default-r2.ndjson` | `f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7` |
+| r3 `testdata/real/arctic-p12-pro-cal-default-r3.ndjson` | `6036e8c0fa7c86b3066a32b92589c962f7e7d7b8fa4b11b4c9189faec574f23d` |
+
+Output: `analyze/calibration/arctic-p12-pro-pst-ln/tolerance.toml`, sha256 `403c2868ba3385a76ad737c72fc09d4577349ff7a8dacb0662bc0a18a488d8e9`, `provisional = false`. `TestCalibrationTolerancePinned` re-derives it byte for byte in `make check`.
+
+Derived values per family, beside the project default. The default columns are read from `compare.DefaultTolerance` (internal/analyze/compare/compare.go); relative floors are named where the default has one, the derived file has none except steady_bias.
+
+| Family | Unit | Resolution | Max Between value | Max ratio | Derived floor | Derived k | DefaultTolerance floor | DefaultTolerance k |
+|--------|------|-----------|-------------------|-----------|---------------|-----------|------------------------|--------------------|
+| steady | rpm | 6 | 6.0016 (114 metrics) | 5.257 | 13 | 11 | 60 (+3 % rel) | 3 |
+| near steady | rpm | 6 | 6.0001 (12) | 5.256 | 13 | 11 | 70 (+10 % rel) | 3 |
+| steady_bias | fraction | 0.005 | 0.001922 (12) | 0 | 0.005 | 0 | 0.03 (rel) | 0 |
+| t90 | s | 0.5 | 1.6 (48) | 8.764 | 3.2 | 18 | 2.5 (+35 % rel) | 3 |
+| start_latency | s | 0.05 | 0.1000 (6) | 0 | 0.21 | 0 | 0.5 | 0 |
+| duty (start/stop) | duty | 0.01 | 0 (12) | 0 | 0.01 | 0 | 0.02 | 0 |
+| duty rms | rpm | 30 | 14.36 (12) | 1.495 | 30 | 3 | 40 | 0 |
+| rms_windowed | rpm | 30 | 15.57 (6) | 1.621 | 32 | 3.5 | 32 | 1.5 |
+
+- `t90.min_step_rpm` 310, from the largest repeat-block r_rms 10.1215 rpm (r1; r2 9.6051, r3 9.6597). The default is 500.
+- `steady.threshold_margin` 0.03 (same as the default).
+- `provisional = false`.
+- Limits that follow on r1's repeatability (rms 10.12 rpm, steady 1.228 rpm, t90 0.2345 s): steady 13.51 rpm, rms_windowed 35.43 rpm, start_duty_rms 30.36 rpm, t90 max(3.2, 18 x 0.2345) = 4.22 s.
+
+In-sample verdict against this tolerance (`reports/08/verify-r1-registered.json`; labelled in-sample, `holdout: false`, information only, not the verdict of CAL-02): FAIL, 19 of 37 metrics, no metric skipped. Failing: `steady_down_0.9`, `steady_down_0.8`, `steady_down_0.7`, `steady_down_0.6`, `steady_down_0.5`, `steady_down_0.4`, `steady_up_0.1`, `steady_up_0.15` (66 rpm), `steady_up_0.3`, `steady_up_0.4`, `steady_up_0.5`, `steady_up_0.6`, `steady_up_0.7`, `steady_up_0.8`, `steady_up_0.9`, `steady_up_1`, `steady_bias_down` (0.00886 against 0.005), `start_duty_rms` (82.22 against 30.36) and `rms_windowed` (55.92 against 35.43). Against the provisional default the same recording fails 3 of 35 (see above; the two t90 steps that `min_step_rpm` 500 skipped are scored at 310, hence 37 metrics here): the derived steady floor of 13 rpm (limit 13.51) is far tighter than the default's 60 rpm, and the fit's in-sample steady residuals are 13.75 to 21 rpm over most of the sweep. That is recorded as measured; the tolerance is not touched (P-04).
+
+Committed before the hold-out recording exists (F-09).
