@@ -2,19 +2,19 @@
 gsd_state_version: "1.0"
 milestone: v0.2.0
 milestone_name: Real Fans
-current_phase: 8
+current_phase: 08
 current_phase_name: Arctic P12 Calibration
 status: executing
-stopped_at: Phase 07.1 complete, ready to plan Phase 8
-last_updated: "2026-12-07T14:50:48.195Z"
-last_activity: 2026-12-06
-last_activity_desc: Phase 07.1 complete, transitioned to Phase 8
-state_head: a8797eed5810861f76a02f2ee83024b890b45bf8
+stopped_at: Completed 08-01-PLAN.md
+last_updated: "2026-12-07T16:40:41.606Z"
+last_activity: 2026-12-07
+last_activity_desc: Phase 08 execution started
+state_head: 37a9214d32d578e8c83110e21c79d459721ffd33
 progress:
   total_phases: 6
   completed_phases: 4
   total_plans: 62
-  completed_plans: 54
+  completed_plans: 55
   percent: 67
 ---
 
@@ -25,14 +25,14 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 07.1 — Model iteration and host-leg follow-ups
+**Current focus:** Phase 08 — Arctic P12 Calibration
 
 ## Current Position
 
-Phase: 8 (Arctic P12 Calibration) — READY TO EXECUTE
-Plan: Not started
+Phase: 08 (Arctic P12 Calibration) — EXECUTING
+Plan: 2 of 8
 Status: Ready to execute
-Last activity: 2026-12-06 - Completed quick task 261206-wny: Fix WR-02 + WR-03 from 07.1 review (carried known-miss checks)
+Last activity: 2026-12-07 — Phase 08 execution started
 
 Progress: [███████░░░] 67%
 
@@ -155,6 +155,7 @@ Progress: [███████░░░] 67%
 | Phase 07.1 P02 | 23 min | 2 tasks | 4 files |
 | Phase 07.1 P04 | 140min | 4 tasks | 13 files |
 | Phase 07.1 P03 | 25min | 3 tasks | 9 files |
+| Phase 08 P01 | 110min | 3 tasks | 14 files |
 
 ## Accumulated Context
 
@@ -368,6 +369,8 @@ Recent decisions affecting current work:
 - [Phase 07.1]: 07.1-03: host-leg Outcome 07.1-02 green (32/32 rows, truth verdict exit 0, start_duty skipped); Outcome 07.1-04 residual: tach.noise_rpm (31/32 rows, 26.7 against 20, band 6) with two t90 truth misses on the host recording, start_duty scored and passing after the 60 s first rest
 - [Phase 07.1]: 07.1-03: Decision (07.1): f02-accept start-resolved-plan-changed residual-carry (2026-12-06); tach.noise_rpm carried in knownRecoveryMisses with its kind (D-06 deviation, owner Phase 8), the two t90 misses routed to Phase 8 with F-09, twinKnown empty, no band, tolerance or seed changed (P-09)
 - [Phase 07.1]: 07.1-03: ANLZ-07 is Partial (host leg not clean on the final code: tach.noise_rpm and two t90 truth misses; stop.duty measured), owner Phase 8; 07.1 closes with nothing owned by it
+- [Phase 08]: PD-02 amended by the maintainer 2026-12-07: stop.duty is measured in fit-r1.toml, start.duty the only unobservable threshold; promoted file inherits start.duty unobservable and stop.duty measured unchanged (08-FINDINGS.md Decision amendments)
+- [Phase 08]: 08-01: r1, r2, r3 of cal-default recorded and committed (27700 samples, 0 holes each); fit-r1 in-sample FAIL 3/35 against provisional tolerance (information only)
 
 ### Pending Todos
 
@@ -431,8 +434,8 @@ Items acknowledged and deferred at milestone close, most recent first:
 
 ## Session Continuity
 
-Last session: 2026-12-06T21:37:11.663Z
-Stopped at: Phase 07.1 complete, ready to plan Phase 8
+Last session: 2026-12-07T16:40:41.517Z
+Stopped at: Completed 08-01-PLAN.md
 Resume file: None
 
 ## Needs Human
