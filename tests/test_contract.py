@@ -8,7 +8,8 @@ reaction (duty from its out frames, pixels it wrote), never only the value the s
 from silbench import blue_dominant, duties, green_dominant, pixel
 
 NAME = "ct-main"
-# target RPM at duty 0.4 of fans/arctic-p12-pwm-pst.toml: min_rpm + (duty - min_duty) / (1 - min_duty) * (max - min)
+# target RPM at duty 0.4 of testdata/fans-v0.1.0/arctic-p12-pwm-pst.toml (the contract session's file):
+# min_rpm + (duty - min_duty) / (1 - min_duty) * (max - min)
 RPM_AT_040 = 200 + (0.4 - 0.05) / 0.95 * 1600  # 789.5
 RPM_TOL = 0.02
 

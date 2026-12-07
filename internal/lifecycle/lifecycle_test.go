@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/zeroflow/esphome-sil/internal/apperr"
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
 // TestResolveConfigRefusesBroadMount: outside any checkout the YAML's own
@@ -45,7 +46,7 @@ func TestResolveConfigRefusesBroadMount(t *testing.T) {
 // never handed to a file read; a library file that does not load is fan_toml_invalid.
 func TestResolveFan(t *testing.T) {
 	t.Setenv("SIL_FAN_DIR", "")
-	if got, err := resolveFan(""); err != nil || got != "arctic-p12-pwm-pst" {
+	if got, err := resolveFan(""); err != nil || got != fanlib.DefaultFan {
 		t.Fatalf("resolveFan(\"\") = %q, %v, want the default fan", got, err)
 	}
 	if got, err := resolveFan("noctua-nf-a12x25-pwm"); err != nil || got != "noctua-nf-a12x25-pwm" {
@@ -58,7 +59,7 @@ func TestResolveFan(t *testing.T) {
 			t.Errorf("resolveFan(%q) = %v, want unknown_fan naming it", id, err)
 			continue
 		}
-		if known, _ := ae.Detail["known"].([]string); len(known) < 2 || known[0] != "arctic-p12-pwm-pst" {
+		if known, _ := ae.Detail["known"].([]string); len(known) < 2 || !slices.IsSorted(known) || !slices.Contains(known, fanlib.DefaultFan) {
 			t.Errorf("resolveFan(%q): detail.known = %v, want the sorted library ids", id, ae.Detail["known"])
 		}
 	}
