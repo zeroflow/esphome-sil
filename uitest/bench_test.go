@@ -91,7 +91,7 @@ func newBench(t *testing.T) *bench {
 	}
 	for i := 1; i <= 4; i++ {
 		b.st.Ports = append(b.st.Ports, control.PortStatus{
-			Port: i, Fan: "arctic-p12-pwm-pst", Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
+			Port: i, Fan: fanlib.DefaultFan, Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
 			Faults: []control.Fault{},
 		})
 	}
@@ -594,7 +594,7 @@ func (b *bench) SetPorts(n int) {
 	for len(b.st.Ports) < n {
 		i := len(b.st.Ports) + 1
 		b.st.Ports = append(b.st.Ports, control.PortStatus{
-			Port: i, Fan: "arctic-p12-pwm-pst", Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
+			Port: i, Fan: fanlib.DefaultFan, Duty: 0.4, RPM: float64(1000 + 100*i), State: "running",
 			Faults: []control.Fault{},
 		})
 	}

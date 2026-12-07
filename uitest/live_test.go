@@ -3,6 +3,7 @@
 package uitest
 
 import (
+	"fmt"
 	"net/url"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/cdptest"
 	"github.com/zeroflow/esphome-sil/internal/control"
 	"github.com/zeroflow/esphome-sil/internal/events"
+	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
 // TestOfflineLoadAndLive: with the network blocked, the page loads, reaches LIVE, shows the
@@ -34,8 +36,8 @@ func TestOfflineLoadAndLive(t *testing.T) {
 		waitText(t, p, sel, want, 5*time.Second)
 	}
 	// The fan is a select: its value, not its text, is the fan id.
-	if err := p.WaitFor(within(t, 5*time.Second), `document.querySelector('[data-src="ports.0.fan"]').value === "arctic-p12-pwm-pst"`); err != nil {
-		t.Fatalf("the fan select of port 1 never showed arctic-p12-pwm-pst: %v", err)
+	if err := p.WaitFor(within(t, 5*time.Second), fmt.Sprintf(`document.querySelector('[data-src="ports.0.fan"]').value === %q`, fanlib.DefaultFan)); err != nil {
+		t.Fatalf("the fan select of port 1 never showed %s: %v", fanlib.DefaultFan, err)
 	}
 	var panels int
 	if err := p.Eval(within(t, 5*time.Second), `document.querySelectorAll('#ports .port').length`, &panels); err != nil || panels != 4 {

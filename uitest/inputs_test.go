@@ -92,7 +92,8 @@ func setValues(t *testing.T, args string) map[string]string {
 }
 
 const (
-	arctic = "arctic-p12-pwm-pst"
+	// arctic is the library default fan (the plain P12 until 08-06, the measured P12 Pro after).
+	arctic = fanlib.DefaultFan
 	noctua = "noctua-nf-a12x25-pwm"
 )
 

@@ -316,7 +316,7 @@ func TestPlotGap(t *testing.T) {
 	p := plotPage(t, b)
 	waitPlot(t, p, "the history in the rings", `__plot.ringFor(1).xs.length >= 250`, 10*time.Second)
 	waitDrawn(t, p, 1)
-	waitPlot(t, p, "fan list and scale", `__plot.scopeFor(1).scales.rpm.max === 1800`, 10*time.Second)
+	waitPlot(t, p, "fan list and scale", fmt.Sprintf(`__plot.scopeFor(1).scales.rpm.max === %v`, fanMax(t, arctic)), 10*time.Second)
 
 	for _, c := range []struct {
 		sec  float64
@@ -349,7 +349,7 @@ func TestPlotRestartGap(t *testing.T) {
 			p := plotPage(t, b)
 			waitPlot(t, p, "the history in the rings", `__plot.ringFor(1).xs.length >= 200`, 10*time.Second)
 			waitDrawn(t, p, 1)
-			waitPlot(t, p, "fan list and scale", `__plot.scopeFor(1).scales.rpm.max === 1800`, 10*time.Second)
+			waitPlot(t, p, "fan list and scale", fmt.Sprintf(`__plot.scopeFor(1).scales.rpm.max === %v`, fanMax(t, arctic)), 10*time.Second)
 
 			if got := hasColour(t, p, 1, 5, yellow); !got {
 				t.Errorf("no channel colour in the first run")
@@ -670,7 +670,7 @@ func TestScopeTach(t *testing.T) {
 	b := newBench(t)
 	p := plotPage(t, b)
 	waitPlot(t, p, "four scopes", `[1, 2, 3, 4].every((n) => __plot.scopeFor(n) !== null)`, 10*time.Second)
-	waitPlot(t, p, "fan list and scale", `__plot.scopeFor(1).scales.rpm.max === 1800`, 10*time.Second)
+	waitPlot(t, p, "fan list and scale", fmt.Sprintf(`__plot.scopeFor(1).scales.rpm.max === %v`, fanMax(t, arctic)), 10*time.Second)
 
 	b.publish(sampleEventTach(10, false, nil, nil, f64(500)))
 	b.publish(sampleEventTach(12, false, nil, nil, f64(1000)))
