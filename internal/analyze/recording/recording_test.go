@@ -2,6 +2,7 @@ package recording
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -564,6 +565,62 @@ func genBig(total int) (data []byte, end720k, hdrEnd int) {
 		}
 	}
 	return data, end720k, hdrEnd
+}
+
+func gz(t testing.TB, b []byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	if _, err := zw.Write(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// TestReadGzip pins transparent gzip reading: a recording and its gzip copy read to the same Recording, the
+// sha256 included (it is over the decompressed bytes), from Read and from a .ndjson.gz file; the caps apply
+// to the decompressed stream; a corrupt gzip stream is an *Error.
+func TestReadGzip(t *testing.T) {
+	b := build(t, baseHeader(), smallPlan(), 100)
+	plain, err := Read(bytes.NewReader(b), "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	z, err := Read(bytes.NewReader(gz(t, b)), "f")
+	if err != nil {
+		t.Fatalf("gzip copy: %v", err)
+	}
+	if !reflect.DeepEqual(plain, z) {
+		t.Errorf("the gzip copy reads differently:\nplain %+v\n   gz %+v", plain, z)
+	}
+	path := filepath.Join(t.TempDir(), "r.ndjson.gz")
+	if err := os.WriteFile(path, gz(t, b), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	zf, err := ReadFile(path)
+	if err != nil || zf.SHA256 != plain.SHA256 || !reflect.DeepEqual(zf.Samples, plain.Samples) {
+		t.Errorf("ReadFile of r.ndjson.gz = %v, %v", zf, err)
+	}
+
+	hdr := string(b[:bytes.IndexByte(b, '\n')+1])
+	var re *Error
+	_, err = Read(bytes.NewReader(gz(t, []byte(hdr+strings.Repeat("x", 1<<20+1)+"\n"))), "f")
+	if !errors.As(err, &re) || re.Line != 2 || !strings.Contains(re.Msg, "longer than 1 MiB") {
+		t.Errorf("gzip of a 1 MiB + 1 line: err = %v", err)
+	}
+	big := hdr + strings.Repeat("x\n", (64<<20+2-len(hdr))/2)
+	_, err = Read(bytes.NewReader(gz(t, []byte(big))), "f")
+	if !errors.As(err, &re) || re.Line != 0 || !strings.Contains(re.Msg, "larger than 64 MiB") {
+		t.Errorf("gzip of a 64 MiB + 1 stream: err = %v", err)
+	}
+	trunc := gz(t, b)
+	_, err = Read(bytes.NewReader(trunc[:len(trunc)/2]), "f")
+	if !errors.As(err, &re) || !strings.Contains(re.Msg, "gzip") {
+		t.Errorf("truncated gzip: err = %v", err)
+	}
 }
 
 func TestReadCaps(t *testing.T) {

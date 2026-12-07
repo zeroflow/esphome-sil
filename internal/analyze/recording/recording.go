@@ -13,6 +13,7 @@ package recording
 import (
 	"bufio"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -204,11 +205,31 @@ func ReadFile(path string) (*Recording, error) {
 // key, a missing key, a line that is not one JSON object or an unknown line kind is an *Error naming the
 // line; so is a first line without a kind and a cmd line whose duty differs from its plan segment's by more
 // than cmdDutyTol.
+//
+// A gzip stream (detected by its magic bytes) is decompressed transparently: the caps and recording_sha256
+// apply to the decompressed bytes, so a recording and its gzip copy read to the same Recording.
 func Read(r io.Reader, file string) (*Recording, error) {
-	data, err := io.ReadAll(io.LimitReader(r, maxTotalBytes+1))
+	br := bufio.NewReader(r)
+	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			return nil, &Error{File: file, Msg: "gzip: " + err.Error()}
+		}
+		defer zr.Close()
+		data, err := io.ReadAll(io.LimitReader(zr, maxTotalBytes+1))
+		if err != nil && len(data) <= maxTotalBytes {
+			return nil, &Error{File: file, Msg: "gzip: " + err.Error()}
+		}
+		return parse(data, file)
+	}
+	data, err := io.ReadAll(io.LimitReader(br, maxTotalBytes+1))
 	if err != nil {
 		return nil, err
 	}
+	return parse(data, file)
+}
+
+func parse(data []byte, file string) (*Recording, error) {
 	if len(data) > maxTotalBytes {
 		return nil, &Error{File: file, Msg: "recording is larger than 64 MiB"}
 	}
