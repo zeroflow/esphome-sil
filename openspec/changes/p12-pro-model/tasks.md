@@ -45,7 +45,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
   Commit it as `testdata/real/arctic-p12-pro-cal-rich-c1.ndjson.gz` (`gzip -n -9`) with its README paragraph and sha256 line, before any fit. Verify: exit 0, and `TestRealFixturesScrubbed` passes with the bench env loaded (extended to `.gz` if it reads only `.ndjson`).
 - [x] 6.2 Record and commit c2 the same way with `plan-rich-c2.toml`. Complete row 0 with the c2 value. Verify: as in 6.1, and row 0 has a score.
-- [ ] 6.3 Fit c1 into `CAL/fit-c1-r1.toml` with `CAL/base.toml`, score it (c2 and the hold-out) and generate its report. Also fit c2 and score it on c1 for the parameter spread. Write row 1 and apply the keep rule. Note the drift check: repeat block of c1 and c2 against r1–r3. Verify: row 1 is complete, the curves have at most 64 points, and the report's steady graph shows up and down coinciding above about 0.3 duty (or row 1 says they do not).
+- [x] 6.3 Fit c1 into `CAL/fit-c1-r1.toml` with `CAL/base.toml`, score it (c2 and the hold-out) and generate its report. Also fit c2 and score it on c1 for the parameter spread. Write row 1 and apply the keep rule. Note the drift check: repeat block of c1 and c2 against r1–r3. Verify: row 1 is complete, the curves have at most 64 points, and the report's steady graph shows up and down coinciding above about 0.3 duty (or row 1 says they do not).
 
 ## 7. Round 2: second lag
 

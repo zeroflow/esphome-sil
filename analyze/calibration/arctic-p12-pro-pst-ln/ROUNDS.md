@@ -41,5 +41,44 @@ All values are `rms_windowed` in rpm. Score = mean of the c2 and hold-out values
 | Round | Change | Fit recording | In-sample rms | c2 rms | Hold-out rms | Score | r1 / r2 / r3 rms | Kept? | Tool commit |
 |---|---|---|---|---|---|---|---|---|---|
 | 0 | none (baseline `fit-r1.toml`) | r1 | 55.9 (r1) | 75.9 | 60.5 | 68.2 | 55.9 / 56.6 / 56.7 | baseline | 4a4efb7 |
+| 1 | data: fit `c1`, unchanged model (`fit-c1-r1.toml`) | c1 | 76.3 (c1) | 73.6 | 65.1 | 69.4 | 60.0 / 60.7 / 60.9 | reverted (69.4 ≥ 68.2) | 4a4efb7 |
 
 Round 0's hold-out value matches 08-FINDINGS (60.5 rpm). On c2, `fit-r1.toml` scores 75.9 rpm (78.7 on c1, for information): the rich plans spend more time in the low band, where its biggest errors are (steady_up 0.09–0.15 off by 66–138 rpm, start-duty rms 82.6).
+
+### Round 1
+
+**Result: reverted.** The score rises from 68.2 to 69.4 rpm: c2 improves (75.9 to 73.6) but the hold-out gets worse
+(60.5 to 65.1). `fit-r1.toml` stays the candidate. `fit-c1-r1.toml` is kept in the repository as this round's
+evidence, not as a candidate.
+
+**Steady curve (the round's evidence).** Up and down coincide above 0.3 duty: within ±6 rpm, one count step at 2 PPR,
+on both c1 and c2. Between 0.1 and 0.45 down sits 3–12 rpm above up. The 70 rpm gap in `fit-r1.toml` (735 vs
+804 rpm at 0.3) is gone, so it came from cal-default's short dwells, not from the fan. Both curves fit in 52 (up)
+and 53 (down) points.
+
+**Why the score did not improve.** The in-sample rms on c1 is 76.3 rpm, only 2.4 below `fit-r1.toml` on the same
+recording (78.7): a better curve barely helps while the error is dominated by the shape of the step response. The
+report (`reports/p12/round1.html`, c1 fitted, c2 as hold-out) shows that shape:
+
+| | t10 (mean step) | t50 (mean step) | t90 (mean step) | median t50 | median t90 |
+|---|---|---|---|---|---|
+| measured, c1 | 0.40 s | 4.03 s | 10.25 s | 4.44 s | 9.36 s |
+| model, c1 | 0.26 s | 3.04 s | 10.15 s | 3.50 s | 10.94 s |
+| measured, c2 | 0.87 s | 4.58 s | 11.35 s | 4.73 s | 9.69 s |
+| model, c2 | 0.24 s | 3.10 s | 9.95 s | 3.48 s | 10.56 s |
+
+The measured response starts later and ends sooner than one lag can: an S-shape. That is round 2's evidence.
+A likely reason the hold-out got worse (inferred, not tested): the hold-out has cal-default's short dwells, like r1,
+and `fit-r1.toml`'s artificial up/down gap partly stands in for the missing second lag on such dwells.
+By start speed (c1, median t50 measured/model): below 700 rpm 5.38/3.50 s, 700–1200 4.74/3.43 s, 1200–1700
+3.78/3.26 s, from 1700 4.18/3.62 s. The fan is slowest at low speed, which is round 3's candidate.
+
+**Parameter spread** (fit of c2, scored on c1: 76.9 rpm): tau_up 5.10 / 5.50 s, tau_down 5.29 / 5.23 s, coast_tau
+0.274 / 0.225 s, start delay 0.013 / 0.017 s, stop duty 0.08 / 0.08, start duty 0.090 / 0.090 (c1 / c2). Curve
+points agree within 10 rpm. tau_up is the least firmly pinned (8 %).
+
+**Drift check.** The repeat block (lead 0.5, then 0.9 / 0.5 three times, 25 s each; speed over the last 5 s of each
+dwell) reads 1109–1121 rpm at 0.5 and 1788–1800 rpm at 0.9 in r1, r2, r3, c1 and c2 alike: within one count step
+(6 rpm). The fan did not drift between Phase 8 and this campaign.
+
+**Stop rule.** Not fired (it applies to kept rounds only). Round 2 goes ahead.
