@@ -79,6 +79,15 @@ ports 2-4 at 0. It is the `gzip -n -9` of the 6,158,997 bytes `run` wrote (their
 `ca46fcf970abda7fa5cebd1eff56bb0f0e1bfd9d1e5c38d67cb8c73b8cd9969c`); the sha256 line below is of the `.gz` file.
 Committed before any fit of it.
 
+### `arctic-p12-pro-cal-rich-c2.ndjson.gz` (OpenSpec change `p12-pro-model`, task 6.2)
+
+The scoring partner of c1: the same plan structure with seed 2 (`plan-rich-c2.toml`), so the fixed parts match c1 and
+the 30 min random part differs. Recorded on 2026-12-08 right after c1, same board, measuring firmware, fan and campaign
+`sil` (commit `4a4efb7`, `+dirty` as for c1). 414 segments, 6006.2 s, 120124 samples at 50 ms, 0 holes; the preflight
+read port 1 inside [1400, 2600] and ports 2-4 at 0. It is the `gzip -n -9` of the 6,372,580 bytes `run` wrote (their
+sha256 `fc468c3aef5b05ec3daa4ac2bdfa1e88ff9d74fd9b9ebb1c0d62528848d1fbfa`); the sha256 line below is of the `.gz` file.
+Committed before any fit of it.
+
 ## Files
 
 Each line is `sha256  file`; the plan, segment count and size are in the second column.
@@ -92,6 +101,7 @@ f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7  arctic-p12-pro
 6036e8c0fa7c86b3066a32b92589c962f7e7d7b8fa4b11b4c9189faec574f23d  arctic-p12-pro-cal-default-r3.ndjson
 6eda0941095ee68dd042a915a3dbe60d01c64e8584f1eca786ff83fc7b2adce7  arctic-p12-pro-cal-holdout-r1.ndjson
 49c9d0584af14f3786a59b5c25de1d6a8642b8e4f75c52de907578908a565c49  arctic-p12-pro-cal-rich-c1.ndjson.gz
+eee852604ced0580bf0f6fcc338ad68b20145b38238402455192fe01bf3386a4  arctic-p12-pro-cal-rich-c2.ndjson.gz
 ```
 
 | File | Plan | Segments | Samples | Holes | Duration | Size |
@@ -104,6 +114,7 @@ f6a2b30d622f5725087c1bebdd5d665159e67a1cd19b4de134ecee9bf288e8f7  arctic-p12-pro
 | `arctic-p12-pro-cal-default-r3.ndjson` | cal-default | 102 | 27700 | 0 | 1385 s | 1,507,193 B |
 | `arctic-p12-pro-cal-holdout-r1.ndjson` | cal-holdout | 97 | 26400 | 0 | 1320 s | 1,436,485 B |
 | `arctic-p12-pro-cal-rich-c1.ndjson.gz` | cal-rich | 383 | 120108 | 0 | 6005.4 s | 924,091 B (6,158,997 B raw) |
+| `arctic-p12-pro-cal-rich-c2.ndjson.gz` | cal-rich | 414 | 120124 | 0 | 6006.2 s | 934,098 B (6,372,580 B raw) |
 
 ## Rules
 
