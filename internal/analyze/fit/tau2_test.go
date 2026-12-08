@@ -15,8 +15,8 @@ const calDir = "../../../analyze/calibration/arctic-p12-pro-pst-ln/"
 // TestFitRecoversTau2 is task 7.3 of OpenSpec p12-pro-model: a two-lag fan, simulated on the cal-rich c1
 // plan, is fitted with Options.Tau2 and both lags come back within 15 %.
 func TestFitRecoversTau2(t *testing.T) {
-	if testing.Short() {
-		t.Skip("a 100 min plan: seconds of replay per evaluation")
+	if testing.Short() || raceOn {
+		t.Skip("a 100 min plan: seconds of replay per evaluation (about 5 min under -race)")
 	}
 	t.Parallel()
 	truth := loadFan(t, calDir+"fit-c1-r1.toml")
