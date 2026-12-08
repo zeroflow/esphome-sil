@@ -373,6 +373,7 @@ func effectiveParams(base Params, fs Faults) Params {
 		e.MinRPM *= f
 		e.TauUp *= m
 		e.TauDown *= m
+		e.Tau2 *= m
 		// Worn bearings do not slow an unpowered spin-down: a fan with coast_tau 0 coasts with its
 		// healthy TauDown, not the stretched one (A5, Pitfall 5).
 		if base.CoastTau == 0 {

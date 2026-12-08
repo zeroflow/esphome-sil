@@ -629,6 +629,8 @@ func valueText(p model.Params, path string) (string, bool) {
 		return compact(p.TauDown), true
 	case "dynamics.coast_tau_s":
 		return compact(p.CoastTau), true
+	case "dynamics.tau2_s":
+		return compact(p.Tau2), p.Tau2 > 0 || hasProv(p, path)
 	case "curve.up":
 		return curveText(p.Curve.Up)
 	case "curve.down":
@@ -651,6 +653,16 @@ func valueText(p model.Params, path string) (string, bool) {
 		return noLinkText(p.Measured.Tolerance), true
 	}
 	return "", false
+}
+
+// hasProv reports whether p has a provenance entry for path: an optional value written as 0 is present.
+func hasProv(p model.Params, path string) bool {
+	for _, e := range p.Provenance {
+		if e.Path == path {
+			return true
+		}
+	}
+	return false
 }
 
 // curveText lists a curve as duty:rpm points.

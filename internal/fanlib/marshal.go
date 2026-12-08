@@ -56,6 +56,8 @@ type marshalData struct {
 	TauUp     val
 	TauDown   val
 	CoastTau  val
+	HasTau2   bool
+	Tau2      val
 
 	UpDuty, UpRPM     val
 	HasDown           bool
@@ -137,6 +139,10 @@ func newMarshalData(p model.Params) (marshalData, error) {
 	d.TauUp = v("dynamics.tau_up_s", num(p.TauUp))
 	d.TauDown = v("dynamics.tau_down_s", num(p.TauDown))
 	d.CoastTau = v("dynamics.coast_tau_s", num(p.CoastTau))
+	if p.Tau2 > 0 || kinds["dynamics.tau2_s"] != "" { // optional: absent means one lag
+		d.HasTau2 = true
+		d.Tau2 = v("dynamics.tau2_s", num(p.Tau2))
+	}
 
 	curve := func(path string, c model.Curve) (duty, rpm val) {
 		ds, rs := make([]float64, len(c)), make([]float64, len(c))
@@ -207,6 +213,9 @@ delay_s = {{.StartDly.V}}{{.StartDly.C}}
 tau_up_s = {{.TauUp.V}}{{.TauUp.C}}
 tau_down_s = {{.TauDown.V}}{{.TauDown.C}}
 coast_tau_s = {{.CoastTau.V}}{{.CoastTau.C}}
+{{- if .HasTau2}}
+tau2_s = {{.Tau2.V}}{{.Tau2.C}}
+{{- end}}
 
 [curve.up]
 duty = {{.UpDuty.V}}{{.UpDuty.C}}

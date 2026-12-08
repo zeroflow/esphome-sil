@@ -37,6 +37,10 @@ type Params struct {
 	// CoastTau is the time constant, in seconds, of the unpowered coast-down
 	// after a stop (plan 04-02). Zero means TauDown.
 	CoastTau float64
+	// Tau2 is the time constant, in seconds, of a second first-order lag in
+	// series with TauUp/TauDown while the fan runs (OpenSpec p12-pro-model,
+	// round 2). Zero means one lag, the behaviour before it.
+	Tau2 float64
 	// Tach describes the tachometer (plan 04-04). The zero value is an ideal
 	// continuous tach.
 	Tach TachParams
@@ -122,7 +126,7 @@ var Kinds = []string{KindAssumed, KindDatasheet, KindMeasured, KindUnobservable}
 // --verbose` prints.
 var ValuePaths = []string{
 	"stop.duty", "start.duty", "start.delay_s",
-	"dynamics.tau_up_s", "dynamics.tau_down_s", "dynamics.coast_tau_s",
+	"dynamics.tau_up_s", "dynamics.tau_down_s", "dynamics.coast_tau_s", "dynamics.tau2_s",
 	"curve.up", "curve.down",
 	"tach.ppr", "tach.noise_rpm",
 	"datasheet.airflow_m3h", "datasheet.power_w", "datasheet.ref_rpm",
@@ -143,6 +147,11 @@ type State struct {
 	// StartElapsed is how long the duty has been at or above StartDuty while
 	// the fan waits to start (plan 04-02).
 	StartElapsed time.Duration
+	// Drive is the output of the first lag of a two-lag fan (Params.Tau2 > 0):
+	// it follows the target with TauUp/TauDown and RPM follows it with Tau2.
+	// It equals RPM while the fan is stopped. Only tracked when Tau2 > 0, so a
+	// one-lag fan's state stays the v0.1.0 state.
+	Drive float64
 }
 
 // Initial is the state of a fan at rest. A "hold" fan never stops, so it
@@ -185,6 +194,9 @@ type Integral struct {
 //     curve after it fell (sticky). rpm follows it with TauUp when rising and
 //     TauDown when falling via rpm += (target - rpm) * (1 - exp(-dt/tau)); an
 //     rpm equal to the target is left alone.
+//   - With Tau2 > 0 a running fan has two lags in series: State.Drive follows
+//     the target with TauUp (target above Drive) or TauDown, and rpm follows
+//     Drive with Tau2, in closed form per segment. A stopped fan keeps one lag.
 //   - A stopped fan has target 0 and coasts down with CoastTau (TauDown when
 //     CoastTau is 0).
 //   - The exponential never reaches 0, so rpm snaps to 0 at the end of a
@@ -249,12 +261,16 @@ func advance(p Params, s State, duty float64, dt time.Duration) (State, Integral
 		}
 	}
 
-	rpm := s.RPM
+	rpm, drive := s.RPM, s.Drive
+	twoLag := p.Tau2 > 0
+	if !twoLag {
+		drive = rpm
+	}
 	var in Integral
 	rest := dt
 	if pre > 0 { // the stopped part before the start; a zero-length segment is never applied
 		var area, moving float64
-		rpm, area, moving = segment(p, rpm, 0, false, pre)
+		rpm, drive, area, moving = segment(p, rpm, drive, 0, false, pre)
 		in.Area += area
 		in.MovingS += moving
 		rest -= pre
@@ -269,12 +285,15 @@ func advance(p Params, s State, duty float64, dt time.Duration) (State, Integral
 			target = p.upCurve().At(duty)
 		}
 		var area, moving float64
-		rpm, area, moving = segment(p, rpm, target, running, rest)
+		rpm, drive, area, moving = segment(p, rpm, drive, target, running, rest)
 		in.Area += area
 		in.MovingS += moving
 	}
 
 	out := State{Running: running, RPM: rpm, StartElapsed: elapsed}
+	if twoLag {
+		out.Drive = drive
+	}
 	if tracked {
 		out.LastDuty, out.Falling = duty, falling
 	}
@@ -282,9 +301,20 @@ func advance(p Params, s State, duty float64, dt time.Duration) (State, Integral
 }
 
 // segment runs one stretch of length h at a constant target. It returns the rpm
-// at its end (the v0.1.0 exponential and snap, unchanged), the exact integral
-// of rpm over it in rpm*s and the seconds in it with rpm > 0.
-func segment(p Params, rpm0, target float64, running bool, h time.Duration) (rpm, area, movingS float64) {
+// at its end (the v0.1.0 exponential and snap, unchanged), the drive state at
+// its end, the exact integral of rpm over it in rpm*s and the seconds in it
+// with rpm > 0. A running two-lag fan goes to segment2; everything else has one
+// lag and leaves the drive equal to the rpm.
+func segment(p Params, rpm0, drive0, target float64, running bool, h time.Duration) (rpm, drive, area, movingS float64) {
+	if running && p.Tau2 > 0 {
+		return segment2(p, rpm0, drive0, target, h.Seconds())
+	}
+	rpm, area, movingS = segment1(p, rpm0, target, running, h)
+	return rpm, rpm, area, movingS
+}
+
+// segment1 is the one-lag segment: the v0.1.0 exponential and snap.
+func segment1(p Params, rpm0, target float64, running bool, h time.Duration) (rpm, area, movingS float64) {
 	sec := h.Seconds()
 	rpm = rpm0
 	tau := p.TauDown
@@ -329,4 +359,46 @@ func segment(p Params, rpm0, target float64, running bool, h time.Duration) (rpm
 		area = target*upTo - (rpm0-target)*tau*math.Expm1(-upTo/tau)
 	}
 	return rpm, area, movingS
+}
+
+// segment2 runs one stretch of sec seconds of a running two-lag fan at a constant target T. The drive x
+// follows T with tau1 (TauUp when T > x0, else TauDown) and rpm follows x with tau2 = Tau2:
+//
+//	x(t)   = T + e*a(t),                         e = x0 - T, a = exp(-t/tau1), b = exp(-t/tau2)
+//	rpm(t) = T + (r0 - T)*b(t) + e*a(t)*g(t)/tau2, g = -expm1(-t*d)/d, d = 1/tau2 - 1/tau1
+//
+// g tends to t as d tends to 0, so the equal-tau limit e*(t/tau)*exp(-t/tau) needs no special case. The
+// area is the exact integral of rpm(t); its e term is e*tau1/(tau1-tau2)*(tau1*(1-a) - tau2*(1-b)),
+// replaced near equal taus by its limit e*tau*(1 - (1+h/tau)*exp(-h/tau)). A running fan never snaps.
+func segment2(p Params, r0, x0, target, sec float64) (rpm, drive, area, movingS float64) {
+	tau1 := p.TauDown
+	if target > x0 {
+		tau1 = p.TauUp
+	}
+	tau2 := p.Tau2
+	if tau1 <= 0 { // degenerate params (fanlib rejects tau <= 0): the drive jumps to the target
+		x0 = target
+		tau1 = tau2
+	}
+	e, f := x0-target, r0-target
+	a, b := math.Exp(-sec/tau1), math.Exp(-sec/tau2)
+	d := 1/tau2 - 1/tau1
+	g := sec
+	if d != 0 {
+		g = -math.Expm1(-sec*d) / d
+	}
+	drive = target + e*a
+	rpm = target + f*b + e*a*g/tau2
+
+	area = target*sec - f*tau2*math.Expm1(-sec/tau2)
+	if math.Abs(tau1-tau2) <= 1e-6*tau1 {
+		tau := (tau1 + tau2) / 2
+		area += e * tau * (-math.Expm1(-sec/tau) - sec/tau*math.Exp(-sec/tau))
+	} else {
+		area += e * tau1 / (tau1 - tau2) * (-tau1*math.Expm1(-sec/tau1) + tau2*math.Expm1(-sec/tau2))
+	}
+	if r0 > 0 || x0 > 0 || target > 0 {
+		movingS = sec
+	}
+	return rpm, drive, area, movingS
 }

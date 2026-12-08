@@ -28,6 +28,7 @@ import (
 //	[stop]                      duty                     in [0, 1)
 //	[start]                     duty >= stop.duty        in [0, 1];  delay_s in [0, 60]
 //	[dynamics]                  tau_up_s, tau_down_s, coast_tau_s     in (0, 600]
+//	                            tau2_s (optional) in [0, 600]; absent or 0 means one lag
 //	[curve.up] [curve.down]     duty = [...], rpm = [...]  2..64 points, duty strictly increasing in
 //	                            [0, 1], rpm in [0, 100000] non-decreasing; curve.down is optional
 //	[tach]        (optional)    ppr integer 1..16, noise_rpm 0..1000
@@ -80,6 +81,7 @@ type rawV2Dynamics struct {
 	TauUpS    *float64 `toml:"tau_up_s"`
 	TauDownS  *float64 `toml:"tau_down_s"`
 	CoastTauS *float64 `toml:"coast_tau_s"`
+	Tau2S     *float64 `toml:"tau2_s"`
 }
 
 type rawV2Curve struct {
@@ -145,7 +147,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		return &Error{File: file, Line: locate(data, table, k), Key: key, Msg: fmt.Sprintf(format, args...)}
 	}
 
-	var stopDuty, startDuty, startDelay, tauUp, tauDown, coastTau *float64
+	var stopDuty, startDuty, startDelay, tauUp, tauDown, coastTau, tau2 *float64
 	if r.Stop != nil {
 		stopDuty = r.Stop.Duty
 	}
@@ -153,7 +155,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		startDuty, startDelay = r.Start.Duty, r.Start.DelayS
 	}
 	if r.Dynamics != nil {
-		tauUp, tauDown, coastTau = r.Dynamics.TauUpS, r.Dynamics.TauDownS, r.Dynamics.CoastTauS
+		tauUp, tauDown, coastTau, tau2 = r.Dynamics.TauUpS, r.Dynamics.TauDownS, r.Dynamics.CoastTauS, r.Dynamics.Tau2S
 	}
 	var up, down *rawV2Curve
 	if r.Curve != nil {
@@ -205,6 +207,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 	nums := []numKey{
 		{"stop.duty", stopDuty}, {"start.duty", startDuty}, {"start.delay_s", startDelay},
 		{"dynamics.tau_up_s", tauUp}, {"dynamics.tau_down_s", tauDown}, {"dynamics.coast_tau_s", coastTau},
+		{"dynamics.tau2_s", tau2},
 	}
 	if r.Tach != nil {
 		nums = append(nums, numKey{"tach.noise_rpm", r.Tach.NoiseRPM})
@@ -269,6 +272,10 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		return model.Params{}, fail("dynamics.coast_tau_s", "dynamics.coast_tau_s must be > 0 (got %g)", *coastTau)
 	case *coastTau > maxTauS:
 		return model.Params{}, fail("dynamics.coast_tau_s", "dynamics.coast_tau_s (%g) must be at most %d", *coastTau, maxTauS)
+	case tau2 != nil && *tau2 < 0:
+		return model.Params{}, fail("dynamics.tau2_s", "dynamics.tau2_s must be >= 0 (got %g)", *tau2)
+	case tau2 != nil && *tau2 > maxTauS:
+		return model.Params{}, fail("dynamics.tau2_s", "dynamics.tau2_s (%g) must be at most %d", *tau2, maxTauS)
 	}
 	if err := checkOptionalTables(r, fail); err != nil {
 		return model.Params{}, err
@@ -318,6 +325,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		TauUp:      *tauUp,
 		TauDown:    *tauDown,
 		CoastTau:   *coastTau,
+		Tau2:       deref(tau2),
 		StartDelay: time.Duration(math.Round(*startDelay * 1e9)),
 		Curve:      model.Curves{Up: upCurve, Down: downCurve},
 		Schema:     2,
@@ -422,6 +430,14 @@ func hasControl(s string) bool {
 
 // minOrInf is the lowest rpm of c, or +Inf for an empty curve so that it does
 // not take part in a minimum.
+// deref is *v, or 0 for nil: the value of an optional key.
+func deref(v *float64) float64 {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
 func minOrInf(c model.Curve) float64 {
 	if len(c) == 0 {
 		return math.Inf(1)
@@ -480,6 +496,8 @@ func presentValue(r rawV2, path string) bool {
 		return r.Dynamics != nil && r.Dynamics.TauDownS != nil
 	case "dynamics.coast_tau_s":
 		return r.Dynamics != nil && r.Dynamics.CoastTauS != nil
+	case "dynamics.tau2_s":
+		return r.Dynamics != nil && r.Dynamics.Tau2S != nil
 	case "curve.up":
 		return r.Curve != nil && r.Curve.Up != nil
 	case "curve.down":
