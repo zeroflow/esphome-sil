@@ -631,6 +631,8 @@ func valueText(p model.Params, path string) (string, bool) {
 		return compact(p.CoastTau), true
 	case "dynamics.tau2_s":
 		return compact(p.Tau2), p.Tau2 > 0 || hasProv(p, path)
+	case "dynamics.lag_speed_exp":
+		return compact(p.LagSpeedExp), p.LagSpeedExp > 0 || hasProv(p, path)
 	case "curve.up":
 		return curveText(p.Curve.Up)
 	case "curve.down":

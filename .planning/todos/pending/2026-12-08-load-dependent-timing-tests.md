@@ -14,7 +14,8 @@ These tests failed once in a full `make check` or `make e2e` run and passed ever
   in another run `pulse_rate` failed as well. Logs: `reports/p12/e2e-9.1.log`, `reports/p12/e2e-9.1b.log`
   (gitignored, local only).
 - `internal/engine` TestReplayMatchesEngine, TestEngineReplugStopFanBelowStartDutyStaysStopped,
-  TestEngineSetButtonSendsOneFrameAtTheEdge.
+  TestEngineSetButtonSendsOneFrameAtTheEdge,
+  TestEngineReplugSwapsFanAndResetsToRest.
 - `internal/supervisor` TestSetRollbackDoesNotRaceSet ("the simulator engine did not start", once in
   `go test -short ./...`).
 - `internal/cli` TestFanAnalyzeRunAbort: about 1 failure in 4 runs, already at f1463ba (before p12-pro-model).
