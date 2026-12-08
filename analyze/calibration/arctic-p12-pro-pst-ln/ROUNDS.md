@@ -43,6 +43,7 @@ All values are `rms_windowed` in rpm. Score = mean of the c2 and hold-out values
 | 0 | none (baseline `fit-r1.toml`) | r1 | 55.9 (r1) | 75.9 | 60.5 | 68.2 | 55.9 / 56.6 / 56.7 | baseline | 4a4efb7 |
 | 1 | data: fit `c1`, unchanged model (`fit-c1-r1.toml`) | c1 | 76.3 (c1) | 73.6 | 65.1 | 69.4 | 60.0 / 60.7 / 60.9 | reverted (69.4 ≥ 68.2) | 4a4efb7 |
 | 2 | model: second lag `dynamics.tau2_s`, fitted with `--tau2` (`fit-c1-r2.toml`) | c1 | 74.0 (c1) | 70.0 | 62.8 | 66.4 | 57.6 / 58.2 / 58.5 | kept (66.4 < 68.2); stop rule fired | be1a02f |
+| 3 | model: lag growing at low speed, `dynamics.lag_speed_exp`, fitted with `--tau2 --lag-speed` (run at the maintainer's request after the stop rule) | c1 | 74.0 (c1) | 69.1 | 63.2 | 66.2 | 57.7 / 58.3 / 58.7 | reverted: k fitted 0.008, and k = 0 scores 66.0, so the change does not cause the drop | 19b91c8 |
 
 Round 0's hold-out value matches 08-FINDINGS (60.5 rpm). On c2, `fit-r1.toml` scores 75.9 rpm (78.7 on c1, for information): the rich plans spend more time in the low band, where its biggest errors are (steady_up 0.09–0.15 off by 66–138 rpm, start-duty rms 82.6).
 
@@ -154,3 +155,27 @@ short steps through the low band (0.08 → 0.09, 0.23 → 0.165) are the slowest
 
 **Expected signature.** In the round 3 report, the model's t50 below 700 rpm moves up towards 5.4 s, its t90 at
 1200–1700 rpm moves down towards 7.9 s, and the fitted k is clearly above 0 on c1 and on c2.
+
+### Round 3 result
+
+**Reverted.** The fitted exponent is 0.008 on c1 and 0.004 on c2: both recordings say the lags do not grow at low
+speed in this form. The score is 66.2 rpm (c2 69.1, hold-out 63.2), 0.25 rpm under round 2's 66.4, but the change
+is not what lowered it: the same fit with k set to 0 scores 66.0 (c2 69.08, hold-out 62.81). The drop comes from the
+two-lag model settling at a slightly different optimum (tau_up 4.00 s, tau_down 4.12 s, tau2 1.03 s against round
+2's 4.16 / 4.44 / 0.80 s), which is within the c1/c2 spread of round 2 (tau2 0.80 / 1.38 s). The keep rule keeps a
+change only if it lowers the score, so the code (e1e3ac3, 19b91c8) is reverted and `fit-c1-r2.toml` stays the
+shipped fan. The round 3 fits are not committed: they hold a key the reverted loader refuses
+(`reports/p12/fit-c1-r3.toml`, `fit-c2-r3.toml`, local only).
+
+**Spread** (fit of c2, scored on c1: 75.3; hold-out 65.3): tau_up 4.00 / 3.51 s, tau_down 4.12 / 3.08 s, tau2 1.03 /
+1.89 s, k 0.008 / 0.004 (c1 / c2). Every value was identified (no flat entry), k included: the recordings constrain
+it, and it is 0.
+
+**The synthetic check held.** A two-lag fan with k 0.5 simulated on plan-rich-c1 came back at k 0.504 (taus within
+15 %), so the fit could have found a real speed-dependent lag of this form.
+
+**What is left.** The low-speed t50 gap of round 2 (5.4 s measured against 3.8 s modelled below 700 rpm) is not a
+lag that scales with speed as a power law. Candidates for a later change, not rounds of this one: a dead time or
+slew limit in the fan's own controller at low speed, or a duty-dependent rather than speed-dependent response.
+
+No round follows (the stop rule, and round 3 was the last allowed).
