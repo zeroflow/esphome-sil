@@ -122,6 +122,7 @@ type working struct {
 	stop, start                  float64
 	delay, tauUp, tauDown, coast float64 // seconds
 	tau2                         float64 // seconds; 0 is one lag
+	lagExp                       float64 // dynamics.lag_speed_exp; 0 is lags independent of speed
 	up, down                     model.Curve
 	hold                         bool // a fan that never stops: it replays with below_min "hold" and has no thresholds
 }
@@ -136,7 +137,7 @@ func (w working) params() model.Params {
 	down := downAbove(w.down, w.stop)
 	p := model.Params{
 		Name: "fit candidate", Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: w.belowMin(),
-		TauUp: w.tauUp, TauDown: w.tauDown, CoastTau: w.coast, Tau2: w.tau2,
+		TauUp: w.tauUp, TauDown: w.tauDown, CoastTau: w.coast, Tau2: w.tau2, LagSpeedExp: w.lagExp,
 		StartDelay: time.Duration(math.Round(w.delay * 1e9)),
 		Curve:      model.Curves{Up: w.up, Down: down},
 		MinRPM:     math.Min(w.up.Min(), minOrInf(down)),

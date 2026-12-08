@@ -143,6 +143,7 @@ type problem struct {
 	ppr      int
 	tick     time.Duration
 	tau2     bool // Options.Tau2: tau2 is the fifth dynamics coordinate and has an identifiability entry
+	lagExp   bool // Options.LagSpeed: lag_speed_exp is the next dynamics coordinate (linear) and has an entry
 	evals    atomic.Int64
 	mu       sync.Mutex // guards windows
 	windows  map[[2]int64]*windowSet

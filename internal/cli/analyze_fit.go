@@ -19,6 +19,7 @@ type FitCmd struct {
 	Base         string `name:"base" help:"Fan file whose ppr and datasheet values are copied with their provenance (the recording cannot observe them). Without it the fitted file has no [datasheet] table (D-27) and ppr 2 is assumed."`
 	ForceLibrary bool   `name:"force-library" help:"Allow --out inside the fan library (the result reports force_library true). Promotion stays a human step after the report has been reviewed (D-09)."`
 	Tau2         bool   `name:"tau2" help:"Also fit a second lag dynamics.tau2_s (0.05..10 s) in series with tau_up/tau_down. Off by default: on a fan with short taus a free second lag trades with tau_up and the start delay."`
+	LagSpeed     bool   `name:"lag-speed" help:"Also fit dynamics.lag_speed_exp (0..2), the exponent of a lag that grows at low speed: a running fan's lags are multiplied by (max_rpm / rpm)^k. Off by default."`
 }
 
 // Run implements `sil fan-analyze fit`. Nothing is written before the library guard has passed, every
@@ -36,7 +37,7 @@ func (c *FitCmd) Run(env *runEnv) error {
 	if err != nil {
 		return recordingError(c.Recording, err)
 	}
-	opts := fit.Options{Tau2: c.Tau2}
+	opts := fit.Options{Tau2: c.Tau2, LagSpeed: c.LagSpeed}
 	var base any
 	if c.Base != "" {
 		bp, _, err := fanlib.LoadFile(c.Base)

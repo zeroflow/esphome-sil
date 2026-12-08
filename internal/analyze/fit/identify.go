@@ -30,9 +30,10 @@ const FlatDelta = 20
 
 // The probe: each value is moved alone by these steps (RESEARCH Finding 7).
 const (
-	probeTau   = 2.0  // taus times 0.5 and times 2
-	probeDelay = 0.3  // seconds
-	probeDuty  = 0.03 // start and stop duty
+	probeTau    = 2.0  // taus times 0.5 and times 2
+	probeDelay  = 0.3  // seconds
+	probeLagExp = 0.2  // lag_speed_exp minus and plus
+	probeDuty   = 0.03 // start and stop duty
 )
 
 // pulseVar is the variance of one 0.5 s count increment that quantisation alone explains: a count differs
@@ -57,7 +58,8 @@ func Identify(rec *recording.Recording, p model.Params, ppr int) ([]Ident, error
 		return nil, fmt.Errorf("the recording has no samples to test the fit against")
 	}
 	pr := newProblem(rec, 0, ppr)
-	pr.tau2 = p.Tau2 > 0 // a two-lag fan's tau2 is tested too
+	pr.tau2 = p.Tau2 > 0          // a two-lag fan's tau2 is tested too
+	pr.lagExp = p.LagSpeedExp > 0 // and a speed-dependent lag's exponent
 	ids, _ := identify(pr, p)
 	return ids, nil
 }
@@ -140,11 +142,15 @@ func identify(pr *problem, p model.Params) ([]Ident, float64) {
 		func(q *model.Params, v float64) { q.TauDown = v }, secs)
 	add("dynamics.coast_tau_s", false, p.CoastTau, clampTau(p.CoastTau*0.5), clampTau(p.CoastTau*probeTau),
 		func(q *model.Params, v float64) { q.CoastTau = v }, secs)
-	if !pr.tau2 {
-		return out, sigma2
+	if pr.tau2 {
+		clampTau2 := func(v float64) float64 { return math.Min(math.Max(v, tau2Min), tau2Max) }
+		add("dynamics.tau2_s", false, p.Tau2, clampTau2(p.Tau2*0.5), clampTau2(p.Tau2*probeTau),
+			func(q *model.Params, v float64) { q.Tau2 = v }, secs)
 	}
-	clampTau2 := func(v float64) float64 { return math.Min(math.Max(v, tau2Min), tau2Max) }
-	add("dynamics.tau2_s", false, p.Tau2, clampTau2(p.Tau2*0.5), clampTau2(p.Tau2*probeTau),
-		func(q *model.Params, v float64) { q.Tau2 = v }, secs)
+	if pr.lagExp {
+		k := p.LagSpeedExp
+		add("dynamics.lag_speed_exp", false, k, math.Max(k-probeLagExp, lagExpMin), math.Min(k+probeLagExp, lagExpMax),
+			func(q *model.Params, v float64) { q.LagSpeedExp = v }, num)
+	}
 	return out, sigma2
 }
