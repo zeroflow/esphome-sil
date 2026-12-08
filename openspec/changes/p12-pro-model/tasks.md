@@ -56,7 +56,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
   - `fan_v010_test.go`, the synthetic Arctic and the Noctua replays are unchanged;
   - `go test ./internal/model/ ./internal/fanlib/` passes.
 - [x] 7.3 Fit `tau2_s` with the other dynamics in `internal/analyze/fit` (one more Nelder–Mead coordinate in log space, bounded 0.05–10 s). Verify: a synthetic recovery test (`simulate` a two-lag fan on `plan-rich-c1.toml`, then fit) recovers both taus within 15 %, and `go test ./internal/analyze/fit/` passes.
-- [ ] 7.4 Rebuild `reports/p12/sil` (5.1), fit c1 into `CAL/fit-c1-r2.toml`, score it, report it and write row 2. If the change is reverted, revert 7.2 and 7.3 in code as well. Verify: row 2 is complete and `make check` passes.
+- [x] 7.4 Rebuild `reports/p12/sil` (5.1), fit c1 into `CAL/fit-c1-r2.toml`, score it, report it and write row 2. If the change is reverted, revert 7.2 and 7.3 in code as well. Verify: row 2 is complete and `make check` passes.
 
 ## 8. Round 3
 
