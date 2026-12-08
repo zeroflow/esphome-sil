@@ -41,12 +41,6 @@ type Params struct {
 	// series with TauUp/TauDown while the fan runs (OpenSpec p12-pro-model,
 	// round 2). Zero means one lag, the behaviour before it.
 	Tau2 float64
-	// LagSpeedExp is the exponent k of a lag that grows at low speed (OpenSpec
-	// p12-pro-model, round 3). For a running fan every lag of a step (TauUp or
-	// TauDown, and Tau2) is multiplied by (MaxRPM / r)^k, r the rpm at the start
-	// of the step clamped to [MinRPM, MaxRPM], so the taus are the lags at full
-	// speed. Zero means lags independent of speed, the behaviour before it.
-	LagSpeedExp float64
 	// Tach describes the tachometer (plan 04-04). The zero value is an ideal
 	// continuous tach.
 	Tach TachParams
@@ -133,7 +127,6 @@ var Kinds = []string{KindAssumed, KindDatasheet, KindMeasured, KindUnobservable}
 var ValuePaths = []string{
 	"stop.duty", "start.duty", "start.delay_s",
 	"dynamics.tau_up_s", "dynamics.tau_down_s", "dynamics.coast_tau_s", "dynamics.tau2_s",
-	"dynamics.lag_speed_exp",
 	"curve.up", "curve.down",
 	"tach.ppr", "tach.noise_rpm",
 	"datasheet.airflow_m3h", "datasheet.power_w", "datasheet.ref_rpm",
@@ -313,12 +306,6 @@ func advance(p Params, s State, duty float64, dt time.Duration) (State, Integral
 // with rpm > 0. A running two-lag fan goes to segment2; everything else has one
 // lag and leaves the drive equal to the rpm.
 func segment(p Params, rpm0, drive0, target float64, running bool, h time.Duration) (rpm, drive, area, movingS float64) {
-	if running && p.LagSpeedExp > 0 {
-		f := p.lagFactor(rpm0)
-		p.TauUp *= f
-		p.TauDown *= f
-		p.Tau2 *= f
-	}
 	if running && p.Tau2 > 0 {
 		return segment2(p, rpm0, drive0, target, h.Seconds())
 	}
@@ -414,16 +401,4 @@ func segment2(p Params, r0, x0, target, sec float64) (rpm, drive, area, movingS 
 		movingS = sec
 	}
 	return rpm, drive, area, movingS
-}
-
-// lagFactor is the multiplier of a running fan's lags at rpm r: (MaxRPM / r)^LagSpeedExp with r clamped to
-// [MinRPM, MaxRPM]. The clamp keeps a fan that starts from rest finite; a MinRPM of 0 is raised to 5 % of
-// MaxRPM. It is 1 for a fan without curve extremes.
-func (p Params) lagFactor(r float64) float64 {
-	hi := p.MaxRPM
-	if hi <= 0 {
-		return 1
-	}
-	lo := max(p.MinRPM, 0.05*hi)
-	return math.Pow(hi/min(max(r, lo), hi), p.LagSpeedExp)
 }

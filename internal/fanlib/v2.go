@@ -29,7 +29,6 @@ import (
 //	[start]                     duty >= stop.duty        in [0, 1];  delay_s in [0, 60]
 //	[dynamics]                  tau_up_s, tau_down_s, coast_tau_s     in (0, 600]
 //	                            tau2_s (optional) in [0, 600]; absent or 0 means one lag
-//	                            lag_speed_exp (optional) in [0, 2]; absent or 0 means lags independent of speed
 //	[curve.up] [curve.down]     duty = [...], rpm = [...]  2..64 points, duty strictly increasing in
 //	                            [0, 1], rpm in [0, 100000] non-decreasing; curve.down is optional
 //	[tach]        (optional)    ppr integer 1..16, noise_rpm 0..1000
@@ -60,7 +59,6 @@ const (
 	maxSources     = 32
 	maxDelayS      = 60
 	maxTauS        = 600
-	maxLagSpeedExp = 2.0
 	maxRPM         = 100000
 	maxAirflowM3h  = 100000
 	maxPowerW      = 10000
@@ -84,7 +82,6 @@ type rawV2Dynamics struct {
 	TauDownS  *float64 `toml:"tau_down_s"`
 	CoastTauS *float64 `toml:"coast_tau_s"`
 	Tau2S     *float64 `toml:"tau2_s"`
-	LagSpeedE *float64 `toml:"lag_speed_exp"`
 }
 
 type rawV2Curve struct {
@@ -150,7 +147,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		return &Error{File: file, Line: locate(data, table, k), Key: key, Msg: fmt.Sprintf(format, args...)}
 	}
 
-	var stopDuty, startDuty, startDelay, tauUp, tauDown, coastTau, tau2, lagExp *float64
+	var stopDuty, startDuty, startDelay, tauUp, tauDown, coastTau, tau2 *float64
 	if r.Stop != nil {
 		stopDuty = r.Stop.Duty
 	}
@@ -159,7 +156,6 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 	}
 	if r.Dynamics != nil {
 		tauUp, tauDown, coastTau, tau2 = r.Dynamics.TauUpS, r.Dynamics.TauDownS, r.Dynamics.CoastTauS, r.Dynamics.Tau2S
-		lagExp = r.Dynamics.LagSpeedE
 	}
 	var up, down *rawV2Curve
 	if r.Curve != nil {
@@ -211,7 +207,7 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 	nums := []numKey{
 		{"stop.duty", stopDuty}, {"start.duty", startDuty}, {"start.delay_s", startDelay},
 		{"dynamics.tau_up_s", tauUp}, {"dynamics.tau_down_s", tauDown}, {"dynamics.coast_tau_s", coastTau},
-		{"dynamics.tau2_s", tau2}, {"dynamics.lag_speed_exp", lagExp},
+		{"dynamics.tau2_s", tau2},
 	}
 	if r.Tach != nil {
 		nums = append(nums, numKey{"tach.noise_rpm", r.Tach.NoiseRPM})
@@ -280,8 +276,6 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 		return model.Params{}, fail("dynamics.tau2_s", "dynamics.tau2_s must be >= 0 (got %g)", *tau2)
 	case tau2 != nil && *tau2 > maxTauS:
 		return model.Params{}, fail("dynamics.tau2_s", "dynamics.tau2_s (%g) must be at most %d", *tau2, maxTauS)
-	case lagExp != nil && (*lagExp < 0 || *lagExp > maxLagSpeedExp):
-		return model.Params{}, fail("dynamics.lag_speed_exp", "dynamics.lag_speed_exp (%g) must be in [0, %g]", *lagExp, maxLagSpeedExp)
 	}
 	if err := checkOptionalTables(r, fail); err != nil {
 		return model.Params{}, err
@@ -322,22 +316,21 @@ func validateV2(file string, data []byte, r rawV2) (model.Params, error) {
 	}
 
 	p := model.Params{
-		Name:        *r.Name,
-		MinDuty:     *stopDuty,
-		StartDuty:   *startDuty,
-		BelowMin:    "stop",
-		MinRPM:      math.Min(upCurve.Min(), minOrInf(downCurve)),
-		MaxRPM:      math.Max(upCurve.Max(), downCurve.Max()),
-		TauUp:       *tauUp,
-		TauDown:     *tauDown,
-		CoastTau:    *coastTau,
-		Tau2:        deref(tau2),
-		LagSpeedExp: deref(lagExp),
-		StartDelay:  time.Duration(math.Round(*startDelay * 1e9)),
-		Curve:       model.Curves{Up: upCurve, Down: downCurve},
-		Schema:      2,
-		Provenance:  prov,
-		Sources:     maps.Clone(r.Sources),
+		Name:       *r.Name,
+		MinDuty:    *stopDuty,
+		StartDuty:  *startDuty,
+		BelowMin:   "stop",
+		MinRPM:     math.Min(upCurve.Min(), minOrInf(downCurve)),
+		MaxRPM:     math.Max(upCurve.Max(), downCurve.Max()),
+		TauUp:      *tauUp,
+		TauDown:    *tauDown,
+		CoastTau:   *coastTau,
+		Tau2:       deref(tau2),
+		StartDelay: time.Duration(math.Round(*startDelay * 1e9)),
+		Curve:      model.Curves{Up: upCurve, Down: downCurve},
+		Schema:     2,
+		Provenance: prov,
+		Sources:    maps.Clone(r.Sources),
 	}
 	if r.Tach != nil {
 		p.Tach = model.TachParams{PPR: *r.Tach.PPR, NoiseRPM: *r.Tach.NoiseRPM}
@@ -505,8 +498,6 @@ func presentValue(r rawV2, path string) bool {
 		return r.Dynamics != nil && r.Dynamics.CoastTauS != nil
 	case "dynamics.tau2_s":
 		return r.Dynamics != nil && r.Dynamics.Tau2S != nil
-	case "dynamics.lag_speed_exp":
-		return r.Dynamics != nil && r.Dynamics.LagSpeedE != nil
 	case "curve.up":
 		return r.Curve != nil && r.Curve.Up != nil
 	case "curve.down":

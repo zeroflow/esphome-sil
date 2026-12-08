@@ -58,8 +58,6 @@ type marshalData struct {
 	CoastTau  val
 	HasTau2   bool
 	Tau2      val
-	HasLagExp bool
-	LagExp    val
 
 	UpDuty, UpRPM     val
 	HasDown           bool
@@ -145,10 +143,6 @@ func newMarshalData(p model.Params) (marshalData, error) {
 		d.HasTau2 = true
 		d.Tau2 = v("dynamics.tau2_s", num(p.Tau2))
 	}
-	if p.LagSpeedExp > 0 || kinds["dynamics.lag_speed_exp"] != "" { // optional: absent means lags independent of speed
-		d.HasLagExp = true
-		d.LagExp = v("dynamics.lag_speed_exp", num(p.LagSpeedExp))
-	}
 
 	curve := func(path string, c model.Curve) (duty, rpm val) {
 		ds, rs := make([]float64, len(c)), make([]float64, len(c))
@@ -221,9 +215,6 @@ tau_down_s = {{.TauDown.V}}{{.TauDown.C}}
 coast_tau_s = {{.CoastTau.V}}{{.CoastTau.C}}
 {{- if .HasTau2}}
 tau2_s = {{.Tau2.V}}{{.Tau2.C}}
-{{- end}}
-{{- if .HasLagExp}}
-lag_speed_exp = {{.LagExp.V}}{{.LagExp.C}}
 {{- end}}
 
 [curve.up]

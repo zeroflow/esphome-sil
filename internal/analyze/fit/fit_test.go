@@ -105,8 +105,7 @@ func TestFitArcticSmoke(t *testing.T) {
 		}
 	}
 
-	// Provenance of every value path but the optional dynamics.tau2_s and dynamics.lag_speed_exp, which a fit
-	// without --tau2 and --lag-speed does not write.
+	// Provenance of every value path but the optional dynamics.tau2_s, which a one-lag fit does not write.
 	wantProv := map[string][2]string{
 		"stop.duty": {"measured", ""}, "start.duty": {"measured", ""}, "start.delay_s": {"measured", ""},
 		"dynamics.tau_up_s": {"measured", ""}, "dynamics.tau_down_s": {"measured", ""}, "dynamics.coast_tau_s": {"measured", ""},
@@ -116,9 +115,7 @@ func TestFitArcticSmoke(t *testing.T) {
 		"datasheet.ref_rpm":  {"datasheet", "arctic_page"},
 		"measured.tolerance": {"assumed", ""},
 	}
-	paths := slices.DeleteFunc(slices.Clone(model.ValuePaths), func(s string) bool {
-		return s == "dynamics.tau2_s" || s == "dynamics.lag_speed_exp"
-	})
+	paths := slices.DeleteFunc(slices.Clone(model.ValuePaths), func(s string) bool { return s == "dynamics.tau2_s" })
 	if len(p.Provenance) != len(paths) {
 		t.Fatalf("%d provenance entries, want %d", len(p.Provenance), len(paths))
 	}
