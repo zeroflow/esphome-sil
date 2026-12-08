@@ -37,7 +37,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 6. Round 1: rich data
 
-- [ ] 6.1 Record c1 on the bench:
+- [x] 6.1 Record c1 on the bench:
 
   ```
   reports/p12/sil fan-analyze run --device "$SIL_BENCH_DEVICE" --port 1 --plan CAL/plan-rich-c1.toml --base CAL/base.toml --out reports/p12/cal-rich-c1.ndjson

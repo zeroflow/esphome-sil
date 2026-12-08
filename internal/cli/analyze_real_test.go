@@ -2,7 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,7 +33,7 @@ var (
 	reKey   = regexp.MustCompile(`[A-Za-z0-9+/]{43}=`)
 	reWords = regexp.MustCompile(`(?i)ssid|psk|password`)
 	// reSHALine finds "<64 hex>  <file name>" in the README.
-	reSHALine = regexp.MustCompile("(?m)^`?([0-9a-f]{64})`?\\s+`?([A-Za-z0-9._-]+\\.ndjson)`?\\s*$")
+	reSHALine = regexp.MustCompile("(?m)^`?([0-9a-f]{64})`?\\s+`?([A-Za-z0-9._-]+\\.ndjson(?:\\.gz)?)`?\\s*$")
 	// reGridDecimals is a metric name whose duty carries a float tail (G-WR-03): at most 3 decimals are right.
 	reGridDecimals = regexp.MustCompile(`\.[0-9]{4,}`)
 )
@@ -45,6 +47,11 @@ func realFixtures(t *testing.T) []string {
 	if err != nil {
 		t.Fatalf("testdata/real: %v", err)
 	}
+	gz, err := filepath.Glob(realDir + "/*.ndjson.gz") // p12-pro-model: new fixtures are committed gzipped
+	if err != nil {
+		t.Fatalf("testdata/real: %v", err)
+	}
+	files = append(files, gz...)
 	have := map[string]bool{}
 	for _, f := range files {
 		have[f] = true
@@ -81,7 +88,17 @@ func TestRealFixturesScrubbed(t *testing.T) {
 	for _, f := range realFixtures(t) {
 		name := filepath.Base(f)
 		t.Run(name, func(t *testing.T) {
-			data := readFile(t, f)
+			raw := readFile(t, f)
+			data := raw
+			if strings.HasSuffix(name, ".gz") { // scan what run wrote; the sha256 is of the committed file
+				zr, err := gzip.NewReader(bytes.NewReader(raw))
+				if err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+				if data, err = io.ReadAll(zr); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
+			}
 			s := string(data)
 			for what, re := range map[string]*regexp.Regexp{"an IPv4 address": reIPv4, "a MAC address": reMAC,
 				"a base64 API key": reKey, "ssid, psk or password": reWords} {
@@ -119,7 +136,7 @@ func TestRealFixturesScrubbed(t *testing.T) {
 			if !ok {
 				t.Fatalf("testdata/real/README.md has no sha256 line for %s", name)
 			}
-			if got := sha(data); got != want {
+			if got := sha(raw); got != want {
 				t.Errorf("sha256 of %s is %s, README says %s: a fixture is never edited", name, got, want)
 			}
 		})
