@@ -42,6 +42,7 @@ All values are `rms_windowed` in rpm. Score = mean of the c2 and hold-out values
 |---|---|---|---|---|---|---|---|---|---|
 | 0 | none (baseline `fit-r1.toml`) | r1 | 55.9 (r1) | 75.9 | 60.5 | 68.2 | 55.9 / 56.6 / 56.7 | baseline | 4a4efb7 |
 | 1 | data: fit `c1`, unchanged model (`fit-c1-r1.toml`) | c1 | 76.3 (c1) | 73.6 | 65.1 | 69.4 | 60.0 / 60.7 / 60.9 | reverted (69.4 ≥ 68.2) | 4a4efb7 |
+| 2 | model: second lag `dynamics.tau2_s`, fitted with `--tau2` (`fit-c1-r2.toml`) | c1 | 74.0 (c1) | 70.0 | 62.8 | 66.4 | 57.6 / 58.2 / 58.5 | kept (66.4 < 68.2); stop rule fired | be1a02f |
 
 Round 0's hold-out value matches 08-FINDINGS (60.5 rpm). On c2, `fit-r1.toml` scores 75.9 rpm (78.7 on c1, for information): the rich plans spend more time in the low band, where its biggest errors are (steady_up 0.09–0.15 off by 66–138 rpm, start-duty rms 82.6).
 
@@ -97,3 +98,37 @@ t90 10.25 s, a ratio of 2.54, between the two, and its value at 2.5 s is 0.34 ag
 to a second lag shorter than the first. Expectation from the ratio: tau2 roughly a third to a half of tau_up, with
 tau_up falling from 5.1 s to about 3–4 s. If the fit puts tau2 at a bound, or the score does not drop, the S-shape is
 not a series lag and the round is reverted.
+
+### Round 2 result
+
+**Kept, and refinement stops.** The score falls from 68.2 to 66.4 rpm (c2 70.0, hold-out 62.8), so the change is
+kept and `fit-c1-r2.toml` is the promotion candidate. The drop is 2.6 % of the previous best, under the 10 % of the
+stop rule, so round 3 is not run (tasks 8.1 and 8.2 are skipped).
+
+**Fit.** `fan-analyze fit --tau2 --base base.toml` of c1: tau_up 4.164 s, tau_down 4.436 s, tau2 0.796 s, coast_tau
+0.261 s, start delay 0.006 s, stop duty 0.08, start duty 0.090; curves unchanged from round 1. Every dynamics value
+is identified: moving tau2 to 0.5x or 2x raises the objective by 613 and 1101 noise variances.
+
+**Parameter spread** (fit of c2 with `--tau2`, scored on c1: 74.7 rpm; on the hold-out: 65.1): tau_up 4.16 / 4.12 s,
+tau_down 4.44 / 3.77 s, tau2 0.80 / 1.38 s, coast_tau 0.261 / 0.251 s, start delay 0.006 / 0.003 s (c1 / c2). tau2
+is the least firmly pinned value (the two fits differ by 53 % of their mean), and tau_down trades with it: their sums agree
+better (5.23 / 5.15 s) than either value alone.
+
+**What changed in the graphs** (`reports/p12/round2.html`, c1 fitted, c2 as hold-out). The model's mean step is now
+S-shaped: on c1, t10 / t50 / t90 0.81 / 3.59 / 9.39 s against 0.40 / 4.03 / 10.25 s measured (round 1's model:
+0.26 / 3.04 / 10.15 s); median t90 10.09 s against 9.36 s measured (round 1: 10.94 s). The median t50 is still
+fast (3.78 against 4.44 s), and almost all of that is at low start speed:
+
+| start speed (c1) | measured t50 | model t50 | measured t90 | model t90 |
+|---|---|---|---|---|
+| below 700 rpm | 5.38 s | 3.76 s | 10.11 s | 10.09 s |
+| 700–1200 rpm | 4.74 s | 3.75 s | 9.51 s | 9.69 s |
+| 1200–1700 rpm | 3.78 s | 3.78 s | 7.85 s | 9.59 s |
+| from 1700 rpm | 4.18 s | 3.94 s | 8.74 s | 10.80 s |
+
+**Worst segments** (c1): short steps of the random part through the low band and the start, each 2–9 s: the ramp
+step 0.08 → 0.09 (432 rpm rms), 0.23 → 0.165 (432), 0.07 → 0.145 (386), 0 → 0.165 (371), 0 → 0.23 (368).
+
+**Left for later** (not a round: the stop rule ended refinement). The remaining error is a fan that responds more
+slowly at low speed than at high speed, and starts from rest that the model gets wrong over short dwells. Round 3's
+candidate, a lag that grows at low speed, addresses the first.
