@@ -11,7 +11,6 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/apperr"
 	"github.com/zeroflow/esphome-sil/internal/clock"
 	"github.com/zeroflow/esphome-sil/internal/events"
-	"github.com/zeroflow/esphome-sil/internal/fanlib"
 	"github.com/zeroflow/esphome-sil/internal/model"
 )
 
@@ -273,7 +272,7 @@ func TestEngineFaultLoadFollows(t *testing.T) {
 func TestEngineFaultFanSwapClears(t *testing.T) {
 	h := newHarness(t)
 	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(1, model.FaultStuck), efSet(1, model.FaultIntermittent), efSet(2, model.FaultDegraded)}})
-	replug(t, h, 1, fanlib.DefaultFan)
+	replug(t, h, 1, pinnedFan)
 
 	want := []string{"stuck:set", "intermittent:set", "stuck:clear:fan_swap", "intermittent:clear:fan_swap"}
 	if got := efFaultEvents(h, 1); !slices.Equal(got, want) {
@@ -555,7 +554,7 @@ func TestEngineFaultHistoryFullRefusesSet(t *testing.T) {
 	room.set(true)
 	doChange(t, h.eng, Change{Faults: []FaultOp{efSet(2, model.FaultStuck), efSet(3, model.FaultDegraded)}})
 	room.set(false)
-	replug(t, h, 2, fanlib.DefaultFan)
+	replug(t, h, 2, pinnedFan)
 	if got := efFaultEvents(h, 2); !slices.Equal(got, []string{"stuck:set", "stuck:clear:fan_swap"}) {
 		t.Errorf("port 2 fault events %v, want the fan_swap clear", got)
 	}

@@ -28,10 +28,15 @@ import (
 // the Manual clock, so this is purely a "do not hang the suite" limit.
 const guard = 5 * time.Second
 
+// pinnedFan is the fan every test port runs: the plain Arctic P12 of the v0.1.0 fixtures that TestMain pins the
+// library to. It is deliberately not fanlib.DefaultFan, which becomes the measured P12 Pro (PD-01) and is not in
+// the pinned directory.
+const pinnedFan = "arctic-p12-pwm-pst"
+
 // fanParams is the Arctic P12 model every test port uses.
 func fanParams(t testing.TB) model.Params {
 	t.Helper()
-	p, err := fanlib.Load(fanlib.DefaultFan)
+	p, err := fanlib.Load(pinnedFan)
 	if err != nil {
 		t.Fatalf("load default fan: %v", err)
 	}
@@ -172,7 +177,7 @@ func startEngine(t *testing.T) *harness {
 	fan := fanParams(t)
 	var ports []PortConfig
 	for n := 1; n <= 4; n++ {
-		ports = append(ports, PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
+		ports = append(ports, PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
 	}
 	clk := clock.NewManual()
 	rec := &recorder{}
@@ -1329,7 +1334,7 @@ func TestEngineReplugSwapsFanAndResetsToRest(t *testing.T) {
 	h.setDuty(1, 1.0)
 	h.setDuty(2, 1.0)
 	h.advanceTo(8 * time.Second)
-	if s := h.eng.Snapshot(); s.Ports[0].RPM < 1700 || s.Ports[0].Fan != fanlib.DefaultFan {
+	if s := h.eng.Snapshot(); s.Ports[0].RPM < 1700 || s.Ports[0].Fan != pinnedFan {
 		t.Fatalf("before the swap port1 = %+v, want a running Arctic", s.Ports[0])
 	}
 
@@ -1341,7 +1346,7 @@ func TestEngineReplugSwapsFanAndResetsToRest(t *testing.T) {
 	if s.Ports[0].Duty != 1.0 || s.Ports[0].Port != 1 {
 		t.Fatalf("port1 = %+v: the duty and the port number must survive a replug", s.Ports[0])
 	}
-	if s.Ports[1].Fan != fanlib.DefaultFan || s.Ports[1].RPM < 1700 {
+	if s.Ports[1].Fan != pinnedFan || s.Ports[1].RPM < 1700 {
 		t.Fatalf("port2 = %+v changed by a replug of port1", s.Ports[1])
 	}
 	h.advanceTo(8 * time.Second)
@@ -1397,7 +1402,7 @@ func TestEngineReplugStopFanBelowStartDutyStaysStopped(t *testing.T) {
 	if s := h.eng.Snapshot().Ports[0]; s.State != "running" || s.RPM < 150 {
 		t.Fatalf("port1 = %+v, want an Arctic still running in its dead band", s)
 	}
-	replug(t, h, 1, fanlib.DefaultFan)
+	replug(t, h, 1, pinnedFan)
 	if s := h.eng.Snapshot().Ports[0]; s.RPM != 0 || s.State != "stopped" {
 		t.Fatalf("same-fan replug: port1 = %+v, want rpm 0 and stopped", s)
 	}
@@ -1409,8 +1414,8 @@ func TestEngineReplugStopFanBelowStartDutyStaysStopped(t *testing.T) {
 	if got := h.eng.Snapshot().Ports[1].RPM; got < 430 || got > 470 {
 		t.Fatalf("Noctua at duty 0.08 holds %v rpm, want 430..470", got)
 	}
-	replug(t, h, 2, fanlib.DefaultFan)
-	if s := h.eng.Snapshot().Ports[1]; s.Fan != fanlib.DefaultFan || s.RPM != 0 || s.State != "stopped" {
+	replug(t, h, 2, pinnedFan)
+	if s := h.eng.Snapshot().Ports[1]; s.Fan != pinnedFan || s.RPM != 0 || s.State != "stopped" {
 		t.Fatalf("Arctic over the Noctua: port2 = %+v, want rpm 0 and stopped", s)
 	}
 
@@ -1455,7 +1460,7 @@ func TestEngineApplyEnvAndFansInOneEvent(t *testing.T) {
 		if err := applyChange(t, h.eng, Change{Temperature: fp(31), Fans: map[int]PortConfig{1: noctua}}); err != nil {
 			t.Fatal(err)
 		}
-		if err := applyChange(t, h.eng, Change{Temperature: fp(5), Fans: map[int]PortConfig{1: fanConfig(t, fanlib.DefaultFan)}}); err != nil {
+		if err := applyChange(t, h.eng, Change{Temperature: fp(5), Fans: map[int]PortConfig{1: fanConfig(t, pinnedFan)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1464,7 +1469,7 @@ func TestEngineApplyEnvAndFansInOneEvent(t *testing.T) {
 	if v := bad.Load(); v != nil {
 		t.Fatal(v)
 	}
-	if s := h.eng.Snapshot(); s.Env.Temperature != 5 || s.Ports[0].Fan != fanlib.DefaultFan {
+	if s := h.eng.Snapshot(); s.Env.Temperature != 5 || s.Ports[0].Fan != pinnedFan {
 		t.Fatalf("final snapshot %+v / %+v, want temperature 5 and the Arctic", s.Env, s.Ports[0])
 	}
 }
@@ -1480,7 +1485,7 @@ func TestEngineReplugUnknownPortIsIgnored(t *testing.T) {
 		t.Fatalf("snapshot %+v, want temperature 26 and four ports", s)
 	}
 	for _, p := range s.Ports {
-		if p.Fan != fanlib.DefaultFan {
+		if p.Fan != pinnedFan {
 			t.Fatalf("port%d fan %q after a replug of port 9", p.Port, p.Fan)
 		}
 	}
@@ -1838,7 +1843,7 @@ func startOn(t *testing.T, clk *clock.Manual, emit func(events.Event) uint64) (*
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	fan := fanParams(t)
-	ports := []PortConfig{{Port: 1, FanID: fanlib.DefaultFan, Fan: fan}, {Port: 2, FanID: fanlib.DefaultFan, Fan: fan}}
+	ports := []PortConfig{{Port: 1, FanID: pinnedFan, Fan: fan}, {Port: 2, FanID: pinnedFan, Fan: fan}}
 	eng := New(Config{Clock: clk, BusPath: filepath.Join(dir, "bus.sock"), Ports: ports, Emit: emit})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)

@@ -59,7 +59,7 @@ func newSeededHarness(t *testing.T, seed uint64) *harness {
 	fan := fanParams(t)
 	var ports []PortConfig
 	for n := 1; n <= 4; n++ {
-		ports = append(ports, PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
+		ports = append(ports, PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
 	}
 	clk := clock.NewManual()
 	rec := &recorder{}
@@ -224,7 +224,7 @@ func TestEngineIdealTachEvents(t *testing.T) {
 	}
 
 	n := len(evs)
-	replug(t, h, 2, fanlib.DefaultFan)
+	replug(t, h, 2, pinnedFan)
 	h.advanceTo(1500 * time.Millisecond)
 	evs = tachOf(h.rec, 2)[n:]
 	if len(evs) < 2 {

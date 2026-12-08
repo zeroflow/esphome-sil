@@ -26,7 +26,7 @@ func newEquivalenceHarness(t *testing.T, port1 PortConfig, seed uint64) *harness
 	busPath := filepath.Join(dir, "bus.sock")
 	ports := []PortConfig{port1}
 	for n := 2; n <= 4; n++ {
-		ports = append(ports, PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fanParams(t)})
+		ports = append(ports, PortConfig{Port: n, FanID: pinnedFan, Fan: fanParams(t)})
 	}
 	clk := clock.NewManual()
 	rec := &recorder{}
@@ -81,7 +81,7 @@ func TestReplayMatchesEngine(t *testing.T) {
 		fan  model.Params
 	}{
 		{"pulse_tach", PortConfig{Port: 1, FanID: "arctic-v2-file", Fan: pulse}, pulse},
-		{"ideal_tach", PortConfig{Port: 1, FanID: fanlib.DefaultFan, Fan: fanParams(t)}, fanParams(t)},
+		{"ideal_tach", PortConfig{Port: 1, FanID: pinnedFan, Fan: fanParams(t)}, fanParams(t)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

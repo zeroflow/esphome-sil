@@ -20,6 +20,11 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
+// pinnedFan is the fan every test port runs: the plain Arctic P12 of the v0.1.0 fixtures that TestMain pins the
+// library to. It is deliberately not fanlib.DefaultFan, which becomes the measured P12 Pro (PD-01) and is not in
+// the pinned directory.
+const pinnedFan = "arctic-p12-pwm-pst"
+
 // watchSup is a supervisor with a running engine publishing into a broker, and no firmware.
 func watchSup(t *testing.T) *supervisor {
 	t.Helper()
@@ -28,7 +33,7 @@ func watchSup(t *testing.T) *supervisor {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	fan, err := fanlib.Load(fanlib.DefaultFan)
+	fan, err := fanlib.Load(pinnedFan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +47,7 @@ func watchSup(t *testing.T) *supervisor {
 		engDied: make(chan error, 1),
 		downReq: make(chan struct{}),
 		stopped: make(chan struct{}),
-		fans:    []engine.PortConfig{{Port: 1, FanID: fanlib.DefaultFan, Fan: fan}},
+		fans:    []engine.PortConfig{{Port: 1, FanID: pinnedFan, Fan: fan}},
 	}
 	sl, err := s.startEngine()
 	if err != nil {

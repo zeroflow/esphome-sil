@@ -19,13 +19,13 @@ func loopPorts(t testing.TB) []engine.PortConfig {
 	t.Helper()
 	// The in-process engine runs the exact v0.1.0 numbers (D-02): pin the library to the fixtures.
 	t.Setenv(fanlib.EnvFanDir, filepath.Join(repoRoot(t), "testdata", "fans-v0.1.0"))
-	fan, err := fanlib.Load(fanlib.DefaultFan)
+	fan, err := fanlib.Load(pinnedFan)
 	if err != nil {
-		t.Fatalf("load default fan: %v", err)
+		t.Fatalf("load pinned fan: %v", err)
 	}
 	var ports []engine.PortConfig
 	for n := 1; n <= 4; n++ {
-		ports = append(ports, engine.PortConfig{Port: n, FanID: fanlib.DefaultFan, Fan: fan})
+		ports = append(ports, engine.PortConfig{Port: n, FanID: pinnedFan, Fan: fan})
 	}
 	return ports
 }

@@ -457,6 +457,22 @@ func (e *Env) fanDirPinned() bool {
 	return dir != "" && dir == filepath.Join(e.Repo, "testdata", "fans-v0.1.0")
 }
 
+// withPinnedFan returns args with `--fan pinnedFan` appended when they are a `sil up` without its own --fan and
+// the effective SIL_FAN_DIR is the v0.1.0 pin. Env.run applies it to every call, so tests that start an instance
+// through Env.Sil, UpAutoPort or a helper that builds the args themselves get the same fan as Env.Up; isoRun
+// runs sil outside Env.run and applies it by hand.
+func (e *Env) withPinnedFan(args []string) []string {
+	if len(args) == 0 || args[0] != "up" || !e.fanDirPinned() {
+		return args
+	}
+	for _, a := range args[1:] {
+		if a == "--fan" || strings.HasPrefix(a, "--fan=") {
+			return args
+		}
+	}
+	return append(append([]string{}, args...), "--fan", pinnedFan)
+}
+
 // Env is an isolated sil environment: its own XDG state, runtime and (per
 // worktree) cache directories, driving the real sil binary built by TestMain.
 type Env struct {
@@ -514,6 +530,7 @@ func (e *Env) environ() []string {
 // run executes sil and returns its raw stdout, stderr and exit code.
 func (e *Env) run(t *testing.T, args ...string) (stdout, stderr string, exit int) {
 	t.Helper()
+	args = e.withPinnedFan(args)
 	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 25*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.Bin, args...)

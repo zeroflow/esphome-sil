@@ -21,7 +21,7 @@ func tachFanSup(t *testing.T) *supervisor { return tachFanSupWith(t, nil) }
 func tachFanSupWith(t *testing.T, ds *model.Datasheet) *supervisor {
 	t.Helper()
 	s := watchSup(t)
-	def, err := fanlib.Load(fanlib.DefaultFan)
+	def, err := fanlib.Load(pinnedFan)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func tachFanSupWith(t *testing.T, ds *model.Datasheet) *supervisor {
 			MinRPM: 1100, MaxRPM: 1100,
 			Tach: model.TachParams{PPR: 2}, Datasheet: ds,
 		}},
-		{Port: 2, FanID: fanlib.DefaultFan, Fan: def},
+		{Port: 2, FanID: pinnedFan, Fan: def},
 	}
 	s.inMu.Unlock()
 	s.stopEngine(s.slot)

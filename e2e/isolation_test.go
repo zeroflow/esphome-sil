@@ -119,7 +119,7 @@ func isoExpectError(t *testing.T, env *Env, wantExit int, wantCode string, args 
 func isoRun(env *Env, args ...string) (stdout string, exit int, err error) {
 	ctx, cancel := clock.WithTimeout(context.Background(), sysClock, 25*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, env.Bin, args...)
+	cmd := exec.CommandContext(ctx, env.Bin, env.withPinnedFan(args)...)
 	cmd.Env = env.environ()
 	var so bytes.Buffer
 	cmd.Stdout = &so

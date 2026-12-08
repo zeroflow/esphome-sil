@@ -13,7 +13,6 @@ import (
 	"github.com/zeroflow/esphome-sil/internal/control"
 	"github.com/zeroflow/esphome-sil/internal/engine"
 	"github.com/zeroflow/esphome-sil/internal/events"
-	"github.com/zeroflow/esphome-sil/internal/fanlib"
 )
 
 // lcStuck sets stuck on port 1 and fails the test when it does not apply.
@@ -280,7 +279,7 @@ func TestFaultLifecycleFanSwapClears(t *testing.T) {
 		t.Fatalf("snapshot faults %v, want [stuck]", fs)
 	}
 	res, err := s.Set(context.Background(), control.SetRequest{Values: map[string]json.RawMessage{
-		"port1.fan": json.RawMessage(`"` + fanlib.DefaultFan + `"`),
+		"port1.fan": json.RawMessage(`"` + pinnedFan + `"`),
 	}})
 	if err != nil {
 		t.Fatalf("set port1.fan to the same id: %v", err)
