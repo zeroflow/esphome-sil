@@ -80,7 +80,7 @@ type UpCmd struct {
 	AllowHost []string `name:"allow-host" help:"Also accept requests addressed to this host name (repeatable); IP addresses, localhost and this machine's name always work."`
 	UIDir     string   `name:"ui-dir" help:"Serve the page from this directory instead of the binary (UI development)."`
 	Rebuild   bool     `help:"Discard the previous build output of this instance first."`
-	Fan       string   `help:"Library fan plugged into all four ports (default arctic-p12-pwm-pst); change one port later with: sil set portN.fan=ID."`
+	Fan       string   `help:"Library fan plugged into all four ports (default arctic-p12-pro-pst-ln); change one port later with: sil set portN.fan=ID."`
 	Seed      *uint64  `name:"seed" help:"Noise seed of the simulated tachs, 0 to 9007199254740991 (default: a fixed seed, so every run repeats)."`
 }
 

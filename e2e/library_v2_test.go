@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -30,19 +32,41 @@ func libv2WaitRPM(t *testing.T, env *Env, name string, port int, step string, wa
 	}
 }
 
-// TestLibraryV2 runs a default `sil up` on the shipped schema 2 fan library (D-01). One instance is shared by
-// all subtests; plan 04-09 adds the behaviour subtests (curves, start_stop, loads_and_tach) to this function,
-// so env.Up and the instance name stay in the function body. --seed 42 makes the noise reproducible.
+// libv2Dir builds the schema 2 library TestLibraryV2 runs on: the plain P12 the library shipped until the P12 Pro
+// replaced it (testdata/fans-synthetic, byte for byte) and the shipped Noctua. The subtests' expected numbers
+// are those two files' numbers, so they do not move when the shipped default changes.
+func libv2Dir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for src, dst := range map[string]string{
+		filepath.Join("testdata", "fans-synthetic", "arctic-p12-pwm-pst.toml"): "arctic-p12-pwm-pst.toml",
+		filepath.Join("fans", "noctua-nf-a12x25-pwm.toml"):                     "noctua-nf-a12x25-pwm.toml",
+	} {
+		b, err := os.ReadFile(filepath.Join(repoRoot(t), src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, dst), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestLibraryV2 runs `sil up --fan arctic-p12-pwm-pst` on a schema 2 fan library of the plain P12 and the Noctua
+// (libv2Dir). One instance is shared by all subtests; plan 04-09 adds the behaviour subtests (curves,
+// start_stop, loads_and_tach) to this function, so env.Up and the instance name stay in the function body.
+// --seed 42 makes the noise reproducible. TestDefaultFanIsPro covers the embedded library.
 func TestLibraryV2(t *testing.T) {
 	const name = "e2e-libv2"
 	env := newEnv(t)
-	// An empty SIL_FAN_DIR means the embedded library; it wins over the default pin to testdata/fans-v0.1.0
-	// because a later entry of a duplicate key is the one os/exec passes on.
-	env.Extra = append(env.Extra, "SIL_FAN_DIR=")
-	up := env.Up(t, name, "--seed", "42")
+	// A later SIL_FAN_DIR wins over the default pin to testdata/fans-v0.1.0, because a later entry of a
+	// duplicate key is the one os/exec passes on.
+	env.Extra = append(env.Extra, "SIL_FAN_DIR="+libv2Dir(t))
+	up := env.Up(t, name, "--seed", "42", "--fan", "arctic-p12-pwm-pst")
 	apiPort, apiKey := modelAPI(t, up)
 
-	// fans_schema2: the embedded library is schema 2 and `sil fans` shows where every number comes from.
+	// fans_schema2: the library is schema 2 and `sil fans` shows where every number comes from.
 	t.Run("fans_schema2", func(t *testing.T) {
 		out, code, _ := env.Sil(t, "fans", "-i", name)
 		if code != 0 {
@@ -302,4 +326,51 @@ func TestLibraryV2(t *testing.T) {
 			t.Errorf("tach event v = %v, want a whole multiple of 30: %v", v, tachEv)
 		}
 	})
+}
+
+// TestDefaultFanIsPro runs `sil up` on the embedded library with no --fan: every port runs the shipped default,
+// the measured ARCTIC P12 Pro PST LN (change p12-pro-model), and `sil fans` lists it beside the Noctua with its
+// provenance: every fitted value measured, tach.ppr assumed, three datasheet values from the vendor page.
+func TestDefaultFanIsPro(t *testing.T) {
+	const name = "e2e-defaultfan"
+	env := newEnv(t)
+	// An empty SIL_FAN_DIR means the embedded library; it wins over the pin to testdata/fans-v0.1.0, and with
+	// it Env.Up injects no --fan.
+	env.Extra = append(env.Extra, "SIL_FAN_DIR=")
+	env.Up(t, name)
+
+	st := env.Status(t, name)
+	ports := jgetSlice(st, "ports")
+	if len(ports) != 4 {
+		t.Fatalf("status has %d ports, want 4: %v", len(ports), st)
+	}
+	for i, p := range ports {
+		if f := jget(p, "fan"); f != "arctic-p12-pro-pst-ln" {
+			t.Errorf("port %d runs %v, want arctic-p12-pro-pst-ln", i+1, f)
+		}
+	}
+
+	out, code, _ := env.Sil(t, "fans", "-i", name)
+	if code != 0 {
+		t.Fatalf("sil fans: exit %d: %v", code, out)
+	}
+	byID := map[string]any{}
+	for _, f := range jgetSlice(out, "fans") {
+		byID[jget(f, "id").(string)] = f
+	}
+	if len(byID) != 2 || byID["arctic-p12-pro-pst-ln"] == nil || byID["noctua-nf-a12x25-pwm"] == nil {
+		t.Fatalf("sil fans = %v, want exactly arctic-p12-pro-pst-ln and noctua-nf-a12x25-pwm", out)
+	}
+	pro := byID["arctic-p12-pro-pst-ln"]
+	if jget(pro, "schema") != 2.0 || jget(pro, "max_rpm") != 2004.0 || jget(pro, "below_min") != "stop" {
+		t.Errorf("pro schema %v max_rpm %v below_min %v, want 2, 2004, stop", jget(pro, "schema"), jget(pro, "max_rpm"), jget(pro, "below_min"))
+	}
+	for k, want := range map[string]float64{"measured": 11, "datasheet": 3, "assumed": 1, "unobservable": 0} {
+		if jget(pro, "provenance", k) != want {
+			t.Errorf("pro provenance.%s = %v, want %v", k, jget(pro, "provenance", k), want)
+		}
+	}
+	if jget(pro, "values", "dynamics.tau2_s", "kind") != "measured" {
+		t.Errorf("pro values[dynamics.tau2_s] = %v, want measured", jget(pro, "values", "dynamics.tau2_s"))
+	}
 }

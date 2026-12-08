@@ -6,7 +6,7 @@ analyze, replay, engine and e2e tests: their expected numbers are this file's nu
 
 - It is not a library file. `fans/` does not list it and `sil` does not offer it as a fan.
 - Its numbers are assumed (A1 history), not measured.
-- The measured library fan is `arctic-p12-pro-pst-ln` (from plan 08-06).
+- The measured library fan is `arctic-p12-pro-pst-ln` (OpenSpec change p12-pro-model).
 - Never edit it. A test that needs other numbers gets its own fixture in `testdata/fans-v2`.
 - `TestSyntheticArcticPinned` (`internal/fanlib/synthetic_test.go`) pins the bytes:
 

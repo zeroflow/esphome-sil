@@ -1,0 +1,65 @@
+# ARCTIC P12 Pro PST LN (ACFAN00343A), 120 mm case fan: the shipped default fan.
+#
+# Schema 2. Fitted with `sil fan-analyze fit --tau2` from testdata/real/arctic-p12-pro-cal-rich-c1.ndjson.gz
+# (analyze/calibration/arctic-p12-pro-pst-ln/fit-c1-r2.toml, OpenSpec change p12-pro-model, round 2).
+# Every value carries a provenance entry in [provenance]. ROUNDS.md in that directory holds the scores,
+# the graphs it was judged on and what the model still misses (a slower response below about 700 rpm).
+schema = 2
+name = "ARCTIC P12 Pro PST LN"
+
+[sources]
+arctic_page = "https://www.arctic.de/en/P12-Pro-PST-LN/ACFAN00343A"
+
+[stop]
+duty = 0.08  # measured
+
+[start]
+duty = 0.0898876404494382  # measured
+delay_s = 0.006  # measured
+
+[dynamics]
+tau_up_s = 4.164  # measured
+tau_down_s = 4.436  # measured
+coast_tau_s = 0.261  # measured
+tau2_s = 0.796  # measured
+
+[curve.up]
+duty = [0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2, 0.22, 0.24, 0.26, 0.28, 0.3, 0.32, 0.34, 0.36, 0.38, 0.4, 0.42, 0.44, 0.46, 0.48, 0.5, 0.52, 0.54, 0.56, 0.58, 0.6, 0.62, 0.64, 0.66, 0.68, 0.7, 0.72, 0.74, 0.76, 0.78, 0.8, 0.82, 0.84, 0.86, 0.88, 0.9, 0.92, 0.94, 0.96, 0.98, 1]  # measured
+rpm = [469, 469, 469, 474, 492, 504, 522, 540, 561, 576, 594, 612, 639, 672, 711, 744, 780, 810, 846, 879, 912, 948, 981, 1014, 1050, 1086, 1122, 1152, 1182, 1218, 1254, 1284, 1317, 1353, 1386, 1422, 1458, 1488, 1524, 1554, 1590, 1626, 1659, 1686, 1725, 1758, 1794, 1830, 1857, 1896, 1932, 2004]  # measured
+
+[curve.down]
+duty = [0.08, 0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.17, 0.18, 0.19, 0.2, 0.22, 0.24, 0.26, 0.28, 0.3, 0.32, 0.34, 0.36, 0.38, 0.4, 0.42, 0.44, 0.46, 0.48, 0.5, 0.52, 0.54, 0.56, 0.58, 0.6, 0.62, 0.64, 0.66, 0.68, 0.7, 0.72, 0.74, 0.76, 0.78, 0.8, 0.82, 0.84, 0.86, 0.88, 0.9, 0.92, 0.94, 0.96, 0.98, 1]  # measured
+rpm = [417, 435, 450, 462, 483, 498, 516, 528, 552, 564, 582, 600, 618, 648, 684, 717, 750, 786, 819, 852, 885, 921, 954, 987, 1017, 1053, 1086, 1119, 1152, 1182, 1218, 1251, 1284, 1320, 1356, 1386, 1425, 1455, 1488, 1521, 1557, 1590, 1623, 1656, 1692, 1722, 1758, 1794, 1824, 1860, 1890, 1929, 1998]  # measured
+
+[tach]
+ppr = 2  # assumed
+noise_rpm = 0  # measured
+
+[datasheet]
+airflow_m3h = 83  # datasheet
+power_w = 1.32  # datasheet
+ref_rpm = 2000  # datasheet
+
+[measured]
+date = "2026-12-07"
+board = "wifi-fancontroller-rev4.0b"
+esphome = "2026.10.1"
+recording_sha256 = "ca46fcf970abda7fa5cebd1eff56bb0f0e1bfd9d1e5c38d67cb8c73b8cd9969c"
+tolerance = "rms_windowed 66.4 rpm, mean of the unseen c2 (70.0) and hold-out r1 (62.8); see analyze/calibration/arctic-p12-pro-pst-ln/ROUNDS.md"  # measured
+
+[provenance]
+"stop.duty" = "measured"
+"start.duty" = "measured"
+"start.delay_s" = "measured"
+"dynamics.tau_up_s" = "measured"
+"dynamics.tau_down_s" = "measured"
+"dynamics.coast_tau_s" = "measured"
+"dynamics.tau2_s" = "measured"
+"curve.up" = "measured"
+"curve.down" = "measured"
+"tach.ppr" = "assumed"
+"tach.noise_rpm" = "measured"
+"datasheet.airflow_m3h" = "datasheet:arctic_page"
+"datasheet.power_w" = "datasheet:arctic_page"
+"datasheet.ref_rpm" = "datasheet:arctic_page"
+"measured.tolerance" = "measured"

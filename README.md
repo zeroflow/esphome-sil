@@ -225,15 +225,18 @@ runs in `make e2e`).
 
 ## Fan library
 
-`sil fans` lists the plant models in `fans/*.toml`: `arctic-p12-pwm-pst`
-(default) and `noctua-nf-a12x25-pwm`. `sil up --fan ID` plugs one into all four
+`sil fans` lists the plant models in `fans/*.toml`: `arctic-p12-pro-pst-ln`
+(default, the ARCTIC P12 Pro PST LN fitted from bench recordings; see
+`analyze/calibration/arctic-p12-pro-pst-ln/ROUNDS.md`) and `noctua-nf-a12x25-pwm`. `sil up --fan ID` plugs one into all four
 ports, `sil set portN.fan=ID` changes a single port at runtime. `SIL_FAN_DIR`
 points at a directory of your own fan files instead of the embedded library.
 
 **Schema 2.** The shipped fans are schema 2 files (`schema = 2`) with the tables
 `[stop]`, `[start]`, `[dynamics]`, `[curve.up]`, an optional `[curve.down]`, an
 optional `[tach]` and `[datasheet]`, an optional `[measured]`, `[sources]` and
-`[provenance]`; `fans/arctic-p12-pwm-pst.toml` is the worked example.
+`[provenance]`; `fans/noctua-nf-a12x25-pwm.toml` is a commented example and
+`fans/arctic-p12-pro-pst-ln.toml` a fitted one. `[dynamics]` may add `tau2_s`, a
+second lag in series for a running fan (absent: one lag).
 
 ```toml
 schema = 2
@@ -414,21 +417,22 @@ like the other `sil` commands.
 ```
 sil fan-analyze run --device <board-ip>:6053 --out REC.ndjson [--port 1] [--plan default|holdout|FILE] [--base FAN.toml] [--key-file KEYFILE]
 sil fan-analyze simulate FAN.toml --seed N --out REC.ndjson [--plan default|holdout|FILE] [--sample-ms 100]
-sil fan-analyze fit REC.ndjson --out FIT.toml [--base FAN.toml] [--force-library]
+sil fan-analyze fit REC.ndjson --out FIT.toml [--base FAN.toml] [--tau2] [--force-library]
 sil fan-analyze verify FIT.toml REC.ndjson [--tolerance FILE]
 sil fan-analyze report FIT.toml --fit REC.ndjson [--holdout REC.ndjson] [--base FAN.toml] [--tolerance FILE] --out report.html
 ```
 
-A worked example on the shipped Arctic: measure it with the default plan, fit
+A worked example on the synthetic plain P12 (`testdata/fans-synthetic`, the
+library default until the P12 Pro): measure it with the default plan, fit
 that recording, measure it again with the hold-out plan and another seed, judge
 the fitted file on the hold-out recording and write the report.
 
 ```sh
-sil fan-analyze simulate fans/arctic-p12-pwm-pst.toml --seed 21 --out rec.ndjson
-sil fan-analyze fit rec.ndjson --base fans/arctic-p12-pwm-pst.toml --out fit.toml
-sil fan-analyze simulate fans/arctic-p12-pwm-pst.toml --seed 122 --plan holdout --out holdout.ndjson
+sil fan-analyze simulate testdata/fans-synthetic/arctic-p12-pwm-pst.toml --seed 21 --out rec.ndjson
+sil fan-analyze fit rec.ndjson --base testdata/fans-synthetic/arctic-p12-pwm-pst.toml --out fit.toml
+sil fan-analyze simulate testdata/fans-synthetic/arctic-p12-pwm-pst.toml --seed 122 --plan holdout --out holdout.ndjson
 sil fan-analyze verify fit.toml holdout.ndjson
-sil fan-analyze report fit.toml --fit rec.ndjson --holdout holdout.ndjson --base fans/arctic-p12-pwm-pst.toml --out report.html
+sil fan-analyze report fit.toml --fit rec.ndjson --holdout holdout.ndjson --base testdata/fans-synthetic/arctic-p12-pwm-pst.toml --out report.html
 ```
 
 **run** measures a fan on a real board that runs the measuring firmware

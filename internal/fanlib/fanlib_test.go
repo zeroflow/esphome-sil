@@ -257,32 +257,36 @@ func shipped(t *testing.T, id string) model.Params {
 	return p
 }
 
-func TestShippedArcticFan(t *testing.T) {
+// TestShippedProFan pins the facts of the default fan, the ARCTIC P12 Pro PST LN fitted from the c1 recording
+// (OpenSpec change p12-pro-model, analyze/calibration/arctic-p12-pro-pst-ln/ROUNDS.md).
+func TestShippedProFan(t *testing.T) {
+	if DefaultFan != "arctic-p12-pro-pst-ln" {
+		t.Fatalf("DefaultFan = %q, want arctic-p12-pro-pst-ln", DefaultFan)
+	}
 	p := shipped(t, DefaultFan)
-	if p.Schema != 2 || p.BelowMin != "stop" || p.MinDuty != 0.05 || p.StartDuty != 0.10 ||
-		p.MinRPM != 200 || p.MaxRPM != 1800 {
-		t.Errorf("arctic params changed: %+v", p)
+	if p.Schema != 2 || p.Name != "ARCTIC P12 Pro PST LN" || p.BelowMin != "stop" || p.MinDuty != 0.08 ||
+		math.Abs(p.StartDuty-0.0899) > 1e-4 || p.MinRPM != 417 || p.MaxRPM != 2004 {
+		t.Errorf("pro params changed: %+v", p)
 	}
 	up, down := p.Curve.Up, p.Curve.Down
-	if len(up) < 2 || up[0] != (model.Point{Duty: 0.05, RPM: 200}) || up[len(up)-1] != (model.Point{Duty: 1.0, RPM: 1800}) {
-		t.Errorf("curve.up = %v, want it to run from (0.05, 200) to (1.0, 1800) (the page-confirmed end points)", up)
+	if len(up) != 52 || up[0] != (model.Point{Duty: 0.09, RPM: 469}) || up[len(up)-1] != (model.Point{Duty: 1, RPM: 2004}) {
+		t.Errorf("curve.up = %v, want 52 points from (0.09, 469) to (1, 2004)", up)
 	}
-	if len(down) != len(up) {
-		t.Fatalf("curve.down has %d points, curve.up %d", len(down), len(up))
+	if len(down) != 53 || down[0] != (model.Point{Duty: 0.08, RPM: 417}) || down[len(down)-1] != (model.Point{Duty: 1, RPM: 1998}) {
+		t.Errorf("curve.down = %v, want 53 points from (0.08, 417) to (1, 1998)", down)
 	}
-	for i := 1; i < len(up)-1; i++ {
-		if down[i].Duty != up[i].Duty || !(down[i].RPM < up[i].RPM) {
-			t.Errorf("interior point %d: down %v is not strictly below up %v at the same duty", i, down[i], up[i])
-		}
+	if p.TauUp != 4.164 || p.TauDown != 4.436 || p.Tau2 != 0.796 || p.CoastTau != 0.261 || p.StartDelay != 6*time.Millisecond {
+		t.Errorf("dynamics tau_up %g tau_down %g tau2 %g coast %g delay %v, want 4.164, 4.436, 0.796, 0.261, 6ms",
+			p.TauUp, p.TauDown, p.Tau2, p.CoastTau, p.StartDelay)
 	}
-	if p.StartDelay != 400*time.Millisecond || p.CoastTau != 6 {
-		t.Errorf("start delay %v coast tau %v, want 400ms and 6", p.StartDelay, p.CoastTau)
+	if p.Tach != (model.TachParams{PPR: 2, NoiseRPM: 0}) {
+		t.Errorf("tach = %+v, want {2, 0}", p.Tach)
 	}
-	if p.Tach != (model.TachParams{PPR: 2, NoiseRPM: 20}) {
-		t.Errorf("tach = %+v, want {2, 20}", p.Tach)
+	if p.Datasheet == nil || *p.Datasheet != (model.Datasheet{AirflowM3h: 83, PowerW: 1.32, RefRPM: 2000}) {
+		t.Errorf("datasheet = %+v, want {83, 1.32, 2000}", p.Datasheet)
 	}
-	if p.Datasheet == nil || *p.Datasheet != (model.Datasheet{AirflowM3h: 95.7, PowerW: 1.2, RefRPM: 1800}) {
-		t.Errorf("datasheet = %+v, want {95.7, 1.2, 1800}", p.Datasheet)
+	if p.Measured == nil || !strings.Contains(p.Measured.Tolerance, "66.4") || !strings.Contains(p.Measured.Tolerance, "ROUNDS.md") {
+		t.Errorf("measured = %+v, want a tolerance naming the score 66.4 and ROUNDS.md", p.Measured)
 	}
 }
 
@@ -306,21 +310,24 @@ func TestShippedNoctuaFan(t *testing.T) {
 // provenance upgrade without evidence fails here (T-04-17, MODEL-12). A value is `datasheet` only when a
 // fetched vendor page states it, when it is derived arithmetically from such page figures with the derivation
 // recorded in the file, or when an official vendor datasheet PDF states it with its URL in [sources] (D-04 as
-// amended). Nothing in the shipped library is `measured` before Phase 8.
+// amended). A value is `measured` only in a file fitted from a committed recording (the P12 Pro, change
+// p12-pro-model).
 func TestShippedProvenanceMatchesEvidence(t *testing.T) {
 	assumed := map[string]string{
 		"start.duty": "assumed", "start.delay_s": "assumed",
 		"dynamics.tau_up_s": "assumed", "dynamics.tau_down_s": "assumed", "dynamics.coast_tau_s": "assumed",
 		"curve.down": "assumed", "tach.ppr": "assumed", "tach.noise_rpm": "assumed",
 	}
+	pro := map[string]string{
+		"stop.duty": "measured", "start.duty": "measured", "start.delay_s": "measured",
+		"dynamics.tau_up_s": "measured", "dynamics.tau_down_s": "measured", "dynamics.coast_tau_s": "measured",
+		"dynamics.tau2_s": "measured", "curve.up": "measured", "curve.down": "measured",
+		"tach.ppr": "assumed", "tach.noise_rpm": "measured", "measured.tolerance": "measured",
+		"datasheet.airflow_m3h": "datasheet:arctic_page",
+		"datasheet.power_w":     "datasheet:arctic_page",
+		"datasheet.ref_rpm":     "datasheet:arctic_page",
+	}
 	want := map[string]map[string]string{
-		"arctic-p12-pwm-pst": {
-			"stop.duty":             "datasheet:arctic_page",
-			"curve.up":              "assumed:arctic_page",
-			"datasheet.airflow_m3h": "datasheet:arctic_page",
-			"datasheet.power_w":     "datasheet:arctic_page",
-			"datasheet.ref_rpm":     "datasheet:arctic_page",
-		},
 		"noctua-nf-a12x25-pwm": {
 			"stop.duty":             "assumed",
 			"curve.up":              "assumed:noctua_datasheet",
@@ -329,8 +336,11 @@ func TestShippedProvenanceMatchesEvidence(t *testing.T) {
 			"datasheet.ref_rpm":     "datasheet:noctua_datasheet",
 		},
 	}
-	for id, w := range want {
+	for _, w := range want {
 		maps.Copy(w, assumed)
+	}
+	want["arctic-p12-pro-pst-ln"] = pro
+	for id, w := range want {
 		p := shipped(t, id)
 		got := map[string]string{}
 		for _, e := range p.Provenance {
@@ -361,19 +371,22 @@ func TestShippedProvenanceMatchesEvidence(t *testing.T) {
 	}
 }
 
-// TestShippedFansShowNoise is the deterministic check of D-03's intent: the default sim visibly jitters. Each
-// shipped fan is held at duty 0.6 under the default seed; 60 consecutive 1 s gate readings must take at least 3
-// distinct values and spread by more than 15 rpm (population standard deviation), the most a noise-free tach can
-// reach, toggling between two levels 30 rpm apart. With noise_rpm 0 the same fan gives at most 2 values.
+// TestShippedFansShowNoise is the deterministic check of D-03's intent: the sim visibly jitters. Each shipped
+// fan is held at duty 0.6 under the default seed and settles for 60 s (the P12 Pro's lags are about 5 s); then 60
+// consecutive 1 s gate readings are taken. A fan with noise_rpm above 0 must give at least 3 distinct values and
+// spread by more than 15 rpm (population standard deviation), the most a noise-free tach can reach, toggling
+// between two levels 30 rpm apart; with noise_rpm 0 the same fan gives at most 2 values. The default P12 Pro
+// measured noise_rpm 0 (its readings scatter no more than the 2 PPR quantization), so for it the jitter is that
+// toggle: exactly 2 distinct values.
 func TestShippedFansShowNoise(t *testing.T) {
 	// 0x5EED is lifecycle.DefaultSeed (fanlib cannot import lifecycle).
 	const seed = 0x5EED
 	readings := func(p model.Params) []float64 {
 		pl := model.NewPlant(p, 1, seed)
 		var out []float64
-		for i := 1; i <= 7000; i++ { // 70 s in 10 ms steps
+		for i := 1; i <= 12000; i++ { // 120 s in 10 ms steps
 			pl.Step(0.6, 10*time.Millisecond)
-			if i%100 == 0 && i > 1000 {
+			if i%100 == 0 && i > 6000 {
 				r, ok := pl.Reading()
 				if !ok {
 					t.Fatalf("no gate reading at %d s", i/100)
@@ -390,7 +403,7 @@ func TestShippedFansShowNoise(t *testing.T) {
 		}
 		return len(m)
 	}
-	for _, id := range []string{"arctic-p12-pwm-pst", "noctua-nf-a12x25-pwm"} {
+	for _, id := range []string{DefaultFan, "noctua-nf-a12x25-pwm"} {
 		p := shipped(t, id)
 		v := readings(p)
 		if len(v) != 60 {
@@ -406,6 +419,12 @@ func TestShippedFansShowNoise(t *testing.T) {
 			ss += (x - mean) * (x - mean)
 		}
 		sd := math.Sqrt(ss / float64(len(v)))
+		if p.Tach.NoiseRPM == 0 {
+			if n := distinct(v); n != 2 {
+				t.Errorf("%s (noise_rpm 0): %d distinct readings, want the 2 of the quantization toggle", id, n)
+			}
+			continue
+		}
 		if n := distinct(v); n < 3 || sd <= 15 {
 			t.Errorf("%s: %d distinct readings, sd %.1f rpm, want at least 3 and above 15 (noise_rpm %g)", id, n, sd, p.Tach.NoiseRPM)
 		}

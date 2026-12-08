@@ -15,6 +15,8 @@ These tests failed once in a full `make check` or `make e2e` run and passed ever
   (gitignored, local only).
 - `internal/engine` TestReplayMatchesEngine, TestEngineReplugStopFanBelowStartDutyStaysStopped,
   TestEngineSetButtonSendsOneFrameAtTheEdge.
+- `internal/supervisor` TestSetRollbackDoesNotRaceSet ("the simulator engine did not start", once in
+  `go test -short ./...`).
 - `internal/cli` TestFanAnalyzeRunAbort: about 1 failure in 4 runs, already at f1463ba (before p12-pro-model).
 
 ## Worth checking first

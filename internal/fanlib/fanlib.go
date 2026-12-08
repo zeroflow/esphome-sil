@@ -31,7 +31,7 @@ import (
 )
 
 // DefaultFan is the fan every port uses unless configured otherwise.
-const DefaultFan = "arctic-p12-pwm-pst"
+const DefaultFan = "arctic-p12-pro-pst-ln"
 
 // EnvFanDir names the environment variable that replaces the embedded fan
 // library with a directory, so fan files can be edited without rebuilding sil.
