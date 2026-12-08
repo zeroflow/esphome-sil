@@ -82,3 +82,18 @@ dwell) reads 1109–1121 rpm at 0.5 and 1788–1800 rpm at 0.9 in r1, r2, r3, c1
 (6 rpm). The fan did not drift between Phase 8 and this campaign.
 
 **Stop rule.** Not fired (it applies to kept rounds only). Round 2 goes ahead.
+
+### Round 2 (written before its code)
+
+**Change.** Model: an optional second first-order lag `dynamics.tau2_s` in series with the existing lag while the fan
+runs (tau_up / tau_down stay the first lag and keep their up/down choice; coast below `stop.duty` is unchanged).
+Absent or 0 means one lag, so every existing fan file behaves as before. Fit: `tau2_s` becomes one more Nelder–Mead
+coordinate in log space, bounded 0.05–10 s. Candidate: fit of c1 into `fit-c1-r2.toml`; to be kept it must score
+below 68.2 rpm.
+
+**Evidence** (round 1 report, superimposed-steps and response-time graphs, c1). One lag puts t90/t50 at 3.32 and
+starts at its fastest; two equal lags put it at 2.32 with a slow start. The measured mean step has t50 4.03 s and
+t90 10.25 s, a ratio of 2.54, between the two, and its value at 2.5 s is 0.34 against the model's 0.44. That points
+to a second lag shorter than the first. Expectation from the ratio: tau2 roughly a third to a half of tau_up, with
+tau_up falling from 5.1 s to about 3–4 s. If the fit puts tau2 at a bound, or the score does not drop, the S-shape is
+not a series lag and the round is reverted.

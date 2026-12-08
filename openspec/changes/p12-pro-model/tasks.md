@@ -49,7 +49,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 7. Round 2: second lag
 
-- [ ] 7.1 Write row 2's change and evidence (superimposed-step and response-time graphs of round 1) into `ROUNDS.md` before coding. Skip round 2 if the stop rule fired. Verify: the entry exists before the first code commit of the round.
+- [x] 7.1 Write row 2's change and evidence (superimposed-step and response-time graphs of round 1) into `ROUNDS.md` before coding. Skip round 2 if the stop rule fired. Verify: the entry exists before the first code commit of the round.
 - [ ] 7.2 Add the optional `dynamics.tau2_s` to `internal/model` (a second first-order lag in series for a running fan; closed-form response and pulse integral for distinct taus and the equal-tau limit; absent or 0 means one lag) and to `internal/fanlib` (parse, marshal, provenance). Verify:
   - unit tests of the closed form against a fine numeric integration within 0.1 rpm;
   - the equal-tau limit is continuous;
