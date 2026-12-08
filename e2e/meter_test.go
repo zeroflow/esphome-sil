@@ -540,8 +540,17 @@ func TestMeterHostFailsafe(t *testing.T) {
 		<-exited
 	})
 
-	// The preflight holds 100 % and then the plan starts with a rest at 0: the duty of port 1 dropping is
-	// the start of the plan. The other three ports stay at 100 % the whole time.
+	// The board idles at 0 % before run connects (meter-idle-zero), so first wait for the preflight's 100 % on
+	// port 1. Then the plan starts with a rest at 0: the duty of port 1 dropping is the start of the plan. The
+	// other three ports stay at 100 % the whole time.
+	in.env.WaitStatus(t, in.name, 3*time.Minute, func(st map[string]any) bool {
+		select {
+		case <-exited:
+			t.Fatalf("run ended before the preflight:\nstdout: %s\nstderr: %s", stdout.String(), stderr.String())
+		default:
+		}
+		return meterDuty(st, 0) > 0.99
+	})
 	in.env.WaitStatus(t, in.name, 3*time.Minute, func(st map[string]any) bool {
 		select {
 		case <-exited:
