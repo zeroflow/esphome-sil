@@ -132,3 +132,25 @@ step 0.08 → 0.09 (432 rpm rms), 0.23 → 0.165 (432), 0.07 → 0.145 (386), 0 
 **Left for later** (not a round: the stop rule ended refinement). The remaining error is a fan that responds more
 slowly at low speed than at high speed, and starts from rest that the model gets wrong over short dwells. Round 3's
 candidate, a lag that grows at low speed, addresses the first.
+
+### Round 3 (written before its code)
+
+**Why it runs.** The stop rule fired after round 2 (a 2.6 % drop). On 2026-12-08 the maintainer asked for round 3
+anyway ("Add round 3, then continue with 10.2"). Every other rule stands: the change is kept only if the score goes
+below 66.4 rpm, and no round follows it. If it is kept, the shipped `fans/arctic-p12-pro-pst-ln.toml` is replaced
+by the round 3 fit in its own commit.
+
+**Change (model).** An optional exponent `dynamics.lag_speed_exp` (k, 0 to 2; absent or 0 means today's lags). For a
+running fan, every lag of the step (tau_up_s or tau_down_s, and tau2_s) is multiplied by
+(max_rpm / max(rpm, min_rpm))^k, where rpm is the fan's speed at the start of the 10 ms model step, and max_rpm and
+min_rpm are the curve extremes. tau_up_s, tau_down_s and tau2_s therefore become the lags at full speed, and a
+slow fan responds more slowly. A stopped fan's coast is unchanged. It is fitted with `--lag-speed`, beside `--tau2`.
+
+**Evidence** (round 2 report, the response-time graph coloured by start speed, c1; table in "Round 2 result"). The
+model's t50 is flat at 3.75–3.94 s across start speeds, while the measured t50 falls from 5.38 s below 700 rpm to
+3.78 s at 1200–1700 rpm. The measured t90 also falls with speed (10.11 to 7.85 s), while the model's stays at
+9.6–10.8 s. A lag that shrinks as speed rises fits both columns. The two worst-segment families point the same way:
+short steps through the low band (0.08 → 0.09, 0.23 → 0.165) are the slowest measured responses.
+
+**Expected signature.** In the round 3 report, the model's t50 below 700 rpm moves up towards 5.4 s, its t90 at
+1200–1700 rpm moves down towards 7.9 s, and the fitted k is clearly above 0 on c1 and on c2.
