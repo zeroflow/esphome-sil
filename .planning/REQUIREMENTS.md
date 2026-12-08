@@ -50,8 +50,8 @@
 
 ### Calibration Campaign (CAL)
 
-- [ ] **CAL-01**: The Arctic P12 PWM PST is measured on the real board (with a repeatability pass), fitted, and its library `fan.toml` replaced by the measured schema 2 file; assumption A1 closed
-- [ ] **CAL-02**: The fitted Arctic P12 passes `fan-analyze verify` on a held-out recording within the stated tolerance, and the report is reviewed by the maintainer
+- [x] **CAL-01**: The Arctic P12 PWM PST is measured on the real board (with a repeatability pass), fitted, and its library `fan.toml` replaced by the measured schema 2 file; assumption A1 closed. Complete (2026-12-08, OpenSpec change `p12-pro-model`): the fan on the bench is the ARCTIC P12 Pro PST LN (PD-01); `fans/arctic-p12-pro-pst-ln.toml` replaces `fans/arctic-p12-pwm-pst.toml` as the default
+- [x] **CAL-02**: The fitted fan is accepted by the maintainer after bounded refinement; unseen-recording rms reported. Complete (2026-12-08, OpenSpec change `p12-pro-model`): score 66.4 rpm `rms_windowed`, the mean of the unseen c2 (70.0) and hold-out r1 (62.8) recordings, after rounds 0 to 3 (`analyze/calibration/arctic-p12-pro-pst-ln/ROUNDS.md`). Reworded from "passes `fan-analyze verify` on a held-out recording within the stated tolerance": the pre-registered tolerance no longer judges the fan
 
 ## Future Requirements
 
@@ -112,8 +112,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | MEAS-04 | Phase 7 | Complete |
 | MEAS-05 | Phase 7 | Complete |
 | MEAS-06 | Phase 7 | Complete |
-| CAL-01 | Phase 8 | Pending |
-| CAL-02 | Phase 8 | Pending |
+| CAL-01 | Phase 8 | Complete (OpenSpec change `p12-pro-model`) |
+| CAL-02 | Phase 8 | Complete (OpenSpec change `p12-pro-model`, reworded) |
 
 **Coverage:**
 - v0.2.0 requirements: 32 total
@@ -130,4 +130,4 @@ ANLZ-07 note (2026-12-05): ticked on the measured legs and the maintainer's deci
 
 ---
 *Requirements defined: 2026-11-10*
-*Last updated: 2026-12-06 after Phase 07.1 (ANLZ-07 Partial: host leg on the final code carries tach.noise_rpm as a named known item and two t90 truth misses, owner Phase 8; stop.duty measured; F-02 accepted as a known limit; MEAS-02, MEAS-04, MEAS-05, MEAS-06 as of 07-12)*
+*Last updated: 2026-12-08 after OpenSpec change `p12-pro-model` (CAL-01 and CAL-02 complete, CAL-02 reworded). Before: 2026-12-06 after Phase 07.1 (ANLZ-07 Partial: host leg on the final code carries tach.noise_rpm as a named known item and two t90 truth misses, owner Phase 8; stop.duty measured; F-02 accepted as a known limit; MEAS-02, MEAS-04, MEAS-05, MEAS-06 as of 07-12)*

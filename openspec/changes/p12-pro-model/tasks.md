@@ -60,8 +60,8 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 8. Round 3
 
-- [x] 8.1 (Skipped: the stop rule fired in round 2, see `ROUNDS.md`.) Choose round 3's single change from the round 2 graphs and the worst-segments table (candidate: a lag that grows at low speed) and write it with the evidence into `ROUNDS.md` before implementing it. Skip if the stop rule fired. Verify: the entry exists before the first code commit of the round.
-- [x] 8.2 (Skipped with 8.1.) Implement, test (the same rules as 7.2 and 7.3: optional, existing files unchanged, synthetic recovery), fit, score and report it, and write row 3. Revert on no improvement. Verify: row 3 is complete and `make check` passes.
+- [x] 8.1 (The stop rule fired in round 2; run anyway at the maintainer's request on 2026-12-08, entry ef29ee3.) Choose round 3's single change from the round 2 graphs and the worst-segments table (candidate: a lag that grows at low speed) and write it with the evidence into `ROUNDS.md` before implementing it. Skip if the stop rule fired. Verify: the entry exists before the first code commit of the round.
+- [x] 8.2 (Reverted: k fitted 0.008, and k = 0 scores better; see `ROUNDS.md` round 3 result.) Implement, test (the same rules as 7.2 and 7.3: optional, existing files unchanged, synthetic recovery), fit, score and report it, and write row 3. Revert on no improvement. Verify: row 3 is complete and `make check` passes.
 
 ## 9. Promotion
 
@@ -76,8 +76,8 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 10. Review and close-out
 
-- [ ] 10.1 Generate the final report of the promoted fan on c1, c2 and the hold-out. The maintainer reviews it and accepts or asks for changes. Verify: the acceptance and its date are written in `ROUNDS.md`.
-- [ ] 10.2 Update the records:
+- [x] 10.1 Generate the final report of the promoted fan on c1, c2 and the hold-out. The maintainer reviews it and accepts or asks for changes. Verify: the acceptance and its date are written in `ROUNDS.md`.
+- [x] 10.2 Update the records:
   - `.planning/REQUIREMENTS.md`: CAL-01 complete; CAL-02 reworded to "accepted by the maintainer after bounded refinement; unseen-recording rms reported" and complete; both pointing to this change.
   - `.planning/ROADMAP.md` and `STATE.md`: Phase 8 complete, the GSD plans 08-03, 08-05, 08-06 and 08-07 superseded by this change, A1 closed.
   - Delete `08-03-WIP.patch`.

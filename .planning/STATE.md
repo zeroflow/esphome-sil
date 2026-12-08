@@ -4,18 +4,18 @@ milestone: v0.2.0
 milestone_name: Real Fans
 current_phase: 08
 current_phase_name: Arctic P12 Calibration
-status: executing
-stopped_at: Completed 08-08-PLAN.md
-last_updated: "2026-12-07T18:05:45.127Z"
-last_activity: 2026-12-07
-last_activity_desc: Phase 08 execution started
+status: complete
+stopped_at: Phase 08 closed by OpenSpec change p12-pro-model
+last_updated: "2026-12-08T12:00:00.000Z"
+last_activity: 2026-12-08
+last_activity_desc: Phase 08 closed by OpenSpec change p12-pro-model
 state_head: b982cc4f2ed26883463cd3f5dfbae45135b355ba
 progress:
   total_phases: 6
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 62
   completed_plans: 58
-  percent: 67
+  percent: 83
 ---
 
 # Project State
@@ -25,16 +25,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-06)
 
 **Core value:** A simulated fan controller runs closed-loop on the developer's own machine: real ESPHome firmware drives simulated fans, and the result is observable and controllable, with no hardware and no cloud.
-**Current focus:** Phase 08 — Arctic P12 Calibration
+**Current focus:** Phase 08 complete (closed by OpenSpec change `p12-pro-model`); milestone v0.2.0 ready for its audit
 
 ## Current Position
 
-Phase: 08 (Arctic P12 Calibration) — EXECUTING
-Plan: 5 of 8
-Status: Ready to execute
-Last activity: 2026-12-07 — Phase 08 execution started
+Phase: 08 (Arctic P12 Calibration) — COMPLETE
+Plan: 4 of 8 executed; 08-03, 08-05, 08-06, 08-07 superseded by OpenSpec change `p12-pro-model`
+Status: Phase complete
+Last activity: 2026-12-08 — OpenSpec change `p12-pro-model` promoted `fans/arctic-p12-pro-pst-ln.toml` as the default fan (score 66.4 rpm), CAL-01 and CAL-02 complete
 
-Progress: [███████░░░] 67%
+Progress: [████████░░] 83%
 
 ## Performance Metrics
 
@@ -398,7 +398,7 @@ Recent decisions affecting current work:
 - [Phase 2] `TestSupervisorRebootExit` flake fixed in 8542d9d (test race); watch for recurrence
 - [Later] Static linking with real product modules (DNS, `json:`) is unverified; run-in-image fallback stays available
 - [Later] Host `select()` timeout lives in `core/wake/wake_host.cpp::wakeable_delay` in 2026.10.1, not `core/application.cpp` as PROJECT.md says (affects the time-factor milestone)
-- 01-05 A1 (non-blocking): Arctic start_duty 0.10, tau_up 1.0 s, tau_down 2.5 s are ASSUMED; closed by measurement in Phase 8 (CAL-01/CAL-02)
+- [Phase 8] CLOSED (2026-12-08, OpenSpec change `p12-pro-model`): 01-05 A1, the assumed Arctic start_duty 0.10, tau_up 1.0 s, tau_down 2.5 s. The shipped default is the measured ARCTIC P12 Pro PST LN; every fitted value is `measured`
 - [Phase 4] RESOLVED: tach accumulator — S7b passed on live runs (spread 40-62 rpm vs 90 limit), no analytic quantisation fallback needed
 - [Phase 7] RESOLVED in 07-08: fit identifiability of tau and start delay on the first real recording: Nelder-Mead converged deterministically with no warning and the four dynamics values are identifiable (every delta above 20); no LM fallback needed. What the real fit exposes instead is a rule defect (F-02) and a model-form question (F-04, decimal phase 7.1)
 - [Phase 7] RESOLVED in the Phase 7 spikes (07-SPIKES.md S1/S2): C6 PCNT counts match the stock ISR within 0.012 % idle and 0.006 % under load; the sample rate over the native API is device-stamped and measured (07-SPIKES.md); the Rev 3.3 / ESP32-S2 questions no longer apply (D-05, the bench board is Rev 4.0). Carried: the P12 Pro's rated maximum speed (ppr 2 convention) is unconfirmed at the label (07-SPIKES.md)

@@ -35,7 +35,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 5: Fault Injection** - Stuck, frozen, late/no start, tach faults, unplug/replug and degraded fans, switched at runtime from CLI/JSON and the web page, visible in status, watch and the scopes (completed 2026-11-12)
 - [x] **Phase 6: fan-analyze Offline Core** - Versioned recordings, model replay, fit to schema 2, held-out verify verdict and a self-contained `report.html`, working end to end on synthetic fans with no hardware (synthetic bands and tolerance are regression checks, not acceptance of real fans) (completed 2026-11-14)
 - [x] **Phase 7: Measuring Firmware and Board Link** - Bench-first: hardware spikes, a first real Arctic recording through fit, verify and report, then the fail-safe Rev 4.0 (ESP32-C6) measuring firmware, Go native API client and `sil fan-analyze run`; synthetic-fan recovery through the host firmware as a regression test (completed 2026-12-06)
-- [ ] **Phase 8: Arctic P12 Calibration** - Arctic P12 measured on the real board, fitted, verified on a held-out recording within the stated tolerance and promoted into the library; A1 closed
+- [x] **Phase 8: Arctic P12 Calibration** - Arctic P12 measured on the real board, fitted, verified on a held-out recording within the stated tolerance and promoted into the library; A1 closed
 
 ## Phase Details
 
@@ -278,7 +278,9 @@ Plans:
   3. `sil fan-analyze verify` on a held-out recording that was not used in the fit returns pass within the stated tolerance.
   4. The maintainer checks `report.html` (measured vs. model for sweep, step and start/stop, fitted parameters, verdict) and accepts it; the Noctua NF-A12x25 entry stays marked `assumed` (CAL-03 deferred to v0.3).
 
-**Plans**: 4/8 plans executed (4 waves: 01 ∥ 02 ∥ 04 ∥ 08 → 03 ∥ 05 → 06 → 07)
+**Closed by OpenSpec change `p12-pro-model` (2026-12-08).** The rest of the phase ran as that change, not as GSD plans: rich recordings c1 and c2, at most three refinement rounds scored on unseen recordings (`analyze/calibration/arctic-p12-pro-pst-ln/ROUNDS.md`; round 2 kept a second lag, rounds 1 and 3 reverted), promotion of `fans/arctic-p12-pro-pst-ln.toml` as the default and maintainer acceptance. CAL-01 complete, CAL-02 reworded and complete, A1 closed. Plans 08-03, 08-05, 08-06 and 08-07 are superseded by it.
+
+**Plans**: 4/8 plans executed, 4 superseded by OpenSpec change `p12-pro-model` (4 waves: 01 ∥ 02 ∥ 04 ∥ 08 → 03 ∥ 05 → 06 → 07)
 
 Plans:
 **Wave 1**
@@ -288,14 +290,14 @@ Plans:
 - [x] 08-08-PLAN.md — Page, plot, lifecycle and contract-comment tests take the default fan from `fanlib.DefaultFan`; every commit green on the branch (make check, make test-ui), swap side checked by 08-03's dry run
 
 **Wave 2** *(blocked on Wave 1 completion)*
-- [ ] 08-03-PLAN.md — e2e pin, meter tests and contract bench name their fan; swap dry run hands the library-fact list to 08-06
-- [ ] 08-05-PLAN.md — Tolerance from r1..r3 committed before the hold-out (F-09), shown beside DefaultTolerance; hold-out recorded and judged once; maintainer review of report.html (checkpoint), with a separate promote-or-hold decision on a fail
+- [~] (superseded by OpenSpec change `p12-pro-model`) 08-03-PLAN.md — e2e pin, meter tests and contract bench name their fan; swap dry run hands the library-fact list to 08-06
+- [~] (superseded by OpenSpec change `p12-pro-model`) 08-05-PLAN.md — Tolerance from r1..r3 committed before the hold-out (F-09), shown beside DefaultTolerance; hold-out recorded and judged once; maintainer review of report.html (checkpoint), with a separate promote-or-hold decision on a fail
 
 **Wave 3** *(blocked on Wave 2 completion)*
-- [ ] 08-06-PLAN.md — Reviewed promotion: fans/arctic-p12-pro-pst-ln.toml replaces the plain P12 as default; shipped-fact tests, invariant test, all gates, one commit of nine files
+- [~] (superseded by OpenSpec change `p12-pro-model`) 08-06-PLAN.md — Reviewed promotion: fans/arctic-p12-pro-pst-ln.toml replaces the plain P12 as default; shipped-fact tests, invariant test, all gates, one commit of nine files
 
 **Wave 4** *(blocked on Wave 3 completion)*
-- [ ] 08-07-PLAN.md — Host leg once on the final code, dispositions, A1 closed, CAL-01/CAL-02 set by the verdict; one substitution sentence in ROADMAP, REQUIREMENTS and STATE
+- [~] (superseded by OpenSpec change `p12-pro-model`) 08-07-PLAN.md — Host leg once on the final code, dispositions, A1 closed, CAL-01/CAL-02 set by the verdict; one substitution sentence in ROADMAP, REQUIREMENTS and STATE
 
 **UI hint**: no
 
@@ -310,4 +312,4 @@ Phases execute in numeric order: 4 → 5 → 6 → 7 → 8. After Phase 4, Phase
 | 5. Fault Injection | v0.2.0 | 11/11 | Complete    | 2026-11-12 |
 | 6. fan-analyze Offline Core | v0.2.0 | 12/12 | Complete    | 2026-11-14 |
 | 7. Measuring Firmware and Board Link | v0.2.0 | 17/17 | Complete    | 2026-12-06 |
-| 8. Arctic P12 Calibration | v0.2.0 | 4/8 | In Progress|  |
+| 8. Arctic P12 Calibration | v0.2.0 | 4/8 (4 superseded) | Complete    | 2026-12-08 |

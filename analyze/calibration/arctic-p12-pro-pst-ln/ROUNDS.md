@@ -179,3 +179,11 @@ lag that scales with speed as a power law. Candidates for a later change, not ro
 slew limit in the fan's own controller at low speed, or a duty-dependent rather than speed-dependent response.
 
 No round follows (the stop rule, and round 3 was the last allowed).
+
+## Acceptance
+
+**Accepted by the maintainer on 2026-12-08.** The final report of the shipped `fans/arctic-p12-pro-pst-ln.toml`
+(c1 fitted; c2 and the hold-out r1 as unseen recordings, `reports/p12/final-c2.html` and `final-holdout.html`,
+local only) was put to the maintainer, who answered "Add round 3, then continue with 10.2". Round 3 was reverted,
+so the shipped fan is the reviewed file, unchanged. Its scores: c1 74.0, c2 70.0, hold-out 62.8, score 66.4 rpm;
+r1 / r2 / r3 57.6 / 58.2 / 58.5 rpm.
