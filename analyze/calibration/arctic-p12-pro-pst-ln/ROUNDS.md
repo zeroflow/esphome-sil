@@ -40,6 +40,6 @@ All values are `rms_windowed` in rpm. Score = mean of the c2 and hold-out values
 
 | Round | Change | Fit recording | In-sample rms | c2 rms | Hold-out rms | Score | r1 / r2 / r3 rms | Kept? | Tool commit |
 |---|---|---|---|---|---|---|---|---|---|
-| 0 | none (baseline `fit-r1.toml`) | r1 | 55.9 (r1) | pending (task 6.2) | 60.5 | pending | 55.9 / 56.6 / 56.7 | baseline | 4a4efb7 |
+| 0 | none (baseline `fit-r1.toml`) | r1 | 55.9 (r1) | 75.9 | 60.5 | 68.2 | 55.9 / 56.6 / 56.7 | baseline | 4a4efb7 |
 
-Round 0's hold-out value matches 08-FINDINGS (60.5 rpm).
+Round 0's hold-out value matches 08-FINDINGS (60.5 rpm). On c2, `fit-r1.toml` scores 75.9 rpm (78.7 on c1, for information): the rich plans spend more time in the low band, where its biggest errors are (steady_up 0.09–0.15 off by 66–138 rpm, start-duty rms 82.6).
