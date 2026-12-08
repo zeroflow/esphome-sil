@@ -87,7 +87,11 @@ func RecoveryRows(truth, fitted model.Params, res Result) []Row {
 		{"dynamics.tau_up_s", fitted.TauUp, truth.TauUp},
 		{"dynamics.tau_down_s", fitted.TauDown, truth.TauDown},
 		{"dynamics.coast_tau_s", fitted.CoastTau, truth.CoastTau},
+		{"dynamics.tau2_s", fitted.Tau2, truth.Tau2},
 	} {
+		if c.want == 0 {
+			continue // a one-lag truth: no second lag to recover
+		}
 		band := TauBand * c.want
 		rel := math.Abs(c.got-c.want) / c.want
 		why := ""

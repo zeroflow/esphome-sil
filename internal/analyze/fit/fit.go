@@ -52,6 +52,10 @@ type Options struct {
 	Base *model.Params
 	PPR  int
 	Tick time.Duration
+	// Tau2 also fits a second lag dynamics.tau2_s (OpenSpec p12-pro-model, round 2) as one more dynamics
+	// coordinate, bounded tau2Min..tau2Max. Off, the fit is the one-lag fit and writes no tau2_s: a free
+	// second lag trades with tau_up and the start delay on a one-lag fan.
+	Tau2 bool
 
 	// afterStage6, when set, is called with the working set once stage 6 has settled and before the
 	// whole-recording judgement of the thresholds. Tests move a threshold with it to exercise the move.
@@ -90,13 +94,13 @@ type Result struct {
 
 // Priors are the generic starting values of the fit and the stand-ins for what a recording cannot tell.
 type Priors struct {
-	StopDuty, StartDuty, StartDelayS, TauUp, TauDown, CoastTau float64
-	PPR                                                        int
+	StopDuty, StartDuty, StartDelayS, TauUp, TauDown, CoastTau, Tau2 float64
+	PPR                                                              int
 }
 
 // Template holds the generic priors: the simplex starts around them and ppr 2 stands in when nothing else
 // names one.
-var Template = Priors{StopDuty: 0.05, StartDuty: 0.10, StartDelayS: 0.3, TauUp: 1.0, TauDown: 2.5, CoastTau: 5.0, PPR: 2}
+var Template = Priors{StopDuty: 0.05, StartDuty: 0.10, StartDelayS: 0.3, TauUp: 1.0, TauDown: 2.5, CoastTau: 5.0, Tau2: 0.5, PPR: 2}
 
 // ErrPlan says the recording's plan cannot be fitted: roles it lacks (Missing), or one dwell too short to
 // read a value from (Segment, 1-based, with its Role and Dwell), or a curve left with fewer than two points
@@ -126,11 +130,15 @@ var requiredRoles = []string{recording.RoleSweepUp, recording.RoleSweepDown, rec
 
 // The optimiser's budget and box (T-06-09): three starts of two simplex runs, then one more.
 const (
-	evalBudget  = 400
-	tauMin      = 0.05
-	tauMax      = 600
-	delayMin    = 0.001
-	delayMax    = 60
+	evalBudget = 400
+	tauMin     = 0.05
+	tauMax     = 600
+	delayMin   = 0.001
+	delayMax   = 60
+	// tau2Min and tau2Max bound the second lag of Options.Tau2. A fit that needs no second lag ends at
+	// tau2Min, where it is flat, and is then written as unobservable: the base's tau2, or 0 (one lag).
+	tau2Min     = 0.05
+	tau2Max     = 10
 	outOfBox    = 1e300
 	nStarts     = 3
 	firstScale  = 0.5
@@ -182,6 +190,7 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 	}
 
 	pr := newProblem(rec, o.Tick, ppr)
+	pr.tau2 = o.Tau2
 
 	// Stage 1. A dwell too short for a window fails here, before any replay.
 	upPts, downPts, err := sweepPoints(pr.measured, spans, ppr)
@@ -200,6 +209,9 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 		tauUp: Template.TauUp, tauDown: Template.TauDown, coast: Template.CoastTau,
 		up: curveOf(upPts), down: curveOf(downPts), hold: hold,
 	}
+	if o.Tau2 {
+		w.tau2 = Template.Tau2
+	}
 	if len(w.up) < 2 || len(w.down) < 2 {
 		return Result{}, &ErrPlan{Msg: fmt.Sprintf("the sweeps give %d up and %d down points above %d rpm; a curve needs 2", len(w.up), len(w.down), minRunningRPM)}
 	}
@@ -216,6 +228,9 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 	from, to := pr.full()
 	apply := func(x []float64) {
 		w.tauUp, w.tauDown, w.coast, w.delay = math.Exp(x[0]), math.Exp(x[1]), math.Exp(x[2]), math.Exp(x[3])
+		if len(x) > 4 {
+			w.tau2 = math.Exp(x[4])
+		}
 	}
 	// The three starts are independent, so they run concurrently; each writes its own slot and the best is
 	// picked in start order, so the result never depends on scheduling.
@@ -233,6 +248,9 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 			x0 := []float64{
 				math.Log(Template.TauUp * m), math.Log(Template.TauDown * m), math.Log(Template.CoastTau * m),
 				math.Log(math.Max(Template.StartDelayS*m, delayMin)),
+			}
+			if pr.tau2 {
+				x0 = append(x0, math.Log(Template.Tau2*m))
 			}
 			x, fx, _ := NelderMead(f, x0, firstScale, evalBudget, simplexTol)
 			outs[i] = outcome{x, fx}
@@ -475,8 +493,8 @@ func Run(rec *recording.Recording, o Options) (Result, error) {
 }
 
 // dynamics is the objective of stage 3 over [from, to]: the four dynamics values in log space (tau_up,
-// tau_down, coast_tau, start delay) with everything else of w fixed. A point outside the box is worth
-// outOfBox (T-06-09).
+// tau_down, coast_tau, start delay), and tau2 as a fifth with Options.Tau2, with everything else of w fixed.
+// A point outside the box is worth outOfBox (T-06-09).
 func (pr *problem) dynamics(w working, from, to int64) func([]float64) float64 {
 	return func(x []float64) float64 {
 		t := [4]float64{math.Exp(x[0]), math.Exp(x[1]), math.Exp(x[2]), math.Exp(x[3])}
@@ -486,6 +504,11 @@ func (pr *problem) dynamics(w working, from, to int64) func([]float64) float64 {
 		}
 		c := w
 		c.tauUp, c.tauDown, c.coast, c.delay = t[0], t[1], t[2], t[3]
+		if len(x) > 4 {
+			if c.tau2 = math.Exp(x[4]); c.tau2 < tau2Min*(1-1e-9) || c.tau2 > tau2Max {
+				return outOfBox
+			}
+		}
 		return pr.sse(c.params(), from, to)
 	}
 }
@@ -518,7 +541,11 @@ func (pr *problem) profileStop(w working, spans []recording.Span, x []float64) (
 			// Only tau_down and coast_tau trade against a stop duty (the decay below it); tau_up and the
 			// delay stay where the fit put them, which halves the dimension and the evaluations.
 			full := pr.dynamics(c, from, to)
-			with := func(y []float64) []float64 { return []float64{x[0], y[0], y[1], x[3]} }
+			with := func(y []float64) []float64 {
+				v := slices.Clone(x)
+				v[1], v[2] = y[0], y[1]
+				return v
+			}
 			y, fi, _ := NelderMead(func(y []float64) float64 { return full(with(y)) }, []float64{x[1], x[2]}, refineScale, profileEvals, profileTol)
 			outs[i] = cand{with(y), fi}
 		}()
@@ -859,6 +886,8 @@ func (w working) standIn(o Options, unobs map[string]string) working {
 				base = bTau(b, func(p *model.Params) float64 { return p.TauDown }) // schema 1: coast follows tau_down
 			}
 			w.coast = pick(base, Template.CoastTau)
+		case "dynamics.tau2_s":
+			w.tau2 = bTau(b, func(p *model.Params) float64 { return p.Tau2 }) // no second lag seen: the base's, or one lag
 		}
 	}
 	if w.start < w.stop {
@@ -958,7 +987,7 @@ func assemble(rec *recording.Recording, o Options, w working, ppr int, pprFromBa
 	}
 	p := model.Params{
 		Schema: 2, MinDuty: w.stop, StartDuty: w.start, BelowMin: w.belowMin(),
-		TauUp: roundTo(w.tauUp, 3), TauDown: roundTo(w.tauDown, 3), CoastTau: roundTo(w.coast, 3),
+		TauUp: roundTo(w.tauUp, 3), TauDown: roundTo(w.tauDown, 3), CoastTau: roundTo(w.coast, 3), Tau2: roundTo(w.tau2, 3),
 		StartDelay: time.Duration(math.Round(roundTo(w.delay, 3) * 1e9)),
 		Curve:      model.Curves{Up: slices.Clone(w.up), Down: down},
 		Tach:       model.TachParams{PPR: ppr, NoiseRPM: roundTo(noise, 1)},
@@ -989,7 +1018,10 @@ func assemble(rec *recording.Recording, o Options, w working, ppr int, pprFromBa
 	prov := map[string]model.ProvEntry{}
 	var res Result
 	for _, path := range []string{"stop.duty", "start.duty", "start.delay_s", "dynamics.tau_up_s", "dynamics.tau_down_s",
-		"dynamics.coast_tau_s", "curve.up", "curve.down"} {
+		"dynamics.coast_tau_s", "dynamics.tau2_s", "curve.up", "curve.down"} {
+		if path == "dynamics.tau2_s" && !o.Tau2 {
+			continue // a one-lag fit writes no tau2_s
+		}
 		if reason, flat := unobs[path]; flat {
 			prov[path] = model.ProvEntry{Path: path, Kind: model.KindUnobservable}
 			res.Unobservable = append(res.Unobservable, Finding{path, reason})

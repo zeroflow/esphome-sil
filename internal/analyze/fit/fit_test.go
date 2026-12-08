@@ -105,7 +105,7 @@ func TestFitArcticSmoke(t *testing.T) {
 		}
 	}
 
-	// Provenance of all 14 value paths.
+	// Provenance of every value path but the optional dynamics.tau2_s, which a one-lag fit does not write.
 	wantProv := map[string][2]string{
 		"stop.duty": {"measured", ""}, "start.duty": {"measured", ""}, "start.delay_s": {"measured", ""},
 		"dynamics.tau_up_s": {"measured", ""}, "dynamics.tau_down_s": {"measured", ""}, "dynamics.coast_tau_s": {"measured", ""},
@@ -115,12 +115,13 @@ func TestFitArcticSmoke(t *testing.T) {
 		"datasheet.ref_rpm":  {"datasheet", "arctic_page"},
 		"measured.tolerance": {"assumed", ""},
 	}
-	if len(p.Provenance) != len(model.ValuePaths) {
-		t.Fatalf("%d provenance entries, want %d", len(p.Provenance), len(model.ValuePaths))
+	paths := slices.DeleteFunc(slices.Clone(model.ValuePaths), func(s string) bool { return s == "dynamics.tau2_s" })
+	if len(p.Provenance) != len(paths) {
+		t.Fatalf("%d provenance entries, want %d", len(p.Provenance), len(paths))
 	}
 	for i, e := range p.Provenance {
-		if e.Path != model.ValuePaths[i] {
-			t.Errorf("provenance[%d] is %s, want %s (registry order)", i, e.Path, model.ValuePaths[i])
+		if e.Path != paths[i] {
+			t.Errorf("provenance[%d] is %s, want %s (registry order)", i, e.Path, paths[i])
 		}
 		if w := wantProv[e.Path]; e.Kind != w[0] || e.Source != w[1] {
 			t.Errorf("%s: %s:%s, want %s:%s", e.Path, e.Kind, e.Source, w[0], w[1])

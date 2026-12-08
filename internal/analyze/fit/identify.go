@@ -41,10 +41,10 @@ const (
 const pulseVar = 1.0 / 12
 
 // Identify is the flatness test of D-10 at the parameters p, a fit of rec at ppr pulses per revolution: the
-// six scalars (stop and start duty, start delay, tau_up, tau_down, coast_tau; for a fan that never stops only
-// start delay and the three taus, because it has neither threshold) are each moved alone, to 0.5 and 2 times
-// (taus), by -0.3 s and +0.3 s (delay), by -0.03 and +0.03 (duties), clamped to the loader's ranges and to
-// start >= stop, and the rise of the objective the optimiser minimised, in noise variances
+// seven scalars (stop and start duty, start delay, tau_up, tau_down, coast_tau, tau2; for a fan that never
+// stops only start delay and the four taus, because it has neither threshold) are each moved alone, to 0.5 and
+// 2 times (taus), by -0.3 s and +0.3 s (delay), by -0.03 and +0.03 (duties), clamped to the loader's ranges
+// (tau2 to the fit's 0.05..10 s) and to start >= stop, and the rise of the objective the optimiser minimised, in noise variances
 // sigma^2 = max(minimum / windows, 1/12), is reported. The entries are in model.ValuePaths order.
 //
 // A tau or the delay is flat when max(DeltaLo, DeltaHi) < FlatDelta. A duty threshold must be bracketed from
@@ -56,7 +56,9 @@ func Identify(rec *recording.Recording, p model.Params, ppr int) ([]Ident, error
 	if len(rec.Samples) < 2 || len(rec.Cmds) == 0 {
 		return nil, fmt.Errorf("the recording has no samples to test the fit against")
 	}
-	ids, _ := identify(newProblem(rec, 0, ppr), p)
+	pr := newProblem(rec, 0, ppr)
+	pr.tau2 = p.Tau2 > 0 // a two-lag fan's tau2 is tested too
+	ids, _ := identify(pr, p)
 	return ids, nil
 }
 
@@ -138,5 +140,11 @@ func identify(pr *problem, p model.Params) ([]Ident, float64) {
 		func(q *model.Params, v float64) { q.TauDown = v }, secs)
 	add("dynamics.coast_tau_s", false, p.CoastTau, clampTau(p.CoastTau*0.5), clampTau(p.CoastTau*probeTau),
 		func(q *model.Params, v float64) { q.CoastTau = v }, secs)
+	if !pr.tau2 {
+		return out, sigma2
+	}
+	clampTau2 := func(v float64) float64 { return math.Min(math.Max(v, tau2Min), tau2Max) }
+	add("dynamics.tau2_s", false, p.Tau2, clampTau2(p.Tau2*0.5), clampTau2(p.Tau2*probeTau),
+		func(q *model.Params, v float64) { q.Tau2 = v }, secs)
 	return out, sigma2
 }
