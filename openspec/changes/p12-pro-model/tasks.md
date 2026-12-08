@@ -65,7 +65,7 @@ CAL below means `analyze/calibration/arctic-p12-pro-pst-ln`. Bench commands load
 
 ## 9. Promotion
 
-- [ ] 9.1 Apply `.planning/phases/08-arctic-p12-calibration/08-03-WIP.patch` (the working tree may already hold it; check `git diff` first). Finish its remaining work: every test that runs a fan names its own instead of `fanlib.DefaultFan`. Verify: `make check` and `make e2e` pass with the default still the plain P12.
+- [x] 9.1 Apply `.planning/phases/08-arctic-p12-calibration/08-03-WIP.patch` (the working tree may already hold it; check `git diff` first). Finish its remaining work: every test that runs a fan names its own instead of `fanlib.DefaultFan`. Verify: `make check` and `make e2e` pass with the default still the plain P12.
 - [ ] 9.2 In one commit:
   - copy the best fit to `fans/arctic-p12-pro-pst-ln.toml`, with name "ARCTIC P12 Pro PST LN", the ACFAN00343A source, and `[measured] tolerance` naming the score and `ROUNDS.md`;
   - set `fanlib.DefaultFan = "arctic-p12-pro-pst-ln"`;
